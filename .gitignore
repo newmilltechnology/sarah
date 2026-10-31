@@ -1,0 +1,9 @@
+.env
+*.env
+dev/certs/
+dev/seed-credentials.txt
+bin/
+build/
+node_modules/
+*.key
+*.pem
