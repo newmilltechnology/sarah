@@ -1,0 +1,280 @@
+package session
+
+import (
+	"encoding/base64"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+)
+
+var testStart = time.Date(2026, 10, 31, 9, 0, 0, 0, time.UTC)
+
+type fakeClock struct {
+	now time.Time
+}
+
+func (c *fakeClock) Now() time.Time {
+	return c.now
+}
+
+func (c *fakeClock) Advance(d time.Duration) {
+	c.now = c.now.Add(d)
+}
+
+func newTestManager(c *fakeClock) *Manager {
+	return NewManager(NewMemoryStore(), c.Now)
+}
+
+func TestStartIssuesTokenAndStoresOnlyHash(t *testing.T) {
+	c := &fakeClock{now: testStart}
+	m := newTestManager(c)
+
+	token, err := m.Start("SYNTH-tenant-1", "SYNTH-user-1")
+	if err != nil {
+		t.Fatalf("Start returned error: %v", err)
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil {
+		t.Fatalf("token is not base64url: %v", err)
+	}
+	if len(decoded) != TokenBytes {
+		t.Fatalf("token decodes to %d bytes, want %d", len(decoded), TokenBytes)
+	}
+	if strings.ContainsAny(token, "+/=") {
+		t.Errorf("token is padded or not base64url: %q", token)
+	}
+
+	other, err := m.Start("SYNTH-tenant-1", "SYNTH-user-2")
+	if err != nil {
+		t.Fatalf("second Start returned error: %v", err)
+	}
+	if other == token {
+		t.Fatal("two Start calls returned the same token")
+	}
+
+	sessions := m.Store.(*MemoryStore).Sessions()
+	if len(sessions) != 2 {
+		t.Fatalf("store holds %d sessions, want 2", len(sessions))
+	}
+	first := sessions[0]
+	if first.ID != HashToken(token) && first.ID != HashToken(other) {
+		t.Errorf("session ID %q is not the hash of an issued token", first.ID)
+	}
+	if !first.CreatedAt.Equal(testStart) || !first.LastSeenAt.Equal(testStart) {
+		t.Errorf("fresh session timestamps = %v/%v, want %v", first.CreatedAt, first.LastSeenAt, testStart)
+	}
+	if first.RevokedAt != nil {
+		t.Errorf("fresh session has RevokedAt set")
+	}
+}
+
+func TestCheckReturnsSessionAndTouchesLastSeen(t *testing.T) {
+	c := &fakeClock{now: testStart}
+	m := newTestManager(c)
+
+	token, err := m.Start("SYNTH-tenant-1", "SYNTH-user-1")
+	if err != nil {
+		t.Fatalf("Start returned error: %v", err)
+	}
+
+	c.Advance(5 * time.Minute)
+	got, err := m.Check(token)
+	if err != nil {
+		t.Fatalf("Check returned error: %v", err)
+	}
+	if got.TenantID != "SYNTH-tenant-1" || got.UserID != "SYNTH-user-1" {
+		t.Errorf("Check returned session for %s/%s", got.TenantID, got.UserID)
+	}
+	if !got.LastSeenAt.Equal(testStart.Add(5 * time.Minute)) {
+		t.Errorf("Check returned LastSeenAt %v, want %v", got.LastSeenAt, testStart.Add(5*time.Minute))
+	}
+
+	stored, err := m.Store.Get(HashToken(token))
+	if err != nil {
+		t.Fatalf("Get returned error: %v", err)
+	}
+	if !stored.LastSeenAt.Equal(testStart.Add(5 * time.Minute)) {
+		t.Errorf("stored LastSeenAt %v, want %v", stored.LastSeenAt, testStart.Add(5*time.Minute))
+	}
+	if !stored.CreatedAt.Equal(testStart) {
+		t.Errorf("stored CreatedAt %v, want %v", stored.CreatedAt, testStart)
+	}
+}
+
+func TestIdleTimeoutExpiresSession(t *testing.T) {
+	c := &fakeClock{now: testStart}
+	m := newTestManager(c)
+
+	token, err := m.Start("SYNTH-tenant-1", "SYNTH-user-1")
+	if err != nil {
+		t.Fatalf("Start returned error: %v", err)
+	}
+
+	c.Advance(10 * time.Minute)
+	if _, err := m.Check(token); err != nil {
+		t.Fatalf("Check within idle window failed: %v", err)
+	}
+
+	c.Advance(14 * time.Minute)
+	if _, err := m.Check(token); err != nil {
+		t.Fatalf("Check at 14 minutes idle failed: %v", err)
+	}
+
+	c.Advance(16 * time.Minute)
+	if _, err := m.Check(token); !errors.Is(err, ErrInvalidSession) {
+		t.Fatalf("Check after idle timeout: got err %v, want ErrInvalidSession", err)
+	}
+
+	stored, err := m.Store.Get(HashToken(token))
+	if err != nil {
+		t.Fatalf("Get returned error: %v", err)
+	}
+	if !stored.LastSeenAt.Equal(testStart.Add(24 * time.Minute)) {
+		t.Errorf("failed Check changed LastSeenAt to %v, want %v", stored.LastSeenAt, testStart.Add(24*time.Minute))
+	}
+}
+
+func TestAbsoluteLifetimeExpiresDespiteConstantActivity(t *testing.T) {
+	c := &fakeClock{now: testStart}
+	m := newTestManager(c)
+
+	token, err := m.Start("SYNTH-tenant-1", "SYNTH-user-1")
+	if err != nil {
+		t.Fatalf("Start returned error: %v", err)
+	}
+
+	for elapsed := time.Duration(0); elapsed < m.AbsoluteLifetime; elapsed += 10 * time.Minute {
+		c.Advance(10 * time.Minute)
+		if _, err := m.Check(token); err != nil {
+			t.Fatalf("Check at %v after start failed: %v", c.now.Sub(testStart), err)
+		}
+	}
+
+	c.Advance(10 * time.Minute)
+	if _, err := m.Check(token); !errors.Is(err, ErrInvalidSession) {
+		t.Fatalf("Check at %v after start with constant activity: got err %v, want ErrInvalidSession", c.now.Sub(testStart), err)
+	}
+}
+
+func TestLogoutEndsSession(t *testing.T) {
+	c := &fakeClock{now: testStart}
+	m := newTestManager(c)
+
+	token, err := m.Start("SYNTH-tenant-1", "SYNTH-user-1")
+	if err != nil {
+		t.Fatalf("Start returned error: %v", err)
+	}
+
+	c.Advance(time.Minute)
+	if err := m.Logout(token); err != nil {
+		t.Fatalf("Logout returned error: %v", err)
+	}
+	if _, err := m.Check(token); !errors.Is(err, ErrInvalidSession) {
+		t.Fatalf("Check after Logout: got err %v, want ErrInvalidSession", err)
+	}
+	if err := m.Logout(token); err != nil {
+		t.Fatalf("repeated Logout returned error: %v", err)
+	}
+	if err := m.Logout("SYNTH-unknown-token"); err != nil {
+		t.Fatalf("Logout of unknown token returned error: %v", err)
+	}
+
+	stored, err := m.Store.Get(HashToken(token))
+	if err != nil {
+		t.Fatalf("Get returned error: %v", err)
+	}
+	if stored.RevokedAt == nil || !stored.RevokedAt.Equal(testStart.Add(time.Minute)) {
+		t.Errorf("RevokedAt = %v, want %v", stored.RevokedAt, testStart.Add(time.Minute))
+	}
+}
+
+func TestRevokeUserEndsOnlyThatUsersSessions(t *testing.T) {
+	c := &fakeClock{now: testStart}
+	m := newTestManager(c)
+
+	userOneT1a, err := m.Start("SYNTH-tenant-1", "SYNTH-user-1")
+	if err != nil {
+		t.Fatalf("Start returned error: %v", err)
+	}
+	userOneT1b, err := m.Start("SYNTH-tenant-1", "SYNTH-user-1")
+	if err != nil {
+		t.Fatalf("Start returned error: %v", err)
+	}
+	userTwoT1, err := m.Start("SYNTH-tenant-1", "SYNTH-user-2")
+	if err != nil {
+		t.Fatalf("Start returned error: %v", err)
+	}
+	userOneT2, err := m.Start("SYNTH-tenant-2", "SYNTH-user-1")
+	if err != nil {
+		t.Fatalf("Start returned error: %v", err)
+	}
+
+	c.Advance(time.Minute)
+	if err := m.RevokeUser("SYNTH-tenant-1", "SYNTH-user-1"); err != nil {
+		t.Fatalf("RevokeUser returned error: %v", err)
+	}
+
+	cases := []struct {
+		name  string
+		token string
+		want  bool
+	}{
+		{"revoked user first session", userOneT1a, false},
+		{"revoked user second session", userOneT1b, false},
+		{"other user same tenant", userTwoT1, true},
+		{"same user other tenant", userOneT2, true},
+	}
+	for _, tc := range cases {
+		if _, err := m.Check(tc.token); (err == nil) != tc.want {
+			t.Errorf("%s: Check err = %v, want valid = %v", tc.name, err, tc.want)
+		}
+	}
+
+	for _, s := range m.Store.(*MemoryStore).Sessions() {
+		revoked := s.RevokedAt != nil
+		want := s.TenantID == "SYNTH-tenant-1" && s.UserID == "SYNTH-user-1"
+		if revoked != want {
+			t.Errorf("session for %s/%s: RevokedAt set = %v, want %v", s.TenantID, s.UserID, revoked, want)
+		}
+	}
+}
+
+func TestAllFailuresReturnSameError(t *testing.T) {
+	c := &fakeClock{now: testStart}
+	m := newTestManager(c)
+
+	revoked, err := m.Start("SYNTH-tenant-1", "SYNTH-user-1")
+	if err != nil {
+		t.Fatalf("Start returned error: %v", err)
+	}
+	if err := m.Logout(revoked); err != nil {
+		t.Fatalf("Logout returned error: %v", err)
+	}
+
+	idleExpired, err := m.Start("SYNTH-tenant-1", "SYNTH-user-2")
+	if err != nil {
+		t.Fatalf("Start returned error: %v", err)
+	}
+	lifetimeExpired, err := m.Start("SYNTH-tenant-1", "SYNTH-user-3")
+	if err != nil {
+		t.Fatalf("Start returned error: %v", err)
+	}
+
+	c.Advance(13 * time.Hour)
+
+	cases := []struct {
+		name  string
+		token string
+	}{
+		{"unknown token", "SYNTH-unknown-token"},
+		{"logged out token", revoked},
+		{"idle expired token", idleExpired},
+		{"lifetime expired token", lifetimeExpired},
+	}
+	for _, tc := range cases {
+		if _, err := m.Check(tc.token); err != ErrInvalidSession {
+			t.Errorf("%s: Check err = %v, want exactly ErrInvalidSession", tc.name, err)
+		}
+	}
+}
