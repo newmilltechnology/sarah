@@ -47,6 +47,11 @@ func (w *Writer) Record(ctx context.Context, e Event) error {
 	if e.At.IsZero() {
 		e.At = time.Now()
 	}
+	// PostgreSQL timestamptz keeps whole microseconds. A clock-stamped At
+	// has nanoseconds, so the database would return a different instant than
+	// the one hashed here and every such event read back would fail Verify.
+	// Stamp At at the precision storage keeps, in UTC, before hashing.
+	e.At = e.At.UTC().Truncate(time.Microsecond)
 	last, ok, err := w.store.Last(ctx, e.TenantID)
 	if err != nil {
 		return err
