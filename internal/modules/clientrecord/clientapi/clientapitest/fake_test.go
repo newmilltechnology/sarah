@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"newmill-platform/internal/authz"
 	"newmill-platform/internal/modules/clientrecord/clientapi"
 	"newmill-platform/internal/phiguard"
 )
@@ -23,11 +24,11 @@ const (
 	otherTenant = "SYNTH-tenant-b"
 )
 
-func testActor() clientapi.Actor {
-	return clientapi.Actor{UserID: "SYNTH-user-1", Role: "clinician"}
+func testActor() authz.Actor {
+	return authz.Actor{UserID: "SYNTH-user-1", Role: "clinician"}
 }
 
-func seededVisibleReader(t *testing.T) (*Fake, clientapi.Actor) {
+func seededVisibleReader(t *testing.T) (*Fake, authz.Actor) {
 	t.Helper()
 	f := NewFake()
 	if err := f.Seed(); err != nil {
@@ -95,7 +96,7 @@ func TestClientTheActorMayNotSeeReturnsErrNotFound(t *testing.T) {
 	}
 
 	// An actor with no user id is refused too.
-	if _, err := f.GetClientSummary(context.Background(), SeedTenantID, clientapi.Actor{}, SeedClientAveryID); !errors.Is(err, clientapi.ErrNotFound) {
+	if _, err := f.GetClientSummary(context.Background(), SeedTenantID, authz.Actor{}, SeedClientAveryID); !errors.Is(err, clientapi.ErrNotFound) {
 		t.Errorf("GetClientSummary(empty actor) error = %v, want clientapi.ErrNotFound", err)
 	}
 }
@@ -225,8 +226,30 @@ func TestAddClientRejectsNameWithoutSynthPrefix(t *testing.T) {
 	if err := f.AddCareTeamLink("", "SYNTH-clin-1", "SYNTH-client-1"); !errors.Is(err, ErrMissingID) {
 		t.Errorf("AddCareTeamLink(empty tenant) error = %v, want ErrMissingID", err)
 	}
-	if err := f.GrantVisibility(testTenant, clientapi.Actor{}, "SYNTH-client-1"); !errors.Is(err, ErrMissingID) {
+	if err := f.GrantVisibility(testTenant, authz.Actor{}, "SYNTH-client-1"); !errors.Is(err, ErrMissingID) {
 		t.Errorf("GrantVisibility(empty user) error = %v, want ErrMissingID", err)
+	}
+}
+
+func TestAddClientRejectsMissingIDs(t *testing.T) {
+	f := NewFake()
+	actor := testActor()
+
+	if err := f.AddClient("", "SYNTH-client-1", "SYNTH Client Avery", clientapi.StatusActive); !errors.Is(err, ErrMissingID) {
+		t.Errorf("AddClient(empty tenant) error = %v, want ErrMissingID", err)
+	}
+	if err := f.AddClient(testTenant, "", "SYNTH Client Avery", clientapi.StatusActive); !errors.Is(err, ErrMissingID) {
+		t.Errorf("AddClient(empty client) error = %v, want ErrMissingID", err)
+	}
+	if err := f.AddClient("", "", "SYNTH Client Avery", clientapi.StatusActive); !errors.Is(err, ErrMissingID) {
+		t.Errorf("AddClient(empty tenant and client) error = %v, want ErrMissingID", err)
+	}
+	// Nothing was stored under the rejected ids.
+	if _, err := f.GetClientSummary(context.Background(), "", actor, "SYNTH-client-1"); !errors.Is(err, clientapi.ErrNotFound) {
+		t.Errorf("client stored under empty tenant: %v", err)
+	}
+	if _, err := f.GetClientSummary(context.Background(), testTenant, actor, ""); !errors.Is(err, clientapi.ErrNotFound) {
+		t.Errorf("client stored under empty client id: %v", err)
 	}
 }
 
@@ -332,7 +355,7 @@ func TestConcurrentReadsAndAdds(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			ctx := context.Background()
-			actor := clientapi.Actor{UserID: fmt.Sprintf("SYNTH-user-%d", i), Role: "clinician"}
+			actor := authz.Actor{UserID: fmt.Sprintf("SYNTH-user-%d", i), Role: "clinician"}
 			clientID := fmt.Sprintf("5a6b7c8d-1e2f-4a3b-9c8d-7e6f5a4b3c%02d", i)
 			name := fmt.Sprintf("SYNTH Client Worker %02d", i)
 
@@ -365,7 +388,7 @@ func TestConcurrentReadsAndAdds(t *testing.T) {
 
 	// Every client added by a worker is present exactly once.
 	for i := 0; i < workers; i++ {
-		actor := clientapi.Actor{UserID: fmt.Sprintf("SYNTH-user-%d", i), Role: "clinician"}
+		actor := authz.Actor{UserID: fmt.Sprintf("SYNTH-user-%d", i), Role: "clinician"}
 		clientID := fmt.Sprintf("5a6b7c8d-1e2f-4a3b-9c8d-7e6f5a4b3c%02d", i)
 		got, err := f.GetClientSummary(context.Background(), SeedTenantID, actor, clientID)
 		if err != nil {

@@ -3,18 +3,20 @@
 // Other modules, Scheduling first, reach client records only through this
 // package and never through the module's tables. The package itself holds no
 // database, opens no network connection and calls no core package except
-// internal/phiguard.
+// internal/phiguard and internal/authz.
 //
 // Access is denied by default: every method of Reader takes a tenant, an
 // actor and a client, and an implementation that does not explicitly allow
-// that actor to see that client in that tenant refuses. A client that does
-// not exist and a client the actor may not see return the same error,
-// ErrNotFound, so a caller cannot tell the two apart.
+// that actor to see that client in that tenant refuses. The actor is the
+// core's authz.Actor. A client that does not exist and a client the actor may
+// not see return the same error, ErrNotFound, so a caller cannot tell the two
+// apart.
 package clientapi
 
 import (
 	"context"
 
+	"newmill-platform/internal/authz"
 	"newmill-platform/internal/phiguard"
 )
 
@@ -42,13 +44,6 @@ const (
 	ChannelSMS Channel = "sms"
 )
 
-// Actor is who is asking. It is a placeholder until the security core
-// publishes its own actor type, then it is replaced.
-type Actor struct {
-	UserID string
-	Role   string
-}
-
 // ClientSummary is what a caller sees of a client without loading the record.
 //
 // DisplayName is PHI of class P1: never log it and never put it in an error.
@@ -62,16 +57,16 @@ type ClientSummary struct {
 // Reader is the read side of the Client Record module.
 //
 // Every implementation checks permission and writes the audit event in the
-// core. A client that does not exist and a client the actor may not see
-// return the same error, ErrNotFound. An empty channel slice means the client
-// has no reminders.
+// core. The actor is the core's authz.Actor. A client that does not exist and
+// a client the actor may not see return the same error, ErrNotFound. An empty
+// channel slice means the client has no reminders.
 type Reader interface {
 	// GetClientSummary returns the summary of clientID in tenantID.
-	GetClientSummary(ctx context.Context, tenantID string, actor Actor, clientID string) (ClientSummary, error)
+	GetClientSummary(ctx context.Context, tenantID string, actor authz.Actor, clientID string) (ClientSummary, error)
 	// ReminderChannels returns the channels clientID accepts reminders on.
-	ReminderChannels(ctx context.Context, tenantID string, actor Actor, clientID string) ([]Channel, error)
+	ReminderChannels(ctx context.Context, tenantID string, actor authz.Actor, clientID string) ([]Channel, error)
 	// IsOnCareTeam reports whether clinicianID is on the care team of clientID.
-	IsOnCareTeam(ctx context.Context, tenantID string, actor Actor, clinicianID, clientID string) (bool, error)
+	IsOnCareTeam(ctx context.Context, tenantID string, actor authz.Actor, clinicianID, clientID string) (bool, error)
 }
 
 // ErrNotFound means the client does not exist or must not be revealed to this

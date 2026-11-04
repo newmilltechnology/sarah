@@ -5,6 +5,8 @@
 // action that is not listed here is refused.
 package clientperm
 
+import "newmill-platform/internal/authz"
+
 // Group is a set of client record fields that share a purpose.
 type Group string
 
@@ -36,16 +38,9 @@ const (
 	ActionArchive Action = "archive"
 )
 
-// The role names used by the core schema.
-const (
-	RoleAdmin     = "admin"
-	RoleClinician = "clinician"
-	RoleFrontDesk = "front_desk"
-)
-
 // roles, groups and actions in the fixed order Table reports its rows.
 var (
-	roles   = []string{RoleAdmin, RoleClinician, RoleFrontDesk}
+	roles   = []authz.Role{authz.RoleAdmin, authz.RoleClinician, authz.RoleFrontDesk}
 	groups  = []Group{GroupContact, GroupIntake, GroupConsentStatus, GroupDocuments}
 	actions = []Action{ActionRead, ActionWrite, ActionUpload, ActionArchive}
 )
@@ -54,7 +49,7 @@ var (
 // needsAssignment marks a grant that holds only while the actor is on the
 // client's care team, which matters for the clinician role alone.
 type permission struct {
-	role            string
+	role            authz.Role
 	group           Group
 	action          Action
 	needsAssignment bool
@@ -64,33 +59,33 @@ type permission struct {
 // denied.
 var permissions = []permission{
 	// admin: reads the record broadly, edits contact details, archives.
-	{role: RoleAdmin, group: GroupContact, action: ActionRead},
-	{role: RoleAdmin, group: GroupContact, action: ActionWrite},
-	{role: RoleAdmin, group: GroupIntake, action: ActionRead},
-	{role: RoleAdmin, group: GroupConsentStatus, action: ActionRead},
-	{role: RoleAdmin, group: GroupDocuments, action: ActionRead},
-	{role: RoleAdmin, group: GroupContact, action: ActionArchive},
-	{role: RoleAdmin, group: GroupIntake, action: ActionArchive},
-	{role: RoleAdmin, group: GroupConsentStatus, action: ActionArchive},
-	{role: RoleAdmin, group: GroupDocuments, action: ActionArchive},
+	{role: authz.RoleAdmin, group: GroupContact, action: ActionRead},
+	{role: authz.RoleAdmin, group: GroupContact, action: ActionWrite},
+	{role: authz.RoleAdmin, group: GroupIntake, action: ActionRead},
+	{role: authz.RoleAdmin, group: GroupConsentStatus, action: ActionRead},
+	{role: authz.RoleAdmin, group: GroupDocuments, action: ActionRead},
+	{role: authz.RoleAdmin, group: GroupContact, action: ActionArchive},
+	{role: authz.RoleAdmin, group: GroupIntake, action: ActionArchive},
+	{role: authz.RoleAdmin, group: GroupConsentStatus, action: ActionArchive},
+	{role: authz.RoleAdmin, group: GroupDocuments, action: ActionArchive},
 
 	// clinician on the client's care team: reads and edits the clinical
 	// record, never archives it.
-	{role: RoleClinician, group: GroupContact, action: ActionRead, needsAssignment: true},
-	{role: RoleClinician, group: GroupContact, action: ActionWrite, needsAssignment: true},
-	{role: RoleClinician, group: GroupIntake, action: ActionRead, needsAssignment: true},
-	{role: RoleClinician, group: GroupIntake, action: ActionWrite, needsAssignment: true},
-	{role: RoleClinician, group: GroupConsentStatus, action: ActionRead, needsAssignment: true},
-	{role: RoleClinician, group: GroupDocuments, action: ActionRead, needsAssignment: true},
-	{role: RoleClinician, group: GroupDocuments, action: ActionWrite, needsAssignment: true},
-	{role: RoleClinician, group: GroupDocuments, action: ActionUpload, needsAssignment: true},
+	{role: authz.RoleClinician, group: GroupContact, action: ActionRead, needsAssignment: true},
+	{role: authz.RoleClinician, group: GroupContact, action: ActionWrite, needsAssignment: true},
+	{role: authz.RoleClinician, group: GroupIntake, action: ActionRead, needsAssignment: true},
+	{role: authz.RoleClinician, group: GroupIntake, action: ActionWrite, needsAssignment: true},
+	{role: authz.RoleClinician, group: GroupConsentStatus, action: ActionRead, needsAssignment: true},
+	{role: authz.RoleClinician, group: GroupDocuments, action: ActionRead, needsAssignment: true},
+	{role: authz.RoleClinician, group: GroupDocuments, action: ActionWrite, needsAssignment: true},
+	{role: authz.RoleClinician, group: GroupDocuments, action: ActionUpload, needsAssignment: true},
 
 	// front desk: keeps contact details and uploads documents, and may see
 	// consent status, but never reads intake answers.
-	{role: RoleFrontDesk, group: GroupContact, action: ActionRead},
-	{role: RoleFrontDesk, group: GroupContact, action: ActionWrite},
-	{role: RoleFrontDesk, group: GroupConsentStatus, action: ActionRead},
-	{role: RoleFrontDesk, group: GroupDocuments, action: ActionUpload},
+	{role: authz.RoleFrontDesk, group: GroupContact, action: ActionRead},
+	{role: authz.RoleFrontDesk, group: GroupContact, action: ActionWrite},
+	{role: authz.RoleFrontDesk, group: GroupConsentStatus, action: ActionRead},
+	{role: authz.RoleFrontDesk, group: GroupDocuments, action: ActionUpload},
 }
 
 // Allowed reports whether role may take action on group of a client record.
@@ -98,7 +93,7 @@ var permissions = []permission{
 // the answer for the clinician role only, and nothing for admin or front_desk.
 // An unknown role, an empty role, an unknown group and an unknown action are
 // all denied.
-func Allowed(role string, assigned bool, group Group, action Action) bool {
+func Allowed(role authz.Role, assigned bool, group Group, action Action) bool {
 	for _, p := range permissions {
 		if p.role != role || p.group != group || p.action != action {
 			continue
@@ -114,7 +109,7 @@ func Allowed(role string, assigned bool, group Group, action Action) bool {
 // Row is one combination of role, assigned, group and action with its answer,
 // for the core to generate tests from.
 type Row struct {
-	Role     string
+	Role     authz.Role
 	Assigned bool
 	Group    Group
 	Action   Action

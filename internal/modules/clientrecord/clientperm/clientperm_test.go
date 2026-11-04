@@ -1,11 +1,15 @@
 package clientperm
 
-import "testing"
+import (
+	"testing"
+
+	"newmill-platform/internal/authz"
+)
 
 // wantCase is one combination with the answer written out by hand, so the
 // test does not lean on Table or on the permission table itself.
 type wantCase struct {
-	role     string
+	role     authz.Role
 	assigned bool
 	group    Group
 	action   Action
@@ -123,40 +127,40 @@ func TestAllowedEveryCombination(t *testing.T) {
 		{"front_desk", true, GroupDocuments, ActionArchive, false},
 
 		// SYNTH-unknown, not assigned
-		{"SYNTH-unknown", false, GroupContact, ActionRead, false},
-		{"SYNTH-unknown", false, GroupContact, ActionWrite, false},
-		{"SYNTH-unknown", false, GroupContact, ActionUpload, false},
-		{"SYNTH-unknown", false, GroupContact, ActionArchive, false},
-		{"SYNTH-unknown", false, GroupIntake, ActionRead, false},
-		{"SYNTH-unknown", false, GroupIntake, ActionWrite, false},
-		{"SYNTH-unknown", false, GroupIntake, ActionUpload, false},
-		{"SYNTH-unknown", false, GroupIntake, ActionArchive, false},
-		{"SYNTH-unknown", false, GroupConsentStatus, ActionRead, false},
-		{"SYNTH-unknown", false, GroupConsentStatus, ActionWrite, false},
-		{"SYNTH-unknown", false, GroupConsentStatus, ActionUpload, false},
-		{"SYNTH-unknown", false, GroupConsentStatus, ActionArchive, false},
-		{"SYNTH-unknown", false, GroupDocuments, ActionRead, false},
-		{"SYNTH-unknown", false, GroupDocuments, ActionWrite, false},
-		{"SYNTH-unknown", false, GroupDocuments, ActionUpload, false},
-		{"SYNTH-unknown", false, GroupDocuments, ActionArchive, false},
+		{authz.Role("SYNTH-unknown"), false, GroupContact, ActionRead, false},
+		{authz.Role("SYNTH-unknown"), false, GroupContact, ActionWrite, false},
+		{authz.Role("SYNTH-unknown"), false, GroupContact, ActionUpload, false},
+		{authz.Role("SYNTH-unknown"), false, GroupContact, ActionArchive, false},
+		{authz.Role("SYNTH-unknown"), false, GroupIntake, ActionRead, false},
+		{authz.Role("SYNTH-unknown"), false, GroupIntake, ActionWrite, false},
+		{authz.Role("SYNTH-unknown"), false, GroupIntake, ActionUpload, false},
+		{authz.Role("SYNTH-unknown"), false, GroupIntake, ActionArchive, false},
+		{authz.Role("SYNTH-unknown"), false, GroupConsentStatus, ActionRead, false},
+		{authz.Role("SYNTH-unknown"), false, GroupConsentStatus, ActionWrite, false},
+		{authz.Role("SYNTH-unknown"), false, GroupConsentStatus, ActionUpload, false},
+		{authz.Role("SYNTH-unknown"), false, GroupConsentStatus, ActionArchive, false},
+		{authz.Role("SYNTH-unknown"), false, GroupDocuments, ActionRead, false},
+		{authz.Role("SYNTH-unknown"), false, GroupDocuments, ActionWrite, false},
+		{authz.Role("SYNTH-unknown"), false, GroupDocuments, ActionUpload, false},
+		{authz.Role("SYNTH-unknown"), false, GroupDocuments, ActionArchive, false},
 
 		// SYNTH-unknown, assigned
-		{"SYNTH-unknown", true, GroupContact, ActionRead, false},
-		{"SYNTH-unknown", true, GroupContact, ActionWrite, false},
-		{"SYNTH-unknown", true, GroupContact, ActionUpload, false},
-		{"SYNTH-unknown", true, GroupContact, ActionArchive, false},
-		{"SYNTH-unknown", true, GroupIntake, ActionRead, false},
-		{"SYNTH-unknown", true, GroupIntake, ActionWrite, false},
-		{"SYNTH-unknown", true, GroupIntake, ActionUpload, false},
-		{"SYNTH-unknown", true, GroupIntake, ActionArchive, false},
-		{"SYNTH-unknown", true, GroupConsentStatus, ActionRead, false},
-		{"SYNTH-unknown", true, GroupConsentStatus, ActionWrite, false},
-		{"SYNTH-unknown", true, GroupConsentStatus, ActionUpload, false},
-		{"SYNTH-unknown", true, GroupConsentStatus, ActionArchive, false},
-		{"SYNTH-unknown", true, GroupDocuments, ActionRead, false},
-		{"SYNTH-unknown", true, GroupDocuments, ActionWrite, false},
-		{"SYNTH-unknown", true, GroupDocuments, ActionUpload, false},
-		{"SYNTH-unknown", true, GroupDocuments, ActionArchive, false},
+		{authz.Role("SYNTH-unknown"), true, GroupContact, ActionRead, false},
+		{authz.Role("SYNTH-unknown"), true, GroupContact, ActionWrite, false},
+		{authz.Role("SYNTH-unknown"), true, GroupContact, ActionUpload, false},
+		{authz.Role("SYNTH-unknown"), true, GroupContact, ActionArchive, false},
+		{authz.Role("SYNTH-unknown"), true, GroupIntake, ActionRead, false},
+		{authz.Role("SYNTH-unknown"), true, GroupIntake, ActionWrite, false},
+		{authz.Role("SYNTH-unknown"), true, GroupIntake, ActionUpload, false},
+		{authz.Role("SYNTH-unknown"), true, GroupIntake, ActionArchive, false},
+		{authz.Role("SYNTH-unknown"), true, GroupConsentStatus, ActionRead, false},
+		{authz.Role("SYNTH-unknown"), true, GroupConsentStatus, ActionWrite, false},
+		{authz.Role("SYNTH-unknown"), true, GroupConsentStatus, ActionUpload, false},
+		{authz.Role("SYNTH-unknown"), true, GroupConsentStatus, ActionArchive, false},
+		{authz.Role("SYNTH-unknown"), true, GroupDocuments, ActionRead, false},
+		{authz.Role("SYNTH-unknown"), true, GroupDocuments, ActionWrite, false},
+		{authz.Role("SYNTH-unknown"), true, GroupDocuments, ActionUpload, false},
+		{authz.Role("SYNTH-unknown"), true, GroupDocuments, ActionArchive, false},
 	}
 
 	// Three known roles plus SYNTH-unknown, both assigned values, four groups
@@ -192,7 +196,7 @@ func TestTableAgreesWithAllowed(t *testing.T) {
 
 // rowKey names a combination without its answer.
 type rowKey struct {
-	role     string
+	role     authz.Role
 	assigned bool
 	group    Group
 	action   Action
@@ -220,13 +224,13 @@ func TestTableCoversEveryKnownCombination(t *testing.T) {
 func TestClinicianNotAssignedGetsNothing(t *testing.T) {
 	for _, group := range groups {
 		for _, action := range actions {
-			if Allowed(RoleClinician, false, group, action) {
+			if Allowed(authz.RoleClinician, false, group, action) {
 				t.Errorf("clinician not assigned was granted %q over %q", action, group)
 			}
 		}
 	}
 	for _, row := range Table() {
-		if row.Role == RoleClinician && !row.Assigned && row.Allowed {
+		if row.Role == authz.RoleClinician && !row.Assigned && row.Allowed {
 			t.Errorf("Table grants a clinician who is not assigned: %+v", row)
 		}
 	}
@@ -234,20 +238,20 @@ func TestClinicianNotAssignedGetsNothing(t *testing.T) {
 
 func TestDenyByDefault(t *testing.T) {
 	cases := []struct {
-		role     string
+		role     authz.Role
 		assigned bool
 		group    Group
 		action   Action
 	}{
 		{role: "", assigned: true, group: GroupContact, action: ActionRead},
-		{role: RoleAdmin, assigned: true, group: "", action: ActionRead},
-		{role: RoleAdmin, assigned: true, group: GroupContact, action: ""},
-		{role: RoleAdmin, assigned: true, group: "SYNTH-unknown-group", action: ActionRead},
-		{role: RoleAdmin, assigned: true, group: GroupContact, action: "SYNTH-unknown-action"},
-		{role: RoleAdmin, assigned: true, group: "SYNTH-unknown-group", action: "SYNTH-unknown-action"},
-		{role: RoleClinician, assigned: true, group: "SYNTH-unknown-group", action: ActionRead},
-		{role: RoleFrontDesk, assigned: true, group: GroupIntake, action: ActionRead},
-		{role: RoleClinician, assigned: false, group: GroupDocuments, action: ActionUpload},
+		{role: authz.RoleAdmin, assigned: true, group: "", action: ActionRead},
+		{role: authz.RoleAdmin, assigned: true, group: GroupContact, action: ""},
+		{role: authz.RoleAdmin, assigned: true, group: "SYNTH-unknown-group", action: ActionRead},
+		{role: authz.RoleAdmin, assigned: true, group: GroupContact, action: "SYNTH-unknown-action"},
+		{role: authz.RoleAdmin, assigned: true, group: "SYNTH-unknown-group", action: "SYNTH-unknown-action"},
+		{role: authz.RoleClinician, assigned: true, group: "SYNTH-unknown-group", action: ActionRead},
+		{role: authz.RoleFrontDesk, assigned: true, group: GroupIntake, action: ActionRead},
+		{role: authz.RoleClinician, assigned: false, group: GroupDocuments, action: ActionUpload},
 	}
 	for _, c := range cases {
 		if Allowed(c.role, c.assigned, c.group, c.action) {

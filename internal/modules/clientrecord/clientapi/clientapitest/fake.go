@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 
+	"newmill-platform/internal/authz"
 	"newmill-platform/internal/modules/clientrecord/clientapi"
 )
 
@@ -102,11 +103,15 @@ func (f *Fake) ensureLocked() {
 }
 
 // AddClient stores a client in tenantID with the given display name, status
-// and reminder channels. The display name must start with "SYNTH" or
+// and reminder channels. An empty tenantID or clientID returns ErrMissingID
+// and nothing is stored. The display name must start with "SYNTH" or
 // ErrNotSynthetic is returned and nothing is stored. Adding a client that is
 // already there replaces it. Adding grants nobody visibility: call
 // GrantVisibility for that.
 func (f *Fake) AddClient(tenantID, clientID, displayName string, status clientapi.Status, channels ...clientapi.Channel) error {
+	if tenantID == "" || clientID == "" {
+		return ErrMissingID
+	}
 	if !strings.HasPrefix(displayName, syntheticPrefix) {
 		return ErrNotSynthetic
 	}
@@ -139,7 +144,7 @@ func (f *Fake) AddCareTeamLink(tenantID, clinicianID, clientID string) error {
 
 // GrantVisibility lets actor see clientID in tenantID. Granting is by user id:
 // an actor with an empty UserID sees nothing, and Role is not consulted.
-func (f *Fake) GrantVisibility(tenantID string, actor clientapi.Actor, clientID string) error {
+func (f *Fake) GrantVisibility(tenantID string, actor authz.Actor, clientID string) error {
 	if tenantID == "" || actor.UserID == "" || clientID == "" {
 		return ErrMissingID
 	}
@@ -182,7 +187,7 @@ func (f *Fake) Seed() error {
 // visibleLocked reports whether the client exists in the tenant and the actor
 // may see it. Callers hold at least the read lock. A nil map reads as empty,
 // so the zero value denies.
-func (f *Fake) visibleLocked(tenantID string, actor clientapi.Actor, clientID string) bool {
+func (f *Fake) visibleLocked(tenantID string, actor authz.Actor, clientID string) bool {
 	if actor.UserID == "" {
 		return false
 	}
@@ -194,7 +199,7 @@ func (f *Fake) visibleLocked(tenantID string, actor clientapi.Actor, clientID st
 
 // GetClientSummary returns the summary of a visible client. An unknown client
 // and a client the actor may not see both return clientapi.ErrNotFound.
-func (f *Fake) GetClientSummary(ctx context.Context, tenantID string, actor clientapi.Actor, clientID string) (clientapi.ClientSummary, error) {
+func (f *Fake) GetClientSummary(ctx context.Context, tenantID string, actor authz.Actor, clientID string) (clientapi.ClientSummary, error) {
 	_ = ctx
 	f.mu.RLock()
 	defer f.mu.RUnlock()
@@ -208,7 +213,7 @@ func (f *Fake) GetClientSummary(ctx context.Context, tenantID string, actor clie
 // ReminderChannels returns the channels of a visible client. The result holds
 // channel kinds only, never an address, and is empty when the client has no
 // reminders.
-func (f *Fake) ReminderChannels(ctx context.Context, tenantID string, actor clientapi.Actor, clientID string) ([]clientapi.Channel, error) {
+func (f *Fake) ReminderChannels(ctx context.Context, tenantID string, actor authz.Actor, clientID string) ([]clientapi.Channel, error) {
 	_ = ctx
 	f.mu.RLock()
 	defer f.mu.RUnlock()
@@ -224,7 +229,7 @@ func (f *Fake) ReminderChannels(ctx context.Context, tenantID string, actor clie
 // IsOnCareTeam reports whether clinicianID is on the care team of a client the
 // actor may see. An unknown client and a client the actor may not see both
 // return clientapi.ErrNotFound.
-func (f *Fake) IsOnCareTeam(ctx context.Context, tenantID string, actor clientapi.Actor, clinicianID, clientID string) (bool, error) {
+func (f *Fake) IsOnCareTeam(ctx context.Context, tenantID string, actor authz.Actor, clinicianID, clientID string) (bool, error) {
 	_ = ctx
 	f.mu.RLock()
 	defer f.mu.RUnlock()

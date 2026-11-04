@@ -23,10 +23,6 @@ import (
 // HeaderLine marks any output of this package as invented data.
 const HeaderLine = "SYNTHETIC DATA - invented, no real person"
 
-// defaultTenantID is used when Generate is handed an empty tenant ID, so
-// that no field of a generated Record is ever empty.
-const defaultTenantID = "SYNTH-TENANT-0001"
-
 // givenNames is the only place a given name is ever typed. All names here
 // are invented for this package.
 var givenNames = []string{
@@ -135,12 +131,14 @@ type Record struct {
 // seed: the same seed, n and tenantID always give the same records. IDs are
 // hand-written UUID version 4 strings derived from the seed with SHA-256 so
 // that runs repeat; every other choice comes from math/rand seeded with it.
+// A non-positive n yields no records, and so does an empty tenantID: Generate
+// returns nil rather than filling in a default tenant.
 func Generate(seed int64, n int, tenantID string) []Record {
 	if n <= 0 {
 		return nil
 	}
 	if tenantID == "" {
-		tenantID = defaultTenantID
+		return nil
 	}
 	r := rand.New(rand.NewPCG(uint64(seed), uint64(seed)^0x9E3779B97F4A7C15))
 	recs := make([]Record, 0, n)

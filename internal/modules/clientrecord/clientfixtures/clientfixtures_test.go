@@ -93,6 +93,15 @@ func TestSameSeedGivesSameRecords(t *testing.T) {
 	}
 }
 
+func TestGenerateEmptyTenantIDReturnsNil(t *testing.T) {
+	if recs := Generate(20261103, 5, ""); recs != nil {
+		t.Errorf("Generate with empty tenantID returned %d records, want nil", len(recs))
+	}
+	if recs := Generate(20261103, 0, ""); recs != nil {
+		t.Errorf("Generate with empty tenantID and n = 0 returned %d records, want nil", len(recs))
+	}
+}
+
 func TestWriteJSONFirstLineIsHeader(t *testing.T) {
 	recs := Generate(5, 3, "SYNTH-TENANT-D")
 	var buf bytes.Buffer
