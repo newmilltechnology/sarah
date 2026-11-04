@@ -180,7 +180,7 @@ func TestUntilGiving53OccurrencesRefused(t *testing.T) {
 		t.Errorf("error %q leaks the offending value", err)
 	}
 
-	// A wider gap is not refused for length alone: 26 occurrences over a year.
+	// A wider gap is not refused for length alone: 14 occurrences over a year.
 	year, err := Expand(loc, first, 30*time.Minute, Rule{Every: 4, Until: first.AddDate(1, 0, 0)})
 	if err != nil {
 		t.Fatalf("Every 4 weeks over a year: %v", err)
@@ -242,14 +242,10 @@ func TestFirstStartAndLengthAndLocRefused(t *testing.T) {
 	_, err = Expand(nil, first, time.Hour, Rule{Every: 1, Count: 4})
 	wantFieldError(t, err, ErrLocation, "loc")
 
-	// A zero length is allowed: Start equals End.
-	got, err := Expand(loc, first, 0, Rule{Every: 1, Count: 1})
-	if err != nil {
-		t.Fatalf("zero length: %v", err)
-	}
-	if !got[0].Start.Equal(got[0].End) {
-		t.Errorf("zero length: Start = %s, End = %s, want them equal", got[0].Start, got[0].End)
-	}
+	// A zero length is refused like a negative one: every occurrence lasts a
+	// positive time.
+	_, err = Expand(loc, first, 0, Rule{Every: 1, Count: 1})
+	wantFieldError(t, err, ErrLength, "length")
 }
 
 func TestSkipHolidayKeepsIndexes(t *testing.T) {

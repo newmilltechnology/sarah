@@ -65,7 +65,7 @@ var (
 	ErrCount      = errors.New("recurrence: invalid Count: must be from 1 to 52 occurrences")
 	ErrUntil      = errors.New("recurrence: invalid Until: the series would hold more than 52 occurrences")
 	ErrFirstStart = errors.New("recurrence: invalid firstStart: a first start time is required")
-	ErrLength     = errors.New("recurrence: invalid length: must not be negative")
+	ErrLength     = errors.New("recurrence: invalid length: must be positive")
 )
 
 // validate reports whether the rule itself is well formed.
@@ -98,7 +98,7 @@ func dayOf(t time.Time) time.Time {
 // date belongs to the series, even when Until itself is earlier in that day
 // than the occurrence.
 //
-// A nil loc, a zero firstStart, a negative length or an invalid rule is
+// A nil loc, a zero firstStart, a length of zero or less, or an invalid rule is
 // refused; see the package errors. An Until that falls before the first
 // occurrence yields an empty series rather than an error, because it bounds
 // the series in every reading.
@@ -112,7 +112,7 @@ func Expand(loc *time.Location, firstStart time.Time, length time.Duration, r Ru
 	if firstStart.IsZero() {
 		return nil, ErrFirstStart
 	}
-	if length < 0 {
+	if length <= 0 {
 		return nil, ErrLength
 	}
 

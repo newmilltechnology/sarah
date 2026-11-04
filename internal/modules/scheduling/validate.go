@@ -50,8 +50,9 @@ type namedID struct {
 //
 // The checks are: id, tenant_id, clinician_id, client_ref and type_id are set
 // and well-formed uuids; room_id and series_id may be empty, and when set must
-// be well-formed uuids; start and end are both in UTC; end is after start; and
-// the appointment is at most MaxLength long.
+// be well-formed uuids; status is one of the six known statuses; start and end
+// are both in UTC; end is after start; and the appointment is at most MaxLength
+// long.
 func (a Appointment) Validate() error {
 	for _, id := range []namedID{
 		{"id", a.ID},
@@ -74,6 +75,9 @@ func (a Appointment) Validate() error {
 		if !isUUID(id.value) {
 			return fieldErr(id.field, "must be empty or a uuid")
 		}
+	}
+	if !a.Status.valid() {
+		return fieldErr("status", "must be one of the known statuses")
 	}
 	if err := inUTC("start", a.Start); err != nil {
 		return err

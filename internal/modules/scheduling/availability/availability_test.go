@@ -346,7 +346,7 @@ func TestOpenOffWinsOverExtra(t *testing.T) {
 	))
 }
 
-func TestBusyRemovesBookedTime(t *testing.T) {
+func TestFreeRemovesBookedTime(t *testing.T) {
 	tests := []struct {
 		name   string
 		open   []string
@@ -419,7 +419,7 @@ func TestBusyRemovesBookedTime(t *testing.T) {
 		},
 	}
 	for _, tc := range tests {
-		got := Busy(spansOf(t, tc.open), spansOf(t, tc.booked))
+		got := Free(spansOf(t, tc.open), spansOf(t, tc.booked))
 		if len(got) == 0 && len(tc.want) == 0 {
 			continue
 		}

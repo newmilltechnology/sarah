@@ -145,6 +145,55 @@ func TestValidateRejectsBadFields(t *testing.T) {
 	}
 }
 
+// TestValidateAcceptsEveryKnownStatus checks that Validate passes each of the
+// six known statuses.
+func TestValidateAcceptsEveryKnownStatus(t *testing.T) {
+	if len(allStatuses) != 6 {
+		t.Fatalf("allStatuses holds %d statuses, want the six known ones", len(allStatuses))
+	}
+	for _, s := range allStatuses {
+		a := synthAppointment(t)
+		a.Status = s
+		if err := a.Validate(); err != nil {
+			t.Errorf("Validate with status %q = %v, want nil", s, err)
+		}
+	}
+}
+
+// TestValidateRejectsUnknownStatus checks that an empty status and a status
+// outside the six are refused with an error that wraps ErrInvalidAppointment
+// and names the field "status", and that no value rides inside the message.
+// The two messages are asserted equal, which is how the absence of an empty
+// value is shown.
+func TestValidateRejectsUnknownStatus(t *testing.T) {
+	var messages []string
+	for _, s := range []Status{Status(""), Status("SYNTH-unknown")} {
+		a := synthAppointment(t)
+		a.Status = s
+		err := a.Validate()
+		if err == nil {
+			t.Errorf("Validate with status %q = nil, want an error naming %q", s, "status")
+			continue
+		}
+		if !errors.Is(err, ErrInvalidAppointment) {
+			t.Errorf("Validate with status %q = %v, want ErrInvalidAppointment", s, err)
+		}
+		msg := err.Error()
+		if !strings.Contains(msg, "status") {
+			t.Errorf("Validate with status %q: error %q does not name field %q", s, msg, "status")
+		}
+		for _, v := range forbiddenValues(a) {
+			if strings.Contains(msg, v) {
+				t.Errorf("Validate with status %q: error %q leaks the value %q", s, msg, v)
+			}
+		}
+		messages = append(messages, msg)
+	}
+	if len(messages) == 2 && messages[0] != messages[1] {
+		t.Errorf("the two errors differ, so one carries a value: %q vs %q", messages[0], messages[1])
+	}
+}
+
 func TestValidateAllowsEmptyRoomAndSeries(t *testing.T) {
 	a := synthAppointment(t)
 	if a.RoomID != "" || a.SeriesID != "" {

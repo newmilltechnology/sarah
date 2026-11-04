@@ -5,13 +5,13 @@ import (
 	"time"
 )
 
-// Busy returns the open time that is not booked: open minus booked. Neither
-// input needs to be sorted or merged; touching or overlapping open spans are
-// merged first, and booked time outside open has no effect. The result is in
-// UTC, sorted by start, and no two of its spans touch or overlap. Nothing is
-// booked, nothing is open, or everything is booked, and the result is nil:
-// time is closed unless it is provably open.
-func Busy(open, booked []Interval) []Interval {
+// Free returns the open time that is not booked, so what is left is free time:
+// open minus booked. Neither input needs to be sorted or merged; touching or
+// overlapping open spans are merged first, and booked time outside open has no
+// effect. The result is in UTC, sorted by start, and no two of its spans touch
+// or overlap. Nothing is booked, nothing is open, or everything is booked, and
+// the result is nil: time is closed unless it is provably open.
+func Free(open, booked []Interval) []Interval {
 	return subtract(normalize(open), normalize(booked))
 }
 
