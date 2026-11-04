@@ -128,3 +128,21 @@ func (c Config) String() string {
 func (c Config) GoString() string {
 	return c.String()
 }
+
+// redactedJSON returns the fixed JSON object of field names only, each set to
+// REDACTED. It reads no field of a Config, so no value can reach it.
+func redactedJSON() []byte {
+	return []byte(`{"DBDSN":"` + redacted + `","TestDBDSN":"` + redacted + `","FieldKey":"` + redacted + `"}`)
+}
+
+// MarshalJSON returns the field names only, as a JSON object with every field
+// set to REDACTED, so encoding/json can never put a Config value into JSON.
+func (c Config) MarshalJSON() ([]byte, error) {
+	return redactedJSON(), nil
+}
+
+// MarshalText returns the same field names only, so a Config that reaches a
+// text encoder still shows names and never a value.
+func (c Config) MarshalText() ([]byte, error) {
+	return redactedJSON(), nil
+}

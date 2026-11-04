@@ -123,3 +123,70 @@ func TestAllowHandlerKeepsAllowedFullPathInsideGroup(t *testing.T) {
 	assertPresent(t, out, "patient", "request_id", "SYNTH-req-4")
 	assertAbsent(t, out, "SYNTH Carol Example")
 }
+
+// synthGroupValuer is a slog.LogValuer that resolves to a group.
+type synthGroupValuer struct{ attrs []slog.Attr }
+
+func (v synthGroupValuer) LogValue() slog.Value { return slog.GroupValue(v.attrs...) }
+
+// synthPlainValuer is a slog.LogValuer that resolves to a plain string value.
+type synthPlainValuer struct{ value string }
+
+func (v synthPlainValuer) LogValue() slog.Value { return slog.StringValue(v.value) }
+
+func TestAllowHandlerFiltersLogValuerGroupByKey(t *testing.T) {
+	var buf bytes.Buffer
+	inner := slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})
+	lg := slog.New(NewAllowHandler(inner, "action", "action.request_id"))
+	lg.Info("SYNTH logvaluer group event", "action", synthGroupValuer{attrs: []slog.Attr{
+		slog.String("request_id", "SYNTH-req-5"),
+		slog.String("diagnosis", "SYNTH-secret-value"),
+	}})
+	out := buf.String()
+	assertPresent(t, out, "SYNTH logvaluer group event", "action", "request_id", "SYNTH-req-5")
+	assertAbsent(t, out, "SYNTH-secret-value", "diagnosis")
+}
+
+func TestAllowHandlerDropsDisallowedLogValuerGroup(t *testing.T) {
+	var buf bytes.Buffer
+	lg := newAllowLogger(&buf)
+	lg.Info("SYNTH logvaluer group event", "SYNTH_patient", synthGroupValuer{attrs: []slog.Attr{
+		slog.String("request_id", "SYNTH-req-6"),
+		slog.String("name", "SYNTH-secret-value"),
+	}})
+	out := buf.String()
+	assertPresent(t, out, "SYNTH logvaluer group event")
+	assertAbsent(t, out, "SYNTH-secret-value", "SYNTH-req-6", "SYNTH_patient")
+}
+
+func TestAllowHandlerDropsDisallowedLogValuerPlainValue(t *testing.T) {
+	var buf bytes.Buffer
+	lg := newAllowLogger(&buf)
+	lg.Info("SYNTH logvaluer value event", "patient_name", synthPlainValuer{value: "SYNTH-secret-value"})
+	out := buf.String()
+	assertPresent(t, out, "SYNTH logvaluer value event")
+	assertAbsent(t, out, "SYNTH-secret-value", "patient_name")
+}
+
+func TestAllowHandlerKeepsAllowedLogValuerPlainValue(t *testing.T) {
+	var buf bytes.Buffer
+	lg := newAllowLogger(&buf)
+	lg.Info("SYNTH logvaluer value event", "action", synthPlainValuer{value: "SYNTH-view"})
+	out := buf.String()
+	assertPresent(t, out, "SYNTH logvaluer value event", "action", "SYNTH-view")
+}
+
+func TestAllowHandlerFiltersLogValuerGroupAddedWithAttrs(t *testing.T) {
+	var buf bytes.Buffer
+	inner := slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})
+	lg := slog.New(NewAllowHandler(inner, "patient.request_id")).With(
+		"patient", synthGroupValuer{attrs: []slog.Attr{
+			slog.String("request_id", "SYNTH-req-7"),
+			slog.String("name", "SYNTH-secret-value"),
+		}},
+	)
+	lg.Info("SYNTH logvaluer with-attrs event")
+	out := buf.String()
+	assertPresent(t, out, "SYNTH logvaluer with-attrs event", "patient", "request_id", "SYNTH-req-7")
+	assertAbsent(t, out, "SYNTH-secret-value", "name")
+}

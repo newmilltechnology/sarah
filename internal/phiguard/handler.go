@@ -74,22 +74,26 @@ func (h *AllowHandler) WithGroup(name string) slog.Handler {
 }
 
 // filter returns the attributes of as whose full dotted path is on the
-// allow-list. Groups survive only when something inside them survives.
+// allow-list. Groups survive only when something inside them survives. A
+// value that implements slog.LogValuer is resolved first, so a LogValuer that
+// resolves to a group is filtered key by key like any other group, and one
+// that resolves to a plain value is judged by its own key.
 func (h *AllowHandler) filter(prefix string, as []slog.Attr) []slog.Attr {
 	out := make([]slog.Attr, 0, len(as))
 	for _, a := range as {
+		v := a.Value.Resolve()
 		path := a.Key
 		if prefix != "" {
 			path = prefix + "." + a.Key
 		}
-		if a.Value.Kind() == slog.KindGroup {
-			if kept := h.filter(path, a.Value.Group()); len(kept) > 0 {
+		if v.Kind() == slog.KindGroup {
+			if kept := h.filter(path, v.Group()); len(kept) > 0 {
 				out = append(out, slog.Attr{Key: a.Key, Value: slog.GroupValue(kept...)})
 			}
 			continue
 		}
 		if _, ok := h.allow[path]; ok {
-			out = append(out, a)
+			out = append(out, slog.Attr{Key: a.Key, Value: v})
 		}
 	}
 	return out

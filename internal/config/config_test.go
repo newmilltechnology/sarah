@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -233,6 +234,68 @@ func TestConfigTextShowsNamesOnly(t *testing.T) {
 		for _, secret := range []string{dsn, testDSN, raw, decodedHex, decodedB64} {
 			if strings.Contains(g.text, secret) {
 				t.Errorf("%s output %q leaks a value", g.label, g.text)
+			}
+		}
+	}
+}
+
+func TestConfigJSONNeverShowsValues(t *testing.T) {
+	dsn := "SYNTH-postgres://user:" + synthHex(t, 16) + "@host/db"
+	testDSN := "SYNTH-postgres://user:" + synthHex(t, 16) + "@host/testdb"
+	raw, decoded := validFieldKey(t)
+	cfg := Config{DBDSN: dsn, TestDBDSN: testDSN, FieldKey: decoded}
+	secrets := []string{
+		dsn, testDSN, raw,
+		hex.EncodeToString(decoded),
+		base64.StdEncoding.EncodeToString(decoded),
+	}
+
+	valueJSON, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatalf("json.Marshal(Config): %v", err)
+	}
+	pointerJSON, err := json.Marshal(&cfg)
+	if err != nil {
+		t.Fatalf("json.Marshal(*Config): %v", err)
+	}
+	text, err := cfg.MarshalText()
+	if err != nil {
+		t.Fatalf("MarshalText: %v", err)
+	}
+
+	got := []struct {
+		label string
+		text  string
+	}{
+		{"json.Marshal", string(valueJSON)},
+		{"json.Marshal pointer", string(pointerJSON)},
+		{"MarshalText", string(text)},
+		{"%v", fmt.Sprintf("%v", cfg)},
+		{"%+v", fmt.Sprintf("%+v", cfg)},
+		{"%v pointer", fmt.Sprintf("%v", &cfg)},
+		{"%+v pointer", fmt.Sprintf("%+v", &cfg)},
+		{"%#v", fmt.Sprintf("%#v", cfg)},
+	}
+	for _, g := range got {
+		for _, secret := range secrets {
+			if strings.Contains(g.text, secret) {
+				t.Errorf("%s output %q leaks a value", g.label, g.text)
+			}
+		}
+	}
+
+	// The JSON form is an object of the field names, each REDACTED.
+	for _, src := range []string{string(valueJSON), string(pointerJSON), string(text)} {
+		fields := make(map[string]string)
+		if err := json.Unmarshal([]byte(src), &fields); err != nil {
+			t.Fatalf("output %q is not a JSON object: %v", src, err)
+		}
+		if len(fields) != 3 {
+			t.Errorf("output %q has %d fields, want 3", src, len(fields))
+		}
+		for _, name := range []string{"DBDSN", "TestDBDSN", "FieldKey"} {
+			if fields[name] != redacted {
+				t.Errorf("output %q has %s = %q, want %q", src, name, fields[name], redacted)
 			}
 		}
 	}

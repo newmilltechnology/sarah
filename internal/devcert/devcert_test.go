@@ -54,7 +54,7 @@ func TestGenerateWritesParseableFiles(t *testing.T) {
 	if key.Curve != elliptic.P256() {
 		t.Errorf("certificate curve is %v, want P-256", key.Curve)
 	}
-	if err := cert.CheckSignatureFrom(cert); err != nil {
+	if err := cert.CheckSignature(cert.SignatureAlgorithm, cert.RawTBSCertificate, cert.Signature); err != nil {
 		t.Errorf("certificate is not self-signed: %v", err)
 	}
 
@@ -114,6 +114,66 @@ func TestGenerateRefusesExistingCertOrKey(t *testing.T) {
 	}
 	if err := Generate(dir); err == nil {
 		t.Error("Generate with existing key.pem succeeded, want refusal")
+	}
+}
+
+// TestGenerateCertificateIsNotCA checks that the development certificate is a
+// plain end-entity certificate: it is not a certificate authority, it cannot
+// sign other certificates, and it still verifies for localhost and 127.0.0.1
+// against a pool holding only itself.
+func TestGenerateCertificateIsNotCA(t *testing.T) {
+	dir := t.TempDir()
+	if err := Generate(dir); err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	certPEM, err := os.ReadFile(filepath.Join(dir, certFile))
+	if err != nil {
+		t.Fatalf("reading cert.pem: %v", err)
+	}
+	block, _ := pem.Decode(certPEM)
+	if block == nil || block.Type != "CERTIFICATE" {
+		t.Fatal("cert.pem is not a CERTIFICATE PEM block")
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		t.Fatalf("parsing certificate: %v", err)
+	}
+
+	if cert.IsCA {
+		t.Error("IsCA is true, want false")
+	}
+	if !cert.BasicConstraintsValid {
+		t.Error("BasicConstraintsValid is false, want true")
+	}
+	if cert.KeyUsage&x509.KeyUsageCertSign != 0 {
+		t.Errorf("KeyUsage %d has the CertSign bit, want none", cert.KeyUsage)
+	}
+	if cert.KeyUsage != x509.KeyUsageDigitalSignature {
+		t.Errorf("KeyUsage = %d, want DigitalSignature only (%d)", cert.KeyUsage, x509.KeyUsageDigitalSignature)
+	}
+	hasServerAuth := false
+	for _, usage := range cert.ExtKeyUsage {
+		if usage == x509.ExtKeyUsageServerAuth {
+			hasServerAuth = true
+		}
+	}
+	if !hasServerAuth {
+		t.Errorf("ExtKeyUsage = %v, want it to include ServerAuth", cert.ExtKeyUsage)
+	}
+
+	pool := x509.NewCertPool()
+	pool.AddCert(cert)
+	for _, name := range []string{"localhost", "127.0.0.1"} {
+		if _, err := cert.Verify(x509.VerifyOptions{
+			DNSName:     name,
+			Roots:       pool,
+			CurrentTime: time.Now(),
+		}); err != nil {
+			t.Errorf("Verify for %q: %v", name, err)
+		}
+		if err := cert.VerifyHostname(name); err != nil {
+			t.Errorf("VerifyHostname for %q: %v", name, err)
+		}
 	}
 }
 
