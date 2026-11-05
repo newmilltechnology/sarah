@@ -3,6 +3,7 @@ package clientsvc
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -287,7 +288,8 @@ func TestMissingAndDeniedShareOneError(t *testing.T) {
 }
 
 // expectedOutcomes covers every call listed in the work order and the audit
-// outcome each must leave.
+// outcome each must leave. Every event is expected in the actor's own chain,
+// which is the only chain a call may write into.
 func TestAuditOutcomePerCall(t *testing.T) {
 	ctx := context.Background()
 	type call struct {
@@ -309,7 +311,7 @@ func TestAuditOutcomePerCall(t *testing.T) {
 		{"unknown_role_denied", actor(authz.Role("volunteer"), unknownUser), clientAID, "denied"},
 		{"disabled_denied", disabled, clientAID, "denied"},
 		{"no_mfa_denied", mfaless, clientAID, "denied"},
-		{"other_tenant_not_found", authz.Actor{TenantID: otherTenant, UserID: outsiderUser, Role: authz.RoleAdmin, MFAVerified: true}, clientAID, "not_found"},
+		{"other_tenant_cross_tenant_denied", authz.Actor{TenantID: otherTenant, UserID: outsiderUser, Role: authz.RoleAdmin, MFAVerified: true}, clientAID, "cross_tenant_denied"},
 		{"missing_not_found", actor(authz.RoleAdmin, adminUser), missingID, "not_found"},
 	}
 	for _, c := range calls {
@@ -317,7 +319,7 @@ func TestAuditOutcomePerCall(t *testing.T) {
 			svc, _, auditStore := newTestService(t)
 			_, _ = svc.GetClientSummary(ctx, tenant, c.actor, c.clientID)
 
-			events, err := auditStore.All(ctx, tenant)
+			events, err := auditStore.All(ctx, c.actor.TenantID)
 			if err != nil {
 				t.Fatalf("audit All: %v", err)
 			}
@@ -340,8 +342,8 @@ func TestAuditOutcomePerCall(t *testing.T) {
 			if e.Source != "clientsvc" {
 				t.Errorf("Source = %q, want clientsvc", e.Source)
 			}
-			if e.TenantID != tenant {
-				t.Errorf("TenantID = %q, want %q", e.TenantID, tenant)
+			if e.TenantID != c.actor.TenantID {
+				t.Errorf("TenantID = %q, want the actor's own tenant %q", e.TenantID, c.actor.TenantID)
 			}
 			if e.ActorUserID != c.actor.UserID {
 				t.Errorf("ActorUserID = %q, want %q", e.ActorUserID, c.actor.UserID)
@@ -533,4 +535,446 @@ type erroringStore struct {
 func (s *erroringStore) Get(ctx context.Context, tenantID, clientID string) (clientrecord.Client, bool, error) {
 	s.calls++
 	return clientrecord.Client{}, false, errors.New("store must not be reached")
+}
+
+// spyAuditStore is an audit.Store that remembers every event appended to every
+// chain, so a test can see what was written anywhere and not only inside one
+// tenant's chain. Append fails while fail is set, to exercise a failing audit.
+type spyAuditStore struct {
+	mu       sync.Mutex
+	chains   map[string][]audit.Event
+	appended []audit.Event
+	fail     bool
+}
+
+func newSpyAuditStore() *spyAuditStore {
+	return &spyAuditStore{chains: make(map[string][]audit.Event)}
+}
+
+func (s *spyAuditStore) Last(ctx context.Context, tenantID string) (audit.Event, bool, error) {
+	_ = ctx
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	chain := s.chains[tenantID]
+	if len(chain) == 0 {
+		return audit.Event{}, false, nil
+	}
+	return chain[len(chain)-1], true, nil
+}
+
+func (s *spyAuditStore) Append(ctx context.Context, e audit.Event) error {
+	_ = ctx
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail {
+		return errors.New("SYNTH audit down")
+	}
+	s.chains[e.TenantID] = append(s.chains[e.TenantID], e)
+	s.appended = append(s.appended, e)
+	return nil
+}
+
+func (s *spyAuditStore) All(ctx context.Context, tenantID string) ([]audit.Event, error) {
+	_ = ctx
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	chain := s.chains[tenantID]
+	out := make([]audit.Event, len(chain))
+	copy(out, chain)
+	return out, nil
+}
+
+// written returns every appended event, in the order it was appended.
+func (s *spyAuditStore) written() []audit.Event {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]audit.Event, len(s.appended))
+	copy(out, s.appended)
+	return out
+}
+
+// tenants returns the id of every tenant with at least one event, sorted.
+func (s *spyAuditStore) tenants() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, 0, len(s.chains))
+	for tenantID := range s.chains {
+		out = append(out, tenantID)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// verifyEveryChain walks every chain the spy holds and refuses a broken link or
+// an event that belongs to no tenant: no chain of an empty tenant id, and no
+// event anywhere with an empty TenantID.
+func verifyEveryChain(t *testing.T, spy *spyAuditStore) {
+	t.Helper()
+	ctx := context.Background()
+	for _, e := range spy.written() {
+		if e.TenantID == "" {
+			t.Errorf("event with outcome %q carries an empty TenantID", e.Outcome)
+		}
+	}
+	for _, tenantID := range spy.tenants() {
+		if tenantID == "" {
+			t.Error("an event was written into the chain of an empty tenant id")
+		}
+		events, err := spy.All(ctx, tenantID)
+		if err != nil {
+			t.Fatalf("audit All(%q): %v", tenantID, err)
+		}
+		if ok, bad := audit.Verify(events); !ok {
+			t.Errorf("audit.Verify of chain %q: not ok at index %d", tenantID, bad)
+		}
+	}
+}
+
+// countingPolicies is a Policies that counts the tenants it is asked about and
+// fails every call while err is set.
+type countingPolicies struct {
+	careTeam authz.CareTeam
+	calls    map[string]int
+	err      error
+}
+
+func newCountingPolicies(careTeam authz.CareTeam) *countingPolicies {
+	return &countingPolicies{careTeam: careTeam, calls: make(map[string]int)}
+}
+
+func (p *countingPolicies) Policy(ctx context.Context, tenantID string) (authz.Policy, error) {
+	_ = ctx
+	p.calls[tenantID]++
+	if p.err != nil {
+		return authz.Policy{}, p.err
+	}
+	return authz.Policy{
+		Tenant:   switches.Tenant{ID: tenantID, Switches: switches.Defaults()},
+		CareTeam: p.careTeam,
+	}, nil
+}
+
+// total returns how many times Policy was called for any tenant.
+func (p *countingPolicies) total() int {
+	n := 0
+	for _, calls := range p.calls {
+		n += calls
+	}
+	return n
+}
+
+// countingStore is a Store that counts the tenants it is asked to read and
+// fails every read while err is set.
+type countingStore struct {
+	calls map[string]int
+	err   error
+}
+
+func newCountingStore() *countingStore {
+	return &countingStore{calls: make(map[string]int)}
+}
+
+func (s *countingStore) Get(ctx context.Context, tenantID, clientID string) (clientrecord.Client, bool, error) {
+	_ = ctx
+	_ = clientID
+	s.calls[tenantID]++
+	if s.err != nil {
+		return clientrecord.Client{}, false, s.err
+	}
+	return clientrecord.Client{}, false, nil
+}
+
+// total returns how many times Get was called for any tenant.
+func (s *countingStore) total() int {
+	n := 0
+	for _, calls := range s.calls {
+		n += calls
+	}
+	return n
+}
+
+// newSpyService returns a Service over a counting Store, counting Policies and
+// a spy audit store, so a test can see which tenants were reached and which
+// chains were written.
+func newSpyService(t *testing.T) (*Service, *countingStore, *countingPolicies, *spyAuditStore) {
+	t.Helper()
+	store := newCountingStore()
+	pol := newCountingPolicies(fakeCareTeam{links: map[[3]string]bool{}})
+	spy := newSpyAuditStore()
+	svc, err := New(store, pol, audit.NewWriter(spy))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	return svc, store, pol, spy
+}
+
+func TestActorWithoutTenantWritesNoAudit(t *testing.T) {
+	ctx := context.Background()
+	// An actor with no tenant of its own has no chain of its own; the rules
+	// forbid writing an event with an empty TenantID into any chain.
+	ghost := authz.Actor{UserID: adminUser, Role: authz.RoleAdmin, MFAVerified: true}
+	for _, asked := range []string{tenant, ""} {
+		svc, store, pol, spy := newSpyService(t)
+		got, err := svc.GetClientSummary(ctx, asked, ghost, clientAID)
+		if !errors.Is(err, clientapi.ErrNotFound) {
+			t.Errorf("tenant %q: err = %v, want clientapi.ErrNotFound", asked, err)
+		}
+		if got != (clientapi.ClientSummary{}) {
+			t.Errorf("tenant %q: summary = %+v, want zero", asked, got)
+		}
+		if events := spy.written(); len(events) != 0 {
+			t.Errorf("tenant %q: audit events written = %d, want none: %+v", asked, len(events), events)
+		}
+		if chains := spy.tenants(); len(chains) != 0 {
+			t.Errorf("tenant %q: chains written = %v, want none", asked, chains)
+		}
+		if pol.total() != 0 || store.total() != 0 {
+			t.Errorf("tenant %q: Policy calls = %d, Store calls = %d, want none", asked, pol.total(), store.total())
+		}
+		verifyEveryChain(t, spy)
+	}
+}
+
+func TestCrossTenantDeniedAuditsActorChainOnly(t *testing.T) {
+	ctx := context.Background()
+	svc, store, pol, spy := newSpyService(t)
+	a := actor(authz.RoleAdmin, adminUser)
+
+	got, err := svc.GetClientSummary(ctx, otherTenant, a, clientAID)
+	if !errors.Is(err, clientapi.ErrNotFound) {
+		t.Fatalf("cross-tenant err = %v, want clientapi.ErrNotFound", err)
+	}
+	if got != (clientapi.ClientSummary{}) {
+		t.Errorf("summary = %+v, want zero", got)
+	}
+
+	events, err := spy.All(ctx, tenant)
+	if err != nil {
+		t.Fatalf("audit All(actor tenant): %v", err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("audit events in the actor's chain = %d, want 1", len(events))
+	}
+	e := events[0]
+	if e.Outcome != "cross_tenant_denied" {
+		t.Errorf("Outcome = %q, want cross_tenant_denied", e.Outcome)
+	}
+	if e.TenantID != tenant {
+		t.Errorf("TenantID = %q, want the actor's own tenant %q", e.TenantID, tenant)
+	}
+	if e.ActorUserID != adminUser {
+		t.Errorf("ActorUserID = %q, want %q", e.ActorUserID, adminUser)
+	}
+	if e.ObjectID != clientAID {
+		t.Errorf("ObjectID = %q, want %q", e.ObjectID, clientAID)
+	}
+	if e.Action != "client_record.read" || e.ObjectType != "client_record" || e.Source != "clientsvc" {
+		t.Errorf("Action/ObjectType/Source = %q/%q/%q, want client_record.read/client_record/clientsvc",
+			e.Action, e.ObjectType, e.Source)
+	}
+
+	// The requested tenant's chain is never written, and its Policy and Store
+	// are never reached: no tenant but the actor's own is touched at all.
+	other, err := spy.All(ctx, otherTenant)
+	if err != nil {
+		t.Fatalf("audit All(requested tenant): %v", err)
+	}
+	if len(other) != 0 {
+		t.Errorf("audit events in the requested tenant's chain = %d, want none", len(other))
+	}
+	if pol.calls[otherTenant] != 0 || store.calls[otherTenant] != 0 {
+		t.Errorf("requested tenant: Policy calls = %d, Store calls = %d, want none",
+			pol.calls[otherTenant], store.calls[otherTenant])
+	}
+	if pol.total() != 0 || store.total() != 0 {
+		t.Errorf("Policy calls = %d, Store calls = %d, want none for a cross-tenant call",
+			pol.total(), store.total())
+	}
+	if written := spy.written(); len(written) != 1 {
+		t.Errorf("audit events written anywhere = %d, want 1", len(written))
+	}
+	verifyEveryChain(t, spy)
+}
+
+func TestEmptyTenantIDAuditsActorChain(t *testing.T) {
+	ctx := context.Background()
+	a := actor(authz.RoleAdmin, adminUser)
+
+	cases := []struct {
+		name string
+		call func(svc *Service) error
+	}{
+		{"get_client_summary", func(svc *Service) error {
+			_, err := svc.GetClientSummary(ctx, "", a, clientAID)
+			return err
+		}},
+		{"reminder_channels", func(svc *Service) error {
+			_, err := svc.ReminderChannels(ctx, "", a, clientAID)
+			return err
+		}},
+		{"is_on_care_team", func(svc *Service) error {
+			_, err := svc.IsOnCareTeam(ctx, "", a, clinLinked, clientAID)
+			return err
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, store, pol, spy := newSpyService(t)
+			if err := tc.call(svc); !errors.Is(err, clientapi.ErrNotFound) {
+				t.Fatalf("err = %v, want clientapi.ErrNotFound", err)
+			}
+			events, err := spy.All(ctx, tenant)
+			if err != nil {
+				t.Fatalf("audit All: %v", err)
+			}
+			if len(events) != 1 {
+				t.Fatalf("audit events in the actor's chain = %d, want 1", len(events))
+			}
+			if events[0].Outcome != "cross_tenant_denied" {
+				t.Errorf("Outcome = %q, want cross_tenant_denied", events[0].Outcome)
+			}
+			if events[0].TenantID != tenant {
+				t.Errorf("TenantID = %q, want the actor's own tenant %q", events[0].TenantID, tenant)
+			}
+			if events[0].ObjectID != clientAID {
+				t.Errorf("ObjectID = %q, want %q", events[0].ObjectID, clientAID)
+			}
+			if pol.total() != 0 || store.total() != 0 {
+				t.Errorf("Policy calls = %d, Store calls = %d, want none for an empty tenant id",
+					pol.total(), store.total())
+			}
+			verifyEveryChain(t, spy)
+		})
+	}
+}
+
+func TestDependencyFailureAuditsErrorOutcome(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name     string
+		policyOK bool
+	}{
+		{"policies_error", false},
+		{"store_error", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, store, pol, spy := newSpyService(t)
+			if !tc.policyOK {
+				pol.err = errors.New("SYNTH policy source down")
+			} else {
+				store.err = errors.New("SYNTH store down")
+			}
+
+			got, err := svc.GetClientSummary(ctx, tenant, actor(authz.RoleAdmin, adminUser), clientAID)
+			if err == nil {
+				t.Fatal("err = nil, want the internal-code error")
+			}
+			if errors.Is(err, clientapi.ErrNotFound) {
+				t.Errorf("err = %v, want the internal-code error, not ErrNotFound", err)
+			}
+			if code := phiguard.ClientOf(err).Code; code != phiguard.ErrInternal {
+				t.Errorf("client code = %q, want %q", code, phiguard.ErrInternal)
+			}
+			if got != (clientapi.ClientSummary{}) {
+				t.Errorf("summary = %+v, want zero", got)
+			}
+
+			events, err := spy.All(ctx, tenant)
+			if err != nil {
+				t.Fatalf("audit All: %v", err)
+			}
+			if len(events) != 1 {
+				t.Fatalf("audit events in the tenant's chain = %d, want 1", len(events))
+			}
+			e := events[0]
+			if e.Outcome != "error" {
+				t.Errorf("Outcome = %q, want error", e.Outcome)
+			}
+			if e.TenantID != tenant {
+				t.Errorf("TenantID = %q, want %q", e.TenantID, tenant)
+			}
+			if e.ObjectID != clientAID {
+				t.Errorf("ObjectID = %q, want %q", e.ObjectID, clientAID)
+			}
+			verifyEveryChain(t, spy)
+		})
+	}
+}
+
+func TestDependencyFailureAndFailedAuditStillFailClosed(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name     string
+		policyOK bool
+	}{
+		{"policies_error", false},
+		{"store_error", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, store, pol, spy := newSpyService(t)
+			spy.fail = true
+			if !tc.policyOK {
+				pol.err = errors.New("SYNTH policy source down")
+			} else {
+				store.err = errors.New("SYNTH store down")
+			}
+
+			got, err := svc.GetClientSummary(ctx, tenant, actor(authz.RoleAdmin, adminUser), clientAID)
+			if err == nil {
+				t.Fatal("err = nil, want the internal-code error")
+			}
+			if code := phiguard.ClientOf(err).Code; code != phiguard.ErrInternal {
+				t.Errorf("client code = %q, want %q", code, phiguard.ErrInternal)
+			}
+			if got != (clientapi.ClientSummary{}) {
+				t.Errorf("summary = %+v, want zero", got)
+			}
+			if channels, cerr := svc.ReminderChannels(ctx, tenant, actor(authz.RoleAdmin, adminUser), clientAID); cerr == nil ||
+				phiguard.ClientOf(cerr).Code != phiguard.ErrInternal || channels != nil {
+				t.Errorf("ReminderChannels = %v, %v; want nil and the internal-code error", channels, cerr)
+			}
+			// Nothing was appended anywhere, and the error the caller sees is
+			// still only the internal code.
+			if written := spy.written(); len(written) != 0 {
+				t.Errorf("audit events written = %d, want none", len(written))
+			}
+			verifyEveryChain(t, spy)
+		})
+	}
+}
+
+func TestNoEventCarriesEmptyTenantID(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, spy := newSpyService(t)
+	none := authz.Actor{UserID: adminUser, Role: authz.RoleAdmin, MFAVerified: true}
+	a := actor(authz.RoleAdmin, adminUser)
+
+	// Every call whose tenant is refused before any chain is chosen.
+	_, _ = svc.GetClientSummary(ctx, tenant, none, clientAID)
+	_, _ = svc.GetClientSummary(ctx, "", none, clientAID)
+	_, _ = svc.GetClientSummary(ctx, otherTenant, a, clientAID)
+	_, _ = svc.ReminderChannels(ctx, "", a, clientAID)
+	_, _ = svc.IsOnCareTeam(ctx, otherTenant, a, clinLinked, clientAID)
+
+	events := spy.written()
+	if len(events) != 3 {
+		t.Fatalf("audit events written = %d, want the 3 cross-tenant refusals only", len(events))
+	}
+	for _, e := range events {
+		if e.TenantID == "" {
+			t.Errorf("event with outcome %q carries an empty TenantID", e.Outcome)
+		}
+		if e.TenantID != tenant {
+			t.Errorf("TenantID = %q, want the actor's own tenant %q", e.TenantID, tenant)
+		}
+		if e.Outcome != "cross_tenant_denied" {
+			t.Errorf("Outcome = %q, want cross_tenant_denied", e.Outcome)
+		}
+	}
+	if chains := spy.tenants(); len(chains) != 1 || chains[0] != tenant {
+		t.Errorf("chains written = %v, want only the actor's own tenant %q", chains, tenant)
+	}
+	verifyEveryChain(t, spy)
 }

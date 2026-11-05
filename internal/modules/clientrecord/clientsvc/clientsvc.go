@@ -6,7 +6,9 @@
 // (internal/modules/clientrecord/clientperm), and writes the read to the core's
 // audit chain (internal/audit). Access is denied by default: an actor may see a
 // client only when the core decision allows the read and the declared table
-// grants it, and every read, allowed or refused, is audited as the core sees it.
+// grants it, and every read, allowed or refused, is audited as the core sees
+// it, except in the one case described below where no event may be written at
+// all.
 //
 // There is no database and no network here. A Store abstracts storage, a
 // Policies source supplies each tenant's switches and care-team source, and the
@@ -19,6 +21,20 @@
 // and the core decision always runs before the Store is read so a denied client
 // is never loaded. The audit chain records the difference the caller cannot
 // see, as ids only: never a name, never contact detail, never a field value.
+//
+// The tenant guard runs before any tenant's switches or records are touched,
+// and audits only chains that exist. An actor with no tenant of its own is
+// answered clientapi.ErrNotFound with no audit event at all: an event with an
+// empty TenantID belongs to no chain and is never written anywhere. A caller
+// who asks about a tenant other than the actor's own is answered
+// clientapi.ErrNotFound as well, and the attempt is audited once in the actor's
+// own chain with outcome "cross_tenant_denied": the requested tenant's chain is
+// never written, and that tenant's Policy and Store are never called.
+//
+// A dependency failure is fail-closed in the same shape. When the tenant's
+// Policy or a Store read returns an error, one audit event with outcome
+// "error" is written into that tenant's chain and the caller gets the internal
+// code with no data, whether or not that audit write itself succeeded.
 package clientsvc
 
 import (
@@ -46,16 +62,18 @@ const (
 	auditSource     = "clientsvc"
 )
 
-// outcome is the audit outcome of one call. It is one of the three strings the
-// audit chain accepts, chosen by the mechanism that ended the call rather than
-// by the error returned, so that a denial and a not-found that return the same
-// clientapi.ErrNotFound still differ in the audit log.
+// outcome is the audit outcome of one call. It is one of the strings the audit
+// chain accepts, chosen by the mechanism that ended the call rather than by the
+// error returned, so that a cross-tenant refusal, a denial and a not-found that
+// all return clientapi.ErrNotFound still differ in the audit log.
 type outcome string
 
 const (
-	outcomeAllowed  outcome = "allowed"
-	outcomeDenied   outcome = "denied"
-	outcomeNotFound outcome = "not_found"
+	outcomeAllowed     outcome = "allowed"
+	outcomeDenied      outcome = "denied"
+	outcomeNotFound    outcome = "not_found"
+	outcomeCrossTenant outcome = "cross_tenant_denied"
+	outcomeError       outcome = "error"
 )
 
 var (
@@ -169,39 +187,35 @@ func New(store Store, policies Policies, writer *audit.Writer) (*Service, error)
 }
 
 // check runs the single authorization path every method shares and, only when
-// access is allowed, reads the record. In order it: guards the tenant, gets the
-// Policy, applies the core decision, applies the declared contact-read
+// access is allowed, reads the record. resolve's tenant guard has already run,
+// so tenantID is the actor's own tenant and is never empty. In order it: gets
+// the Policy, applies the core decision, applies the declared contact-read
 // permission, and then reads the Store. It returns the record (meaningful only
 // when oc is outcomeAllowed), the resolved Policy (meaningful once the Policy
 // was reached, for IsOnCareTeam), the audit outcome, whether an audit event is
-// owed, and a non-nil error when a dependency failed. The decision always runs
+// owed, and a non-nil error when a dependency failed; a dependency failure
+// carries outcomeError, so resolve knows to audit it. The decision always runs
 // before the Store, so a client the actor may not see is never loaded.
 func (s *Service) check(ctx context.Context, tenantID string, actor authz.Actor, clientID string) (clientrecord.Client, authz.Policy, outcome, bool, error) {
-	// (a) Tenant guard, before the Policy or the Store. A caller whose tenant is
-	// missing or differs from the actor's own is answered not found without
-	// probing another tenant's policy or records.
-	if tenantID == "" || tenantID != actor.TenantID {
-		return clientrecord.Client{}, authz.Policy{}, outcomeNotFound, true, nil
-	}
-	// (b) The tenant's switches and care-team source.
+	// (a) The tenant's switches and care-team source.
 	policy, err := s.policies.Policy(ctx, tenantID)
 	if err != nil {
-		return clientrecord.Client{}, authz.Policy{}, "", false, err
+		return clientrecord.Client{}, authz.Policy{}, outcomeError, true, err
 	}
-	// (c) The core decision for a P1 read of this client record.
+	// (b) The core decision for a P1 read of this client record.
 	obj := authz.Object{TenantID: tenantID, Type: auditObjectType, ID: clientID, ClientRef: clientID}
 	d := policy.Decide(actor, authz.ActionRead, obj, phiguard.P1)
-	// (d) The module's declared permission to read the contact group, which the
+	// (c) The module's declared permission to read the contact group, which the
 	// core decision alone does not cover: a clinician off the care team is
 	// refused even when min_necessary at Lower would let the core read pass.
 	onTeam := policy.CareTeam != nil && policy.CareTeam.OnCareTeam(tenantID, actor.UserID, clientID)
 	if !d.Allowed || !clientperm.Allowed(actor.Role, onTeam, clientperm.GroupContact, clientperm.ActionRead) {
 		return clientrecord.Client{}, policy, outcomeDenied, true, nil
 	}
-	// (e) Only now read the Store. A missing client is not found.
+	// (d) Only now read the Store. A missing client is not found.
 	c, found, err := s.store.Get(ctx, tenantID, clientID)
 	if err != nil {
-		return clientrecord.Client{}, policy, "", false, err
+		return clientrecord.Client{}, policy, outcomeError, true, err
 	}
 	if !found {
 		return clientrecord.Client{}, policy, outcomeNotFound, d.Audit, nil
@@ -209,9 +223,15 @@ func (s *Service) check(ctx context.Context, tenantID string, actor authz.Actor,
 	return c, policy, outcomeAllowed, d.Audit, nil
 }
 
-// record writes the one audit event this call owes and returns a fail-closed
-// error carrying the internal code when the write fails.
+// record writes the one audit event this call owes into the chain of tenantID
+// and returns a fail-closed error carrying the internal code when the write
+// fails. Callers pass a tenantID that is never empty: an event with an empty
+// TenantID belongs to no chain and is never written.
 func (s *Service) record(ctx context.Context, tenantID, actorUserID, clientID string, oc outcome) error {
+	if tenantID == "" {
+		// Fail closed rather than append an event that belongs to no chain.
+		return &phiguard.ClientError{Code: phiguard.ErrInternal}
+	}
 	e := audit.Event{
 		TenantID:    tenantID,
 		ActorUserID: actorUserID,
@@ -227,15 +247,38 @@ func (s *Service) record(ctx context.Context, tenantID, actorUserID, clientID st
 	return nil
 }
 
-// resolve is the shared body of every method: it runs check, writes the audit
-// event when one is owed, and turns the outcome into either a record to show or
-// the caller-facing error. A denial and a missing client both yield
-// clientapi.ErrNotFound, so a caller cannot tell them apart. It fails closed:
-// when the audit write fails or a dependency errors, it returns an error and no
-// data, and the caller never sees a record.
+// resolve is the shared body of every method: it guards the tenant, runs check,
+// writes the audit event when one is owed, and turns the outcome into either a
+// record to show or the caller-facing error. A denial and a missing client both
+// yield clientapi.ErrNotFound, so a caller cannot tell them apart. It fails
+// closed: when the audit write fails or a dependency errors, it returns an
+// error and no data, and the caller never sees a record.
 func (s *Service) resolve(ctx context.Context, tenantID string, actor authz.Actor, clientID string) (clientrecord.Client, authz.Policy, error) {
+	// (a) Tenant guard, before any tenant's Policy or Store is reached. An actor
+	// with no tenant of its own is answered not found with no audit event at
+	// all: there is no chain an event with an empty TenantID could join, and
+	// writing one is never allowed.
+	if actor.TenantID == "" {
+		return clientrecord.Client{}, authz.Policy{}, clientapi.ErrNotFound
+	}
+	// (b) A caller asking about a tenant other than the actor's own is refused
+	// as not found and audited once, in the actor's own chain: the requested
+	// tenant's chain is never written and its Policy and Store are never asked.
+	if tenantID != actor.TenantID {
+		if aerr := s.record(ctx, actor.TenantID, actor.UserID, clientID, outcomeCrossTenant); aerr != nil {
+			return clientrecord.Client{}, authz.Policy{}, aerr
+		}
+		return clientrecord.Client{}, authz.Policy{}, clientapi.ErrNotFound
+	}
 	c, policy, oc, auditNow, err := s.check(ctx, tenantID, actor, clientID)
 	if err != nil {
+		// A dependency failed. Record the error in the tenant's own chain and
+		// return the internal code with no data, whether or not that write
+		// succeeded: a caller never learns more from a failed audit than from
+		// a completed one.
+		if auditNow {
+			_ = s.record(ctx, tenantID, actor.UserID, clientID, oc)
+		}
 		return clientrecord.Client{}, authz.Policy{}, &phiguard.ClientError{Code: phiguard.ErrInternal}
 	}
 	if auditNow {

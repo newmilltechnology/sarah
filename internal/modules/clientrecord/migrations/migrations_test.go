@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"io/fs"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"newmill-platform/internal/migrate"
+	coremigrations "newmill-platform/server/migrations"
 )
 
 // The version range this module owns, per internal/migrate's documented
@@ -221,6 +223,68 @@ func TestDownDropsUpTables(t *testing.T) {
 			if !strings.Contains(mig.DownSQL, want) {
 				t.Errorf("version %d (%s) down file does not drop table %s", mig.Version, mig.Name, table)
 			}
+		}
+	}
+}
+
+// TestMergesWithCoreMigrations checks that this module's files and the core's
+// merge into one set internal/migrate can order on its own: every core version
+// first, in the core's own order, then this module's 1001, 1002 and 1003, with
+// no version appearing twice. The core's migrations are imported under a
+// different name because both packages are called migrations.
+func TestMergesWithCoreMigrations(t *testing.T) {
+	coreFS := coremigrations.FS
+	merged, err := migrate.Merge(coreFS, FS)
+	if err != nil {
+		t.Fatalf("migrate.Merge(core FS, module FS): %v", err)
+	}
+	coreMigs, err := migrate.FromFS(coreFS)
+	if err != nil {
+		t.Fatalf("migrate.FromFS(core FS): %v", err)
+	}
+	if len(coreMigs) == 0 {
+		t.Fatal("migrate.FromFS(core FS) returned no migrations")
+	}
+	migs, err := migrate.FromFS(merged)
+	if err != nil {
+		t.Fatalf("migrate.FromFS(merged FS): %v", err)
+	}
+
+	seen := make(map[int64]bool, len(migs))
+	got := make([]int64, 0, len(migs))
+	for _, mig := range migs {
+		if seen[mig.Version] {
+			t.Errorf("version %d appears twice in the merged set", mig.Version)
+			continue
+		}
+		seen[mig.Version] = true
+		got = append(got, mig.Version)
+	}
+
+	own := make([]int64, 0, 3)
+	for _, mig := range loadMigrations(t) {
+		own = append(own, mig.Version)
+	}
+	if wantOwn := []int64{minVersion, minVersion + 1, minVersion + 2}; !slices.Equal(own, wantOwn) {
+		t.Fatalf("this module's versions = %v, want %v", own, wantOwn)
+	}
+
+	want := make([]int64, 0, len(coreMigs)+len(own))
+	for _, mig := range coreMigs {
+		if mig.Version >= minVersion {
+			t.Errorf("core version %d is not below this module's range starting at %d", mig.Version, minVersion)
+		}
+		want = append(want, mig.Version)
+	}
+	want = append(want, own...)
+
+	if len(got) != len(want) {
+		t.Fatalf("merged set holds %d versions %v, want %d of them: %v", len(got), got, len(want), want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("merged version at position %d = %d, want %d: every core version first, then %v",
+				i, got[i], want[i], own)
 		}
 	}
 }
