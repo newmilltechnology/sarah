@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,7 +12,7 @@ import (
 	"newmill-platform/internal/modules/clientrecord/clientfixtures"
 )
 
-const wantPolicy = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"
+const wantPolicy = "default-src 'none'; img-src 'self'; style-src 'self'"
 
 func serve(h http.Handler, method, path string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
@@ -26,6 +27,24 @@ func tbodyRows(body string) int {
 		return -1
 	}
 	return strings.Count(body[start:end], "<tr>")
+}
+
+func tableRows(body string) []string {
+	start := strings.Index(body, "<tbody>")
+	end := strings.Index(body, "</tbody>")
+	if start < 0 || end < start {
+		return nil
+	}
+	seg := body[start+len("<tbody>") : end]
+	var rows []string
+	for _, part := range strings.Split(seg, "</tr>") {
+		i := strings.Index(part, "<tr>")
+		if i < 0 {
+			continue
+		}
+		rows = append(rows, part[i+len("<tr>"):])
+	}
+	return rows
 }
 
 func TestIndexPage(t *testing.T) {
@@ -51,10 +70,47 @@ func TestIndexPage(t *testing.T) {
 			t.Fatalf("legal name %q missing from page", r.LegalName)
 		}
 	}
-	for _, bad := range []string{"http://", "https://", "<script>"} {
+	for _, bad := range []string{"http://", "https://", "<script"} {
 		if strings.Contains(body, bad) {
 			t.Fatalf("page contains forbidden %q", bad)
 		}
+	}
+}
+
+func TestWorkshopCSS(t *testing.T) {
+	rec := serve(newHandler(nil), http.MethodGet, "/ui/workshop.css")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /ui/workshop.css status = %d, want 200", rec.Code)
+	}
+	if got := rec.Header().Get("Content-Type"); got != "text/css; charset=utf-8" {
+		t.Fatalf("Content-Type = %q, want text/css; charset=utf-8", got)
+	}
+	body := rec.Body.String()
+	for _, colour := range []string{"#141414", "#B38B3A", "#F2EEE6"} {
+		if !strings.Contains(body, colour) {
+			t.Fatalf("stylesheet lacks brand colour %q", colour)
+		}
+	}
+	for _, bad := range []string{"url(", "@import"} {
+		if strings.Contains(body, bad) {
+			t.Fatalf("stylesheet contains forbidden %q", bad)
+		}
+	}
+}
+
+func TestPageLinksWorkshopStylesheet(t *testing.T) {
+	body := serve(newHandler(nil), http.MethodGet, "/").Body.String()
+	if !strings.Contains(body, `href="/ui/workshop.css"`) {
+		t.Fatal("page does not link /ui/workshop.css")
+	}
+	if strings.Contains(body, "<style") {
+		t.Fatal("page contains a <style element")
+	}
+	if strings.Contains(body, "style=") {
+		t.Fatal("page contains a style= attribute")
+	}
+	if !strings.Contains(body, "/brand/lockup-reverse.svg") {
+		t.Fatal("page does not show /brand/lockup-reverse.svg")
 	}
 }
 
@@ -68,6 +124,76 @@ func TestLockupSVG(t *testing.T) {
 	}
 	if !bytes.Equal(rec.Body.Bytes(), assets.LockupColorSVG) {
 		t.Fatal("served SVG bytes differ from assets.LockupColorSVG")
+	}
+}
+
+func TestLockupReverseSVG(t *testing.T) {
+	rec := serve(newHandler(nil), http.MethodGet, "/brand/lockup-reverse.svg")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /brand/lockup-reverse.svg status = %d, want 200", rec.Code)
+	}
+	if got := rec.Header().Get("Content-Type"); got != "image/svg+xml" {
+		t.Fatalf("Content-Type = %q, want image/svg+xml", got)
+	}
+	if !bytes.Equal(rec.Body.Bytes(), assets.LockupReverseSVG) {
+		t.Fatal("served SVG bytes differ from assets.LockupReverseSVG")
+	}
+}
+
+func TestStatusCards(t *testing.T) {
+	recs := clientfixtures.Generate(1, 25, "SYNTH-tenant-preview")
+	active, discharged, archived := 0, 0, 0
+	for _, r := range recs {
+		switch r.Status {
+		case "active":
+			active++
+		case "discharged":
+			discharged++
+		case "archived":
+			archived++
+		}
+	}
+	body := serve(newHandler(recs), http.MethodGet, "/").Body.String()
+	for _, want := range []string{
+		fmt.Sprintf(`<div class="card"><b>%d</b>active</div>`, active),
+		fmt.Sprintf(`<div class="card"><b>%d</b>discharged</div>`, discharged),
+		fmt.Sprintf(`<div class="card"><b>%d</b>archived</div>`, archived),
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("status card missing: %s", want)
+		}
+	}
+}
+
+func TestTablePills(t *testing.T) {
+	recs := clientfixtures.Generate(2, 12, "SYNTH-tenant-preview")
+	body := serve(newHandler(recs), http.MethodGet, "/").Body.String()
+	rows := tableRows(body)
+	if len(rows) != len(recs) {
+		t.Fatalf("table rows = %d, want %d", len(rows), len(recs))
+	}
+	for i, r := range recs {
+		row := rows[i]
+		if strings.Count(row, `class="pill`) != 1 {
+			t.Fatalf("row %d has %d pills, want exactly 1", i, strings.Count(row, `class="pill`))
+		}
+		if !strings.Contains(row, `<span class="pill `+r.Status+`">`) {
+			t.Fatalf("row %d pill class is not %q", i, r.Status)
+		}
+	}
+}
+
+func TestGivenNameOnce(t *testing.T) {
+	recs := clientfixtures.Generate(3, 12, "SYNTH-tenant-preview")
+	body := serve(newHandler(recs), http.MethodGet, "/").Body.String()
+	rows := tableRows(body)
+	if len(rows) != len(recs) {
+		t.Fatalf("table rows = %d, want %d", len(rows), len(recs))
+	}
+	for i, r := range recs {
+		if n := strings.Count(rows[i], r.PreferredName); n != 1 {
+			t.Fatalf("row %d shows given name %q %d times, want 1", i, r.PreferredName, n)
+		}
 	}
 }
 
@@ -92,8 +218,11 @@ func TestSecurityHeaders(t *testing.T) {
 		code   int
 	}{
 		{http.MethodGet, "/", http.StatusOK},
+		{http.MethodGet, "/ui/workshop.css", http.StatusOK},
+		{http.MethodGet, "/brand/lockup-reverse.svg", http.StatusOK},
 		{http.MethodGet, "/nope", http.StatusNotFound},
 		{http.MethodPost, "/", http.StatusMethodNotAllowed},
+		{http.MethodPost, "/ui/workshop.css", http.StatusMethodNotAllowed},
 	} {
 		rec := serve(newHandler(nil), tc.method, tc.path)
 		if rec.Code != tc.code {
@@ -124,7 +253,7 @@ func TestEscapedName(t *testing.T) {
 	if !strings.Contains(body, "SYNTH-&lt;b&gt;") {
 		t.Fatal("expected escaped name SYNTH-&lt;b&gt; in page")
 	}
-	if strings.Contains(body, "<b>") {
-		t.Fatal("raw <b> appeared in page")
+	if strings.Contains(body, "SYNTH-<b>") {
+		t.Fatal("raw SYNTH-<b> appeared in page")
 	}
 }

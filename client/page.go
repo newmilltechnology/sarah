@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	_ "embed"
 	"html/template"
 	"net/http"
 
@@ -9,104 +10,96 @@ import (
 	"newmill-platform/internal/modules/clientrecord/clientfixtures"
 )
 
-const securityPolicy = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"
+const securityPolicy = "default-src 'none'; img-src 'self'; style-src 'self'"
+
+//go:embed ui/workshop.css
+var workshopCSS []byte
 
 const pageTemplate = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <title>New Mill - preview (synthetic data)</title>
-<style>
-:root {
-  --nm-black: #141414;
-  --nm-brass: #B38B3A;
-  --nm-cream: #F2EEE6;
-}
-html, body {
-  margin: 0;
-  padding: 0;
-  background: var(--nm-cream);
-  color: var(--nm-black);
-  font-family: system-ui, sans-serif;
-}
-header {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  padding: 1rem 1.5rem;
-  background: var(--nm-black);
-  color: var(--nm-cream);
-  border-bottom: 3px solid var(--nm-brass);
-}
-header img {
-  width: 180px;
-  height: auto;
-}
-.banner-text {
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-main {
-  padding: 1.5rem;
-}
-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-th, td {
-  text-align: left;
-  padding: 0.6rem 0.75rem;
-  border-bottom: 1px solid var(--nm-brass);
-}
-th {
-  background: var(--nm-black);
-  color: var(--nm-cream);
-}
-td {
-  color: var(--nm-black);
-}
-</style>
+<link rel="stylesheet" href="/ui/workshop.css">
 </head>
 <body>
-<header>
-  <img src="/brand/lockup.svg" alt="New Mill">
-  <span class="banner-text">{{.HeaderLine}}</span>
-</header>
-<main>
-  <table>
-    <thead>
-      <tr><th>Name</th><th>Status</th><th>Phone</th><th>Email</th></tr>
-    </thead>
-    <tbody>
-    {{range .Records}}
-      <tr>
-        <td>{{.PreferredName}} {{.LegalName}}</td>
-        <td>{{.Status}}</td>
-        <td>{{.Phone}}</td>
-        <td>{{.Email}}</td>
-      </tr>
-    {{end}}
-    </tbody>
-  </table>
-</main>
+<aside class="side">
+  <img class="lockup" src="/brand/lockup-reverse.svg" alt="New Mill">
+  <span class="nav on">Clients</span>
+  <span class="nav">Schedule</span>
+  <span class="nav">Notes</span>
+  <span class="nav">Billing</span>
+  <span class="nav">Admin</span>
+  <span class="side-preview">Preview - no sign-in</span>
+</aside>
+<div class="work">
+  <div class="banner">{{.HeaderLine}}</div>
+  <main>
+    <h1>Clients</h1>
+    <div class="cards">
+      <div class="card"><b>{{.ActiveCount}}</b>active</div>
+      <div class="card"><b>{{.DischargedCount}}</b>discharged</div>
+      <div class="card"><b>{{.ArchivedCount}}</b>archived</div>
+    </div>
+    <table>
+      <thead>
+        <tr><th>Name</th><th>Status</th><th>Phone</th><th>Email</th></tr>
+      </thead>
+      <tbody>
+      {{range .Records}}
+        <tr>
+          <td class="name">{{.LegalName}}</td>
+          <td><span class="pill {{.Status}}">{{.Status}}</span></td>
+          <td class="phone">{{.Phone}}</td>
+          <td>{{.Email}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </main>
+</div>
 </body>
 </html>
 `
 
 type pageData struct {
-	HeaderLine string
-	Records    []clientfixtures.Record
+	HeaderLine      string
+	Records         []clientfixtures.Record
+	ActiveCount     int
+	DischargedCount int
+	ArchivedCount   int
 }
 
 type pageHandler struct {
-	recs []clientfixtures.Record
-	tmpl *template.Template
+	recs       []clientfixtures.Record
+	tmpl       *template.Template
+	active     int
+	discharged int
+	archived   int
+}
+
+func statusCounts(recs []clientfixtures.Record) (active, discharged, archived int) {
+	for _, r := range recs {
+		switch r.Status {
+		case "active":
+			active++
+		case "discharged":
+			discharged++
+		case "archived":
+			archived++
+		}
+	}
+	return
 }
 
 func newHandler(recs []clientfixtures.Record) http.Handler {
+	active, discharged, archived := statusCounts(recs)
 	return &pageHandler{
-		recs: recs,
-		tmpl: template.Must(template.New("page").Parse(pageTemplate)),
+		recs:       recs,
+		tmpl:       template.Must(template.New("page").Parse(pageTemplate)),
+		active:     active,
+		discharged: discharged,
+		archived:   archived,
 	}
 }
 
@@ -126,8 +119,11 @@ func (h *pageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		var buf bytes.Buffer
 		if err := h.tmpl.Execute(&buf, pageData{
-			HeaderLine: clientfixtures.HeaderLine,
-			Records:    h.recs,
+			HeaderLine:      clientfixtures.HeaderLine,
+			Records:         h.recs,
+			ActiveCount:     h.active,
+			DischargedCount: h.discharged,
+			ArchivedCount:   h.archived,
 		}); err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
@@ -136,11 +132,23 @@ func (h *pageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			_, _ = w.Write(buf.Bytes())
 		}
+	case "/ui/workshop.css":
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		if r.Method == http.MethodGet {
+			_, _ = w.Write(workshopCSS)
+		}
 	case "/brand/lockup.svg":
 		w.Header().Set("Content-Type", "image/svg+xml")
 		w.WriteHeader(http.StatusOK)
 		if r.Method == http.MethodGet {
 			_, _ = w.Write(assets.LockupColorSVG)
+		}
+	case "/brand/lockup-reverse.svg":
+		w.Header().Set("Content-Type", "image/svg+xml")
+		w.WriteHeader(http.StatusOK)
+		if r.Method == http.MethodGet {
+			_, _ = w.Write(assets.LockupReverseSVG)
 		}
 	default:
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
