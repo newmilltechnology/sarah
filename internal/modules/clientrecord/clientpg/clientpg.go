@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"newmill-platform/internal/modules/clientrecord"
 	"newmill-platform/internal/modules/clientrecord/clientapi"
@@ -45,6 +46,73 @@ func New(pool tenancy.Pool) (*Store, error) {
 		return nil, ErrMissingPool
 	}
 	return &Store{pool: pool}, nil
+}
+
+// clientpgDBError is a fixed operation message plus, when there was one, the
+// PostgreSQL SQLSTATE code. It holds no original error, so a PgError's Detail
+// field can never ride along. It is not a wrapper: errors.As cannot find a
+// *pgconn.PgError in it.
+type clientpgDBError struct {
+	operation string
+	code      string
+}
+
+func (e clientpgDBError) Error() string {
+	if e.code == "" {
+		return "clientpg: " + e.operation
+	}
+	return fmt.Sprintf("clientpg: %s (SQLSTATE %s)", e.operation, e.code)
+}
+
+// dbError turns a database error into a fixed message carrying the SQLSTATE
+// code when the error is a *pgconn.PgError. It never wraps the original error.
+func dbError(operation string, err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return clientpgDBError{operation: operation, code: pgErr.Code}
+	}
+	return clientpgDBError{operation: operation}
+}
+
+// finalError keeps a validation error or an already fixed database error, and
+// turns any other database error into a fixed message with its SQLSTATE code.
+func finalError(operation string, err error) error {
+	if errors.Is(err, tenancy.ErrInvalidTenantID) {
+		return err
+	}
+	if _, ok := err.(clientpgDBError); ok {
+		return err
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return clientpgDBError{operation: operation, code: pgErr.Code}
+	}
+	return err
+}
+
+// channelFlags returns which reminder channels are enabled in prefs.
+func channelFlags(prefs clientrecord.ContactPrefs) (allowEmail, allowSMS bool) {
+	for _, ch := range prefs.Channels {
+		switch ch {
+		case clientapi.ChannelEmail:
+			allowEmail = true
+		case clientapi.ChannelSMS:
+			allowSMS = true
+		}
+	}
+	return allowEmail, allowSMS
+}
+
+// channelsFromFlags returns the channels in the order Get builds them.
+func channelsFromFlags(allowEmail, allowSMS bool) []clientapi.Channel {
+	channels := make([]clientapi.Channel, 0, 2)
+	if allowEmail {
+		channels = append(channels, clientapi.ChannelEmail)
+	}
+	if allowSMS {
+		channels = append(channels, clientapi.ChannelSMS)
+	}
+	return channels
 }
 
 const (
@@ -77,6 +145,46 @@ const (
 	insertContactSQL = `INSERT INTO client_emergency_contacts
 		(client_id, tenant_id, name, relationship, phone, synthetic)
 		VALUES ($1, $2, $3, $4, $5, true)`
+
+	listClientsSQL = `SELECT id::text, tenant_id::text, legal_name, preferred_name, pronouns,
+		date_of_birth, phone, email, address_line1, address_line2, city, region, postal_code,
+		status, archived_at, synthetic, created_at, updated_at
+		FROM clients
+		WHERE tenant_id = $1
+		ORDER BY legal_name, id`
+
+	listPrefsSQL = `SELECT client_id::text, allow_email, allow_sms, allow_voicemail
+		FROM client_contact_prefs
+		WHERE tenant_id = $1`
+
+	listContactsSQL = `SELECT DISTINCT ON (client_id) client_id::text, name, relationship, phone
+		FROM client_emergency_contacts
+		WHERE tenant_id = $1
+		ORDER BY client_id, created_at, id`
+
+	updateClientSQL = `UPDATE clients
+		SET legal_name = $2, preferred_name = $3, pronouns = $4, date_of_birth = $5,
+			phone = $6, email = $7, address_line1 = $8, address_line2 = $9,
+			city = $10, region = $11, postal_code = $12, updated_at = $13
+		WHERE id = $1`
+
+	updatePrefsSQL = `UPDATE client_contact_prefs
+		SET allow_email = $2, allow_sms = $3, allow_voicemail = $4, updated_at = $5
+		WHERE client_id = $1`
+
+	updateContactSQL = `UPDATE client_emergency_contacts
+		SET name = $2, relationship = $3, phone = $4, updated_at = $5
+		WHERE id = (
+			SELECT id
+			FROM client_emergency_contacts
+			WHERE client_id = $1
+			ORDER BY created_at, id
+			LIMIT 1
+		)`
+
+	updateStatusSQL = `UPDATE clients
+		SET status = $3, archived_at = $4, updated_at = $5
+		WHERE id = $1 AND status = $2`
 )
 
 // Get implements clientsvc.Store. It returns the client row and whether it was
@@ -121,7 +229,7 @@ func (s *Store) Get(ctx context.Context, tenantID, clientID string) (clientrecor
 		case errors.Is(err, pgx.ErrNoRows):
 			return nil
 		case err != nil:
-			return fmt.Errorf("clientpg: read client record: %w", err)
+			return dbError("read client record", err)
 		}
 
 		c = clientrecord.Client{
@@ -151,7 +259,7 @@ func (s *Store) Get(ctx context.Context, tenantID, clientID string) (clientrecor
 		case errors.Is(err, pgx.ErrNoRows):
 			// No prefs row: no channels and no voicemail.
 		case err != nil:
-			return fmt.Errorf("clientpg: read contact prefs: %w", err)
+			return dbError("read contact prefs", err)
 		default:
 			channels := make([]clientapi.Channel, 0, 2)
 			if allowEmail {
@@ -172,7 +280,7 @@ func (s *Store) Get(ctx context.Context, tenantID, clientID string) (clientrecor
 		case errors.Is(err, pgx.ErrNoRows):
 			// No emergency contact: the zero value.
 		case err != nil:
-			return fmt.Errorf("clientpg: read emergency contact: %w", err)
+			return dbError("read emergency contact", err)
 		default:
 			c.EmergencyContact = clientrecord.EmergencyContact{
 				Name:         textFromNull(name),
@@ -185,7 +293,7 @@ func (s *Store) Get(ctx context.Context, tenantID, clientID string) (clientrecor
 		return nil
 	})
 	if err != nil {
-		return clientrecord.Client{}, false, err
+		return clientrecord.Client{}, false, finalError("read client record", err)
 	}
 	return c, found, nil
 }
@@ -217,7 +325,7 @@ func (s *Store) Insert(ctx context.Context, c clientrecord.Client) error {
 		archivedArg = *c.ArchivedAt
 	}
 
-	return tenancy.WithTenant(ctx, s.pool, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+	err := tenancy.WithTenant(ctx, s.pool, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, insertClientSQL,
 			id, tenant, c.LegalName, nilIfEmpty(c.PreferredName), nilIfEmpty(c.Pronouns),
 			dobArg, nilIfEmpty(c.Phone), nilIfEmpty(c.Email),
@@ -225,7 +333,7 @@ func (s *Store) Insert(ctx context.Context, c clientrecord.Client) error {
 			nilIfEmpty(c.City), nilIfEmpty(c.Region), nilIfEmpty(c.PostalCode),
 			string(c.Status), archivedArg, c.CreatedAt, c.UpdatedAt,
 		); err != nil {
-			return fmt.Errorf("clientpg: insert client record: %w", err)
+			return dbError("insert client record", err)
 		}
 
 		var allowEmail, allowSMS bool
@@ -240,7 +348,7 @@ func (s *Store) Insert(ctx context.Context, c clientrecord.Client) error {
 		if _, err := tx.Exec(ctx, insertPrefsSQL,
 			id, tenant, allowEmail, allowSMS, c.ContactPrefs.AllowVoicemail,
 		); err != nil {
-			return fmt.Errorf("clientpg: insert contact prefs: %w", err)
+			return dbError("insert contact prefs", err)
 		}
 
 		ec := c.EmergencyContact
@@ -248,11 +356,262 @@ func (s *Store) Insert(ctx context.Context, c clientrecord.Client) error {
 			if _, err := tx.Exec(ctx, insertContactSQL,
 				id, tenant, nilIfEmpty(ec.Name), nilIfEmpty(ec.Relationship), nilIfEmpty(ec.Phone),
 			); err != nil {
-				return fmt.Errorf("clientpg: insert emergency contact: %w", err)
+				return dbError("insert emergency contact", err)
 			}
 		}
 		return nil
 	})
+	if err != nil {
+		return finalError("insert client record", err)
+	}
+	return nil
+}
+
+// List returns every client of tenantID, sorted by legal_name then id, with the
+// contact prefs and earliest emergency contact read exactly as Get reads them.
+// It uses one query per table inside one tenant transaction. A tenant with no
+// clients yields an empty slice, not a nil one.
+func (s *Store) List(ctx context.Context, tenantID string) ([]clientrecord.Client, error) {
+	clients := make([]clientrecord.Client, 0)
+	err := tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, listClientsSQL, tenantID)
+		if err != nil {
+			return dbError("list client records", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var (
+				idText     string
+				tenantText string
+				legalName  string
+				preferred  *string
+				pronouns   *string
+				dob        *time.Time
+				phone      *string
+				email      *string
+				address1   *string
+				address2   *string
+				city       *string
+				region     *string
+				postal     *string
+				status     string
+				archivedAt *time.Time
+				synthetic  bool
+				createdAt  time.Time
+				updatedAt  time.Time
+			)
+			if err := rows.Scan(
+				&idText, &tenantText, &legalName, &preferred, &pronouns, &dob,
+				&phone, &email, &address1, &address2, &city, &region, &postal,
+				&status, &archivedAt, &synthetic, &createdAt, &updatedAt,
+			); err != nil {
+				return dbError("read client record", err)
+			}
+			clients = append(clients, clientrecord.Client{
+				ID:            idText,
+				TenantID:      tenantText,
+				LegalName:     legalName,
+				PreferredName: textFromNull(preferred),
+				Pronouns:      textFromNull(pronouns),
+				DateOfBirth:   timeFromNull(dob),
+				Phone:         textFromNull(phone),
+				Email:         textFromNull(email),
+				AddressLine1:  textFromNull(address1),
+				AddressLine2:  textFromNull(address2),
+				City:          textFromNull(city),
+				Region:        textFromNull(region),
+				PostalCode:    textFromNull(postal),
+				Status:        clientrecord.Status(status),
+				CreatedAt:     createdAt,
+				UpdatedAt:     updatedAt,
+				ArchivedAt:    archivedAt,
+				Synthetic:     synthetic,
+			})
+		}
+		if err := rows.Err(); err != nil {
+			return dbError("read client record", err)
+		}
+
+		prefs := make(map[string]clientrecord.ContactPrefs)
+		rows, err = tx.Query(ctx, listPrefsSQL, tenantID)
+		if err != nil {
+			return dbError("list contact prefs", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var (
+				clientID       string
+				allowEmail     bool
+				allowSMS       bool
+				allowVoicemail bool
+			)
+			if err := rows.Scan(&clientID, &allowEmail, &allowSMS, &allowVoicemail); err != nil {
+				return dbError("read contact prefs", err)
+			}
+			prefs[clientID] = clientrecord.ContactPrefs{
+				Channels:       channelsFromFlags(allowEmail, allowSMS),
+				AllowVoicemail: allowVoicemail,
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return dbError("read contact prefs", err)
+		}
+
+		contacts := make(map[string]clientrecord.EmergencyContact)
+		rows, err = tx.Query(ctx, listContactsSQL, tenantID)
+		if err != nil {
+			return dbError("list emergency contacts", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var (
+				clientID     string
+				name         *string
+				relationship *string
+				phone        *string
+			)
+			if err := rows.Scan(&clientID, &name, &relationship, &phone); err != nil {
+				return dbError("read emergency contact", err)
+			}
+			contacts[clientID] = clientrecord.EmergencyContact{
+				Name:         textFromNull(name),
+				Relationship: textFromNull(relationship),
+				Phone:        textFromNull(phone),
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return dbError("read emergency contact", err)
+		}
+
+		for i := range clients {
+			if p, ok := prefs[clients[i].ID]; ok {
+				clients[i].ContactPrefs = p
+			}
+			if ec, ok := contacts[clients[i].ID]; ok {
+				clients[i].EmergencyContact = ec
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, finalError("list client records", err)
+	}
+	return clients, nil
+}
+
+// UpdateDetails updates the mutable fields of c in c.TenantID. It refuses a
+// record that fails clientrecord.Validate before touching the database. In one
+// tenant transaction it updates every clients column except id, tenant_id,
+// status, archived_at, created_at and synthetic, and sets updated_at to
+// c.UpdatedAt. Zero rows means the client is not there under that tenant and
+// nothing else is touched. It then updates the contact prefs row, inserting it
+// as synthetic when absent, and updates the earliest emergency contact in place,
+// inserting one as synthetic when absent and any field is set. It never deletes.
+func (s *Store) UpdateDetails(ctx context.Context, c clientrecord.Client) (bool, error) {
+	if err := clientrecord.Validate(c); err != nil {
+		return false, err
+	}
+	id, ok := uuidBytes(c.ID)
+	if !ok {
+		return false, clientrecord.ErrInvalidClient
+	}
+	tenant, ok := uuidBytes(c.TenantID)
+	if !ok {
+		return false, clientrecord.ErrInvalidClient
+	}
+
+	var dobArg any
+	if !c.DateOfBirth.IsZero() {
+		dobArg = c.DateOfBirth
+	}
+	allowEmail, allowSMS := channelFlags(c.ContactPrefs)
+	updated := false
+
+	err := tenancy.WithTenant(ctx, s.pool, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, updateClientSQL,
+			id, c.LegalName, nilIfEmpty(c.PreferredName), nilIfEmpty(c.Pronouns),
+			dobArg, nilIfEmpty(c.Phone), nilIfEmpty(c.Email),
+			nilIfEmpty(c.AddressLine1), nilIfEmpty(c.AddressLine2),
+			nilIfEmpty(c.City), nilIfEmpty(c.Region), nilIfEmpty(c.PostalCode),
+			c.UpdatedAt,
+		)
+		if err != nil {
+			return dbError("update client record", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return nil
+		}
+		updated = true
+
+		tag, err = tx.Exec(ctx, updatePrefsSQL,
+			id, allowEmail, allowSMS, c.ContactPrefs.AllowVoicemail, c.UpdatedAt,
+		)
+		if err != nil {
+			return dbError("update contact prefs", err)
+		}
+		if tag.RowsAffected() == 0 {
+			if _, err := tx.Exec(ctx, insertPrefsSQL,
+				id, tenant, allowEmail, allowSMS, c.ContactPrefs.AllowVoicemail,
+			); err != nil {
+				return dbError("insert contact prefs", err)
+			}
+		}
+
+		ec := c.EmergencyContact
+		tag, err = tx.Exec(ctx, updateContactSQL,
+			id, nilIfEmpty(ec.Name), nilIfEmpty(ec.Relationship), nilIfEmpty(ec.Phone),
+			c.UpdatedAt,
+		)
+		if err != nil {
+			return dbError("update emergency contact", err)
+		}
+		if tag.RowsAffected() == 0 && (ec.Name != "" || ec.Relationship != "" || ec.Phone != "") {
+			if _, err := tx.Exec(ctx, insertContactSQL,
+				id, tenant, nilIfEmpty(ec.Name), nilIfEmpty(ec.Relationship), nilIfEmpty(ec.Phone),
+			); err != nil {
+				return dbError("insert emergency contact", err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return false, finalError("update client record", err)
+	}
+	return updated, nil
+}
+
+// SetStatus moves clientID from status from to status to in tenantID. It runs
+// one UPDATE that sets status to to, archived_at to at when to is archived and
+// NULL otherwise, and updated_at to at, where the id matches and the current
+// status is from. One row updated returns true; zero returns false. A clientID
+// that is not a uuid returns false without touching the database.
+func (s *Store) SetStatus(ctx context.Context, tenantID, clientID string, from, to clientrecord.Status, at time.Time) (bool, error) {
+	id, ok := uuidBytes(clientID)
+	if !ok {
+		return false, nil
+	}
+
+	var archivedArg any
+	if to == clientrecord.StatusArchived {
+		archivedArg = at.UTC()
+	}
+	updated := false
+	err := tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, updateStatusSQL,
+			id, string(from), string(to), archivedArg, at.UTC(),
+		)
+		if err != nil {
+			return dbError("update client status", err)
+		}
+		if tag.RowsAffected() > 0 {
+			updated = true
+		}
+		return nil
+	})
+	if err != nil {
+		return false, finalError("update client status", err)
+	}
+	return updated, nil
 }
 
 // uuidBytes parses a uuid string in the canonical 8-4-4-4-12 form, either
