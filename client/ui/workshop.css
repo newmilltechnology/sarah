@@ -54,16 +54,19 @@ img.lockup {
   margin-bottom: 22px;
 }
 
-span.nav {
+span.nav,
+a.nav {
   display: block;
   color: var(--nm-side-text);
   font-weight: 600;
   padding: 9px 12px;
   border-radius: 6px;
   margin-bottom: 4px;
+  text-decoration: none;
 }
 
-span.nav.on {
+span.nav.on,
+a.nav.on {
   background: var(--nm-side-on);
   color: var(--nm-cream);
   box-shadow: inset 3px 0 0 var(--nm-brass);
@@ -164,17 +167,23 @@ span.pill {
   text-transform: uppercase;
 }
 
-span.pill.active {
+span.pill.active,
+span.pill.confirmed,
+span.pill.attended {
   background: var(--pill-active-bg);
   color: var(--pill-active-fg);
 }
 
-span.pill.discharged {
+span.pill.discharged,
+span.pill.cancelled,
+span.pill.late_cancelled,
+span.pill.no_show {
   background: var(--pill-discharged-bg);
   color: var(--pill-discharged-fg);
 }
 
-span.pill.archived {
+span.pill.archived,
+span.pill.booked {
   background: var(--pill-archived-bg);
   color: var(--pill-archived-fg);
 }

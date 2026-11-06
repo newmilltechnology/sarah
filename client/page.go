@@ -15,6 +15,16 @@ const securityPolicy = "default-src 'none'; img-src 'self'; style-src 'self'"
 //go:embed ui/workshop.css
 var workshopCSS []byte
 
+const sidebarTemplate = `{{define "sidebar"}}<aside class="side">
+  <img class="lockup" src="/brand/lockup-reverse.svg" alt="New Mill">
+  <a class="nav{{if not .SchedulePage}} on{{end}}" href="/">Clients</a>
+  <a class="nav{{if .SchedulePage}} on{{end}}" href="/schedule">Schedule</a>
+  <span class="nav">Notes</span>
+  <span class="nav">Billing</span>
+  <span class="nav">Admin</span>
+  <span class="side-preview">Preview - no sign-in</span>
+</aside>{{end}}`
+
 const pageTemplate = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -23,15 +33,7 @@ const pageTemplate = `<!DOCTYPE html>
 <link rel="stylesheet" href="/ui/workshop.css">
 </head>
 <body>
-<aside class="side">
-  <img class="lockup" src="/brand/lockup-reverse.svg" alt="New Mill">
-  <span class="nav on">Clients</span>
-  <span class="nav">Schedule</span>
-  <span class="nav">Notes</span>
-  <span class="nav">Billing</span>
-  <span class="nav">Admin</span>
-  <span class="side-preview">Preview - no sign-in</span>
-</aside>
+{{template "sidebar" .}}
 <div class="work">
   <div class="banner">{{.HeaderLine}}</div>
   <main>
@@ -64,6 +66,7 @@ const pageTemplate = `<!DOCTYPE html>
 
 type pageData struct {
 	HeaderLine      string
+	SchedulePage    bool
 	Records         []clientfixtures.Record
 	ActiveCount     int
 	DischargedCount int
@@ -73,6 +76,7 @@ type pageData struct {
 type pageHandler struct {
 	recs       []clientfixtures.Record
 	tmpl       *template.Template
+	schedule   *scheduleHandler
 	active     int
 	discharged int
 	archived   int
@@ -96,7 +100,8 @@ func newHandler(recs []clientfixtures.Record) http.Handler {
 	active, discharged, archived := statusCounts(recs)
 	return &pageHandler{
 		recs:       recs,
-		tmpl:       template.Must(template.New("page").Parse(pageTemplate)),
+		tmpl:       template.Must(template.New("page").Parse(sidebarTemplate + pageTemplate)),
+		schedule:   newScheduleHandler(recs),
 		active:     active,
 		discharged: discharged,
 		archived:   archived,
@@ -120,6 +125,7 @@ func (h *pageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var buf bytes.Buffer
 		if err := h.tmpl.Execute(&buf, pageData{
 			HeaderLine:      clientfixtures.HeaderLine,
+			SchedulePage:    false,
 			Records:         h.recs,
 			ActiveCount:     h.active,
 			DischargedCount: h.discharged,
@@ -132,6 +138,8 @@ func (h *pageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			_, _ = w.Write(buf.Bytes())
 		}
+	case "/schedule":
+		h.schedule.ServeHTTP(w, r)
 	case "/ui/workshop.css":
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
