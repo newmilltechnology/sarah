@@ -183,13 +183,19 @@ func TestTenantTransactionIsolation(t *testing.T) {
 	}
 
 	err = WithTenant(ctx, pool, tenantA, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx,
+		// The refused insert aborts the transaction, so it runs inside a
+		// savepoint that is rolled back, and the outer transaction can commit.
+		sp, err := tx.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		_, err = sp.Exec(ctx,
 			`INSERT INTO care_team (tenant_id, clinician_id, client_ref) VALUES ($1, $2, $3)`,
 			tenantB, userB, "SYNTH-client-000002")
 		if err == nil {
 			t.Error("insert tagged with another tenant was allowed")
 		}
-		return nil
+		return sp.Rollback(ctx)
 	})
 	if err != nil {
 		t.Fatalf("attempt foreign-tenant insert: %v", err)

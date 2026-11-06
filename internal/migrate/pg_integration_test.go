@@ -354,24 +354,52 @@ func TestNewmillAppCannotUpdateOrDeleteAuditLog(t *testing.T) {
 		t.Errorf("newmill_app sees %d audit_log rows, want 1", seen)
 	}
 
-	if _, err := tx.Exec(ctx, `UPDATE audit_log SET action = 'SYNTH-tampered'`); err == nil {
+	// A refused statement aborts the transaction, so each one runs inside
+	// a savepoint that is rolled back before the next statement.
+	updateSP, err := tx.Begin(ctx)
+	if err != nil {
+		t.Fatalf("savepoint before UPDATE: %v", err)
+	}
+	if _, err := updateSP.Exec(ctx, `UPDATE audit_log SET action = 'SYNTH-tampered'`); err == nil {
 		t.Error("newmill_app was able to UPDATE audit_log")
 	} else {
 		wantInsufficientPrivilege(t, err, "UPDATE")
 	}
+	if err := updateSP.Rollback(ctx); err != nil {
+		t.Fatalf("roll back savepoint after UPDATE: %v", err)
+	}
 
-	if _, err := tx.Exec(ctx, `DELETE FROM audit_log`); err == nil {
+	// A refused statement aborts the transaction, so each one runs inside
+	// a savepoint that is rolled back before the next statement.
+	deleteSP, err := tx.Begin(ctx)
+	if err != nil {
+		t.Fatalf("savepoint before DELETE: %v", err)
+	}
+	if _, err := deleteSP.Exec(ctx, `DELETE FROM audit_log`); err == nil {
 		t.Error("newmill_app was able to DELETE from audit_log")
 	} else {
 		wantInsufficientPrivilege(t, err, "DELETE")
+	}
+	if err := deleteSP.Rollback(ctx); err != nil {
+		t.Fatalf("roll back savepoint after DELETE: %v", err)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatalf("commit audit insert: %v", err)
 	}
 
+	// Row level security is forced on audit_log, so the count runs with the
+	// tenant set, inside a read-only transaction of its own.
 	var persisted int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'SYNTH-audit-insert'`).Scan(&persisted); err != nil {
+	countTx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin count transaction: %v", err)
+	}
+	defer countTx.Rollback(ctx)
+	if _, err := countTx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true)`, tenant); err != nil {
+		t.Fatalf("set app.tenant_id for count: %v", err)
+	}
+	if err := countTx.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'SYNTH-audit-insert'`).Scan(&persisted); err != nil {
 		t.Fatalf("count audit rows: %v", err)
 	}
 	if persisted != 1 {
