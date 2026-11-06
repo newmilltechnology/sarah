@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"time"
 )
 
@@ -25,13 +26,13 @@ func NewManager(store Store, clock func() time.Time) *Manager {
 	}
 }
 
-func (m *Manager) Start(tenantID, userID string) (string, error) {
-	token, err := NewToken()
+func (m *Manager) Start(ctx context.Context, tenantID, userID string) (string, error) {
+	token, err := NewToken(tenantID)
 	if err != nil {
 		return "", err
 	}
 	now := m.now()
-	err = m.Store.Create(Session{
+	err = m.Store.Create(ctx, Session{
 		ID:         HashToken(token),
 		TenantID:   tenantID,
 		UserID:     userID,
@@ -44,10 +45,14 @@ func (m *Manager) Start(tenantID, userID string) (string, error) {
 	return token, nil
 }
 
-func (m *Manager) Check(token string) (Session, error) {
+func (m *Manager) Check(ctx context.Context, token string) (Session, error) {
+	tenantID, err := ParseToken(token)
+	if err != nil {
+		return Session{}, ErrInvalidSession
+	}
 	now := m.now()
 	idle, lifetime := m.limits()
-	s, err := m.Store.Get(HashToken(token))
+	s, err := m.Store.Get(ctx, tenantID, HashToken(token))
 	if err != nil {
 		return Session{}, ErrInvalidSession
 	}
@@ -60,19 +65,23 @@ func (m *Manager) Check(token string) (Session, error) {
 	if now.Sub(s.CreatedAt) > lifetime {
 		return Session{}, ErrInvalidSession
 	}
-	if err := m.Store.Touch(s.ID, now); err != nil {
+	if err := m.Store.Touch(ctx, tenantID, s.ID, now); err != nil {
 		return Session{}, ErrInvalidSession
 	}
 	s.LastSeenAt = now
 	return s, nil
 }
 
-func (m *Manager) Logout(token string) error {
-	return m.Store.Revoke(HashToken(token), m.now())
+func (m *Manager) Logout(ctx context.Context, token string) error {
+	tenantID, err := ParseToken(token)
+	if err != nil {
+		return nil
+	}
+	return m.Store.Revoke(ctx, tenantID, HashToken(token), m.now())
 }
 
-func (m *Manager) RevokeUser(tenantID, userID string) error {
-	return m.Store.RevokeAllForUser(tenantID, userID, m.now())
+func (m *Manager) RevokeUser(ctx context.Context, tenantID, userID string) error {
+	return m.Store.RevokeAllForUser(ctx, tenantID, userID, m.now())
 }
 
 func (m *Manager) now() time.Time {

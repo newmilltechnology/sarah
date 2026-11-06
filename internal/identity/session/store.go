@@ -1,16 +1,17 @@
 package session
 
 import (
+	"context"
 	"sync"
 	"time"
 )
 
 type Store interface {
-	Create(session Session) error
-	Get(id string) (Session, error)
-	Touch(id string, at time.Time) error
-	Revoke(id string, at time.Time) error
-	RevokeAllForUser(tenantID, userID string, at time.Time) error
+	Create(ctx context.Context, session Session) error
+	Get(ctx context.Context, tenantID, id string) (Session, error)
+	Touch(ctx context.Context, tenantID, id string, at time.Time) error
+	Revoke(ctx context.Context, tenantID, id string, at time.Time) error
+	RevokeAllForUser(ctx context.Context, tenantID, userID string, at time.Time) error
 }
 
 type MemoryStore struct {
@@ -22,7 +23,7 @@ func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{sessions: make(map[string]Session)}
 }
 
-func (s *MemoryStore) Create(session Session) error {
+func (s *MemoryStore) Create(ctx context.Context, session Session) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.sessions[session.ID]; ok {
@@ -32,21 +33,21 @@ func (s *MemoryStore) Create(session Session) error {
 	return nil
 }
 
-func (s *MemoryStore) Get(id string) (Session, error) {
+func (s *MemoryStore) Get(ctx context.Context, tenantID, id string) (Session, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	session, ok := s.sessions[id]
-	if !ok {
+	if !ok || session.TenantID != tenantID {
 		return Session{}, ErrInvalidSession
 	}
 	return session, nil
 }
 
-func (s *MemoryStore) Touch(id string, at time.Time) error {
+func (s *MemoryStore) Touch(ctx context.Context, tenantID, id string, at time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	session, ok := s.sessions[id]
-	if !ok {
+	if !ok || session.TenantID != tenantID {
 		return ErrInvalidSession
 	}
 	session.LastSeenAt = at
@@ -54,28 +55,28 @@ func (s *MemoryStore) Touch(id string, at time.Time) error {
 	return nil
 }
 
-func (s *MemoryStore) Revoke(id string, at time.Time) error {
+func (s *MemoryStore) Revoke(ctx context.Context, tenantID, id string, at time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	session, ok := s.sessions[id]
-	if !ok {
+	if !ok || session.TenantID != tenantID {
 		return nil
 	}
 	if session.RevokedAt == nil {
-		at := at
-		session.RevokedAt = &at
+		revokedAt := at
+		session.RevokedAt = &revokedAt
 		s.sessions[id] = session
 	}
 	return nil
 }
 
-func (s *MemoryStore) RevokeAllForUser(tenantID, userID string, at time.Time) error {
+func (s *MemoryStore) RevokeAllForUser(ctx context.Context, tenantID, userID string, at time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, session := range s.sessions {
 		if session.TenantID == tenantID && session.UserID == userID && session.RevokedAt == nil {
-			at := at
-			session.RevokedAt = &at
+			revokedAt := at
+			session.RevokedAt = &revokedAt
 			s.sessions[id] = session
 		}
 	}
