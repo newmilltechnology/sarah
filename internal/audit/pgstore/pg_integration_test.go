@@ -15,6 +15,7 @@ import (
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/migrate"
 	"newmill-platform/internal/tenancy"
+	"newmill-platform/internal/testdb"
 	"newmill-platform/server/migrations"
 )
 
@@ -77,8 +78,8 @@ func requireRoles(ctx context.Context, t *testing.T, pool *pgxpool.Pool) {
 
 func dropAll(ctx context.Context, t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
-	if _, err := pool.Exec(ctx, `DROP TABLE IF EXISTS audit_log, sessions, care_team, users, tenants, schema_migrations CASCADE`); err != nil {
-		t.Fatalf("drop test tables: %v", err)
+	if err := testdb.Reset(ctx, pool); err != nil {
+		t.Fatalf("reset test database: %v", err)
 	}
 }
 
