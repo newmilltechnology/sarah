@@ -473,12 +473,19 @@ func (s *Service) Book(ctx context.Context, actor authz.Actor, appt scheduling.A
 }
 
 // Move changes an appointment's start and end. It loads the appointment behind
-// the two checks, validates the new times, refuses a conflict, audits the
-// allowed call, and only then updates the store.
+// the two checks and refuses a final appointment (Cancelled, LateCancelled,
+// NoShow or Attended) with ErrInvalid before changing its times. Booked and
+// Confirmed appointments are validated, checked for a conflict, audited as
+// allowed, and only then updated in the store.
 func (s *Service) Move(ctx context.Context, actor authz.Actor, apptID string, newStart, newEnd time.Time) (scheduling.Appointment, error) {
 	appt, _, err := s.loadAuthorized(ctx, actor, access.Move, auditActionMove, apptID)
 	if err != nil {
 		return scheduling.Appointment{}, err
+	}
+
+	if appt.Status == scheduling.Cancelled || appt.Status == scheduling.LateCancelled ||
+		appt.Status == scheduling.NoShow || appt.Status == scheduling.Attended {
+		return scheduling.Appointment{}, s.refused(ctx, actor, appt.ID, auditActionMove, outcomeDenied, ErrInvalid)
 	}
 
 	appt.Start = newStart

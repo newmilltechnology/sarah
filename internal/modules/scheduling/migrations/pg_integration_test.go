@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"newmill-platform/internal/migrate"
+	"newmill-platform/internal/testdb"
 	coremigrations "newmill-platform/server/migrations"
 )
 
@@ -25,8 +26,6 @@ var schedulingTables = []string{
 	"availability_exceptions",
 	"appointments",
 }
-
-const advisoryLockKey = "newmill-platform integration tests"
 
 func testPool(ctx context.Context, t *testing.T) *pgxpool.Pool {
 	t.Helper()
@@ -51,12 +50,12 @@ func lockTestDB(ctx context.Context, t *testing.T, pool *pgxpool.Pool) {
 	if err != nil {
 		t.Fatalf("acquire connection for test lock: %v", err)
 	}
-	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(hashtext($1))`, advisoryLockKey); err != nil {
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(hashtext($1))`, testdb.LockKey); err != nil {
 		conn.Release()
 		t.Fatalf("acquire test lock: %v", err)
 	}
 	t.Cleanup(func() {
-		_, _ = conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock(hashtext($1))`, advisoryLockKey)
+		_, _ = conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock(hashtext($1))`, testdb.LockKey)
 		conn.Release()
 	})
 }
@@ -77,10 +76,8 @@ func requireRoles(ctx context.Context, t *testing.T, pool *pgxpool.Pool) {
 
 func dropAll(ctx context.Context, t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
-	if _, err := pool.Exec(ctx, `DROP TABLE IF EXISTS
-		appointments, availability_exceptions, availability_rules, appointment_types, schedules,
-		audit_log, sessions, care_team, users, tenants, schema_migrations CASCADE`); err != nil {
-		t.Fatalf("drop test tables: %v", err)
+	if err := testdb.Reset(ctx, pool); err != nil {
+		t.Fatalf("reset test database: %v", err)
 	}
 }
 

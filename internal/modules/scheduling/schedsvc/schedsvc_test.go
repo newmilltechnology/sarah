@@ -509,6 +509,107 @@ func TestCancelFinalStatusIsInvalid(t *testing.T) {
 	}
 }
 
+func TestMoveRefusesFinalStatuses(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name   string
+		status scheduling.Status
+	}{
+		{"cancelled", scheduling.Cancelled},
+		{"late_cancelled", scheduling.LateCancelled},
+		{"no_show", scheduling.NoShow},
+		{"attended", scheduling.Attended},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t, base)
+			a := newAppt(apptFinalID, clinOwnUser, activeClient, base.Add(2*time.Hour), c.status, "")
+			if err := f.store.Put(a); err != nil {
+				t.Fatalf("Put final appointment: %v", err)
+			}
+
+			got, err := f.svc.Move(ctx, actor(authz.RoleAdmin, adminUser), a.ID, base.Add(8*time.Hour), base.Add(9*time.Hour))
+			if !errors.Is(err, ErrInvalid) {
+				t.Fatalf("Move final status %q = %v, want ErrInvalid", c.status, err)
+			}
+			if got != (scheduling.Appointment{}) {
+				t.Errorf("Move returned %+v, want zero", got)
+			}
+
+			e := requireEvent(t, f.auditStore, tenantID)
+			if e.Outcome != "denied" {
+				t.Errorf("Outcome = %q, want %q", e.Outcome, "denied")
+			}
+			if e.Action != auditActionMove {
+				t.Errorf("Action = %q, want %q", e.Action, auditActionMove)
+			}
+			if e.ObjectID != a.ID {
+				t.Errorf("ObjectID = %q, want %q", e.ObjectID, a.ID)
+			}
+
+			stored, found, err := f.store.Get(ctx, tenantID, a.ID)
+			if err != nil {
+				t.Fatalf("Get stored appointment: %v", err)
+			}
+			if !found {
+				t.Fatal("stored appointment disappeared")
+			}
+			if !stored.Start.Equal(a.Start) || !stored.End.Equal(a.End) || stored.Status != a.Status {
+				t.Errorf("stored appointment changed: %v..%v %q, want %v..%v %q",
+					stored.Start, stored.End, stored.Status, a.Start, a.End, a.Status)
+			}
+		})
+	}
+}
+
+func TestMoveBookedAndConfirmedSucceed(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name   string
+		status scheduling.Status
+	}{
+		{"booked", scheduling.Booked},
+		{"confirmed", scheduling.Confirmed},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t, base)
+			a := newAppt(apptOwnID, clinOwnUser, activeClient, base.Add(2*time.Hour), c.status, "")
+			if err := f.store.Put(a); err != nil {
+				t.Fatalf("Put appointment: %v", err)
+			}
+
+			newStart := base.Add(8 * time.Hour)
+			newEnd := base.Add(9 * time.Hour)
+			got, err := f.svc.Move(ctx, actor(authz.RoleAdmin, adminUser), a.ID, newStart, newEnd)
+			if err != nil {
+				t.Fatalf("Move %q = %v, want nil", c.status, err)
+			}
+			if !got.Start.Equal(newStart) || !got.End.Equal(newEnd) || got.Status != c.status {
+				t.Errorf("Move returned %v..%v %q, want %v..%v %q",
+					got.Start, got.End, got.Status, newStart, newEnd, c.status)
+			}
+
+			e := requireEvent(t, f.auditStore, tenantID)
+			if e.Outcome != "allowed" {
+				t.Errorf("Outcome = %q, want %q", e.Outcome, "allowed")
+			}
+
+			stored, found, err := f.store.Get(ctx, tenantID, a.ID)
+			if err != nil {
+				t.Fatalf("Get stored appointment: %v", err)
+			}
+			if !found {
+				t.Fatal("stored appointment disappeared")
+			}
+			if !stored.Start.Equal(newStart) || !stored.End.Equal(newEnd) || stored.Status != c.status {
+				t.Errorf("stored appointment = %v..%v %q, want %v..%v %q",
+					stored.Start, stored.End, stored.Status, newStart, newEnd, c.status)
+			}
+		})
+	}
+}
+
 func TestMissingAndDeniedShareOneError(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t, base)
