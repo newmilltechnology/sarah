@@ -12,6 +12,7 @@ type Store interface {
 	Touch(ctx context.Context, tenantID, id string, at time.Time) error
 	Revoke(ctx context.Context, tenantID, id string, at time.Time) error
 	RevokeAllForUser(ctx context.Context, tenantID, userID string, at time.Time) error
+	MarkMFAVerified(ctx context.Context, tenantID, id string, at time.Time) error
 }
 
 type MemoryStore struct {
@@ -51,6 +52,22 @@ func (s *MemoryStore) Touch(ctx context.Context, tenantID, id string, at time.Ti
 		return ErrInvalidSession
 	}
 	session.LastSeenAt = at
+	s.sessions[id] = session
+	return nil
+}
+
+func (s *MemoryStore) MarkMFAVerified(ctx context.Context, tenantID, id string, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	session, ok := s.sessions[id]
+	if !ok || session.TenantID != tenantID {
+		return ErrInvalidSession
+	}
+	if session.RevokedAt != nil || session.MFAVerifiedAt != nil {
+		return ErrInvalidSession
+	}
+	verifiedAt := at
+	session.MFAVerifiedAt = &verifiedAt
 	s.sessions[id] = session
 	return nil
 }

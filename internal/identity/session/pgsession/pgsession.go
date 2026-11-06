@@ -27,10 +27,10 @@ func New(pool tenancy.Pool) *Store {
 }
 
 const (
-	insertSessionSQL = `INSERT INTO sessions (id, tenant_id, user_id, created_at, last_seen_at, revoked_at)
-		VALUES ($1, $2, $3, $4, $5, $6)`
+	insertSessionSQL = `INSERT INTO sessions (id, tenant_id, user_id, created_at, last_seen_at, revoked_at, mfa_verified_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)`
 
-	getSessionSQL = `SELECT id, tenant_id::text, user_id::text, created_at, last_seen_at, revoked_at
+	getSessionSQL = `SELECT id, tenant_id::text, user_id::text, created_at, last_seen_at, revoked_at, mfa_verified_at
 		FROM sessions
 		WHERE tenant_id = $1 AND id = $2`
 
@@ -45,6 +45,10 @@ const (
 	revokeUserSessionsSQL = `UPDATE sessions
 		SET revoked_at = $3
 		WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL`
+
+	markMFAVerifiedSQL = `UPDATE sessions
+		SET mfa_verified_at = $3
+		WHERE tenant_id = $1 AND id = $2 AND revoked_at IS NULL AND mfa_verified_at IS NULL`
 )
 
 func (s *Store) Create(ctx context.Context, sess session.Session) error {
@@ -63,8 +67,12 @@ func (s *Store) Create(ctx context.Context, sess session.Session) error {
 	if sess.RevokedAt != nil {
 		revoked = sess.RevokedAt.UTC()
 	}
+	var mfaVerified any
+	if sess.MFAVerifiedAt != nil {
+		mfaVerified = sess.MFAVerifiedAt.UTC()
+	}
 	return tenancy.WithTenant(ctx, s.pool, sess.TenantID, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, insertSessionSQL, sess.ID, tenant, user, sess.CreatedAt.UTC(), sess.LastSeenAt.UTC(), revoked)
+		_, err := tx.Exec(ctx, insertSessionSQL, sess.ID, tenant, user, sess.CreatedAt.UTC(), sess.LastSeenAt.UTC(), revoked, mfaVerified)
 		if err != nil {
 			if isUniqueViolation(err) {
 				return session.ErrInvalidSession
@@ -116,6 +124,23 @@ func (s *Store) Touch(ctx context.Context, tenantID, id string, at time.Time) er
 	})
 }
 
+func (s *Store) MarkMFAVerified(ctx context.Context, tenantID, id string, at time.Time) error {
+	tenant, ok := parseCanonicalUUID(tenantID)
+	if !ok || id == "" {
+		return ErrInvalidID
+	}
+	return tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, markMFAVerifiedSQL, tenant, id, at.UTC())
+		if err != nil {
+			return fmt.Errorf("pgsession: mark session mfa verified: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return session.ErrInvalidSession
+		}
+		return nil
+	})
+}
+
 func (s *Store) Revoke(ctx context.Context, tenantID, id string, at time.Time) error {
 	tenant, ok := parseCanonicalUUID(tenantID)
 	if !ok || id == "" {
@@ -152,10 +177,11 @@ type rowScanner interface {
 
 func scanSession(src rowScanner) (session.Session, error) {
 	var (
-		out     session.Session
-		revoked pgtype.Timestamptz
+		out         session.Session
+		revoked     pgtype.Timestamptz
+		mfaVerified pgtype.Timestamptz
 	)
-	if err := src.Scan(&out.ID, &out.TenantID, &out.UserID, &out.CreatedAt, &out.LastSeenAt, &revoked); err != nil {
+	if err := src.Scan(&out.ID, &out.TenantID, &out.UserID, &out.CreatedAt, &out.LastSeenAt, &revoked, &mfaVerified); err != nil {
 		return session.Session{}, err
 	}
 	out.CreatedAt = out.CreatedAt.UTC()
@@ -165,6 +191,12 @@ func scanSession(src rowScanner) (session.Session, error) {
 		out.RevokedAt = &at
 	} else {
 		out.RevokedAt = nil
+	}
+	if mfaVerified.Valid {
+		at := mfaVerified.Time.UTC()
+		out.MFAVerifiedAt = &at
+	} else {
+		out.MFAVerifiedAt = nil
 	}
 	return out, nil
 }

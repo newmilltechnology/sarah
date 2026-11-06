@@ -72,6 +72,32 @@ func (m *Manager) Check(ctx context.Context, token string) (Session, error) {
 	return s, nil
 }
 
+func (m *Manager) VerifyMFA(ctx context.Context, token string) error {
+	tenantID, err := ParseToken(token)
+	if err != nil {
+		return ErrInvalidSession
+	}
+	now := m.now()
+	idle, lifetime := m.limits()
+	s, err := m.Store.Get(ctx, tenantID, HashToken(token))
+	if err != nil {
+		return ErrInvalidSession
+	}
+	if s.RevokedAt != nil {
+		return ErrInvalidSession
+	}
+	if now.Sub(s.LastSeenAt) > idle {
+		return ErrInvalidSession
+	}
+	if now.Sub(s.CreatedAt) > lifetime {
+		return ErrInvalidSession
+	}
+	if err := m.Store.MarkMFAVerified(ctx, tenantID, s.ID, now); err != nil {
+		return ErrInvalidSession
+	}
+	return nil
+}
+
 func (m *Manager) Logout(ctx context.Context, token string) error {
 	tenantID, err := ParseToken(token)
 	if err != nil {

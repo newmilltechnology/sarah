@@ -122,6 +122,10 @@ func (c *countingStore) RevokeAllForUser(ctx context.Context, tenantID, userID s
 	return c.inner.RevokeAllForUser(ctx, tenantID, userID, at)
 }
 
+func (c *countingStore) MarkMFAVerified(ctx context.Context, tenantID, id string, at time.Time) error {
+	return c.inner.MarkMFAVerified(ctx, tenantID, id, at)
+}
+
 func TestSwappedTenantPrefixFailsCheck(t *testing.T) {
 	c := &fakeClock{now: testStart}
 	inner := NewMemoryStore()

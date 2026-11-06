@@ -18,12 +18,13 @@ var (
 )
 
 type Session struct {
-	ID         string
-	TenantID   string
-	UserID     string
-	CreatedAt  time.Time
-	LastSeenAt time.Time
-	RevokedAt  *time.Time
+	ID            string
+	TenantID      string
+	UserID        string
+	CreatedAt     time.Time
+	LastSeenAt    time.Time
+	RevokedAt     *time.Time
+	MFAVerifiedAt *time.Time
 }
 
 func NewToken(tenantID string) (string, error) {

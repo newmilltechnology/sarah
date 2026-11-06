@@ -383,3 +383,72 @@ func TestDuplicateSessionIDOverPostgres(t *testing.T) {
 		t.Fatalf("duplicate Create = %v; want ErrInvalidSession", err)
 	}
 }
+
+func TestVerifyMFAOverPostgres(t *testing.T) {
+	ctx := context.Background()
+	fx := setupSessionsDB(ctx, t)
+	clock := &fakeClock{now: integrationStart}
+	m := session.NewManager(New(fx.pool), clock.Now)
+	store := New(fx.pool)
+
+	token, err := m.Start(ctx, fx.tenantA, fx.userA)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	id := session.HashToken(token)
+	before, err := store.Get(ctx, fx.tenantA, id)
+	if err != nil {
+		t.Fatalf("Get before VerifyMFA: %v", err)
+	}
+	if before.MFAVerifiedAt != nil {
+		t.Errorf("fresh session MFAVerifiedAt = %v; want nil", before.MFAVerifiedAt)
+	}
+
+	clock.Advance(2 * time.Minute)
+	verifiedAt := clock.now
+	if err := m.VerifyMFA(ctx, token); err != nil {
+		t.Fatalf("VerifyMFA: %v", err)
+	}
+	stored, err := store.Get(ctx, fx.tenantA, id)
+	if err != nil {
+		t.Fatalf("Get after VerifyMFA: %v", err)
+	}
+	if stored.MFAVerifiedAt == nil || !stored.MFAVerifiedAt.Equal(verifiedAt) {
+		t.Errorf("stored MFAVerifiedAt = %v; want %v", stored.MFAVerifiedAt, verifiedAt)
+	}
+
+	checked, err := m.Check(ctx, token)
+	if err != nil {
+		t.Fatalf("Check after VerifyMFA: %v", err)
+	}
+	if checked.MFAVerifiedAt == nil || !checked.MFAVerifiedAt.Equal(verifiedAt) {
+		t.Errorf("Check returned MFAVerifiedAt = %v; want %v", checked.MFAVerifiedAt, verifiedAt)
+	}
+
+	if err := m.VerifyMFA(ctx, token); !errors.Is(err, session.ErrInvalidSession) {
+		t.Fatalf("second VerifyMFA = %v; want ErrInvalidSession", err)
+	}
+}
+
+func TestVerifyMFAAfterLogoutOverPostgres(t *testing.T) {
+	ctx := context.Background()
+	fx := setupSessionsDB(ctx, t)
+	clock := &fakeClock{now: integrationStart}
+	m := session.NewManager(New(fx.pool), clock.Now)
+
+	token, err := m.Start(ctx, fx.tenantA, fx.userA)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if err := m.VerifyMFA(ctx, token); err != nil {
+		t.Fatalf("VerifyMFA before Logout: %v", err)
+	}
+
+	clock.Advance(time.Minute)
+	if err := m.Logout(ctx, token); err != nil {
+		t.Fatalf("Logout: %v", err)
+	}
+	if err := m.VerifyMFA(ctx, token); !errors.Is(err, session.ErrInvalidSession) {
+		t.Fatalf("VerifyMFA after Logout = %v; want ErrInvalidSession", err)
+	}
+}

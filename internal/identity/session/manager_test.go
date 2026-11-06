@@ -300,3 +300,192 @@ func TestAllFailuresReturnSameError(t *testing.T) {
 		}
 	}
 }
+
+func TestNewSessionHasNilMFAVerifiedAt(t *testing.T) {
+	c := &fakeClock{now: testStart}
+	m := newTestManager(c)
+
+	token, err := m.Start(testCtx, tenantA, "SYNTH-user-1")
+	if err != nil {
+		t.Fatalf("Start returned error: %v", err)
+	}
+	stored, err := m.Store.Get(testCtx, tenantA, HashToken(token))
+	if err != nil {
+		t.Fatalf("Get returned error: %v", err)
+	}
+	if stored.MFAVerifiedAt != nil {
+		t.Errorf("fresh session MFAVerifiedAt = %v, want nil", stored.MFAVerifiedAt)
+	}
+	checked, err := m.Check(testCtx, token)
+	if err != nil {
+		t.Fatalf("Check returned error: %v", err)
+	}
+	if checked.MFAVerifiedAt != nil {
+		t.Errorf("fresh Check returned MFAVerifiedAt = %v, want nil", checked.MFAVerifiedAt)
+	}
+}
+
+func TestVerifyMFASetsNowAndCheckReturnsIt(t *testing.T) {
+	c := &fakeClock{now: testStart}
+	m := newTestManager(c)
+
+	token, err := m.Start(testCtx, tenantA, "SYNTH-user-1")
+	if err != nil {
+		t.Fatalf("Start returned error: %v", err)
+	}
+
+	c.Advance(5 * time.Minute)
+	verifiedAt := c.now
+	if err := m.VerifyMFA(testCtx, token); err != nil {
+		t.Fatalf("VerifyMFA returned error: %v", err)
+	}
+
+	stored, err := m.Store.Get(testCtx, tenantA, HashToken(token))
+	if err != nil {
+		t.Fatalf("Get after VerifyMFA: %v", err)
+	}
+	if stored.MFAVerifiedAt == nil || !stored.MFAVerifiedAt.Equal(verifiedAt) {
+		t.Errorf("stored MFAVerifiedAt = %v, want %v", stored.MFAVerifiedAt, verifiedAt)
+	}
+
+	c.Advance(time.Minute)
+	checked, err := m.Check(testCtx, token)
+	if err != nil {
+		t.Fatalf("Check after VerifyMFA: %v", err)
+	}
+	if checked.MFAVerifiedAt == nil || !checked.MFAVerifiedAt.Equal(verifiedAt) {
+		t.Errorf("Check returned MFAVerifiedAt = %v, want %v", checked.MFAVerifiedAt, verifiedAt)
+	}
+}
+
+func TestSecondVerifyMFAFails(t *testing.T) {
+	c := &fakeClock{now: testStart}
+	m := newTestManager(c)
+
+	token, err := m.Start(testCtx, tenantA, "SYNTH-user-1")
+	if err != nil {
+		t.Fatalf("Start returned error: %v", err)
+	}
+	if err := m.VerifyMFA(testCtx, token); err != nil {
+		t.Fatalf("first VerifyMFA returned error: %v", err)
+	}
+	if err := m.VerifyMFA(testCtx, token); !errors.Is(err, ErrInvalidSession) {
+		t.Fatalf("second VerifyMFA = %v, want ErrInvalidSession", err)
+	}
+	if _, err := m.Check(testCtx, token); err != nil {
+		t.Fatalf("Check after failed second VerifyMFA: %v", err)
+	}
+}
+
+func TestVerifyMFAFailsAfterLogout(t *testing.T) {
+	c := &fakeClock{now: testStart}
+	m := newTestManager(c)
+
+	token, err := m.Start(testCtx, tenantA, "SYNTH-user-1")
+	if err != nil {
+		t.Fatalf("Start returned error: %v", err)
+	}
+	c.Advance(time.Minute)
+	if err := m.Logout(testCtx, token); err != nil {
+		t.Fatalf("Logout returned error: %v", err)
+	}
+	if err := m.VerifyMFA(testCtx, token); !errors.Is(err, ErrInvalidSession) {
+		t.Fatalf("VerifyMFA after Logout = %v, want ErrInvalidSession", err)
+	}
+}
+
+func TestVerifyMFAFailsAfterIdleTimeout(t *testing.T) {
+	c := &fakeClock{now: testStart}
+	m := newTestManager(c)
+
+	token, err := m.Start(testCtx, tenantA, "SYNTH-user-1")
+	if err != nil {
+		t.Fatalf("Start returned error: %v", err)
+	}
+	c.Advance(16 * time.Minute)
+	if err := m.VerifyMFA(testCtx, token); !errors.Is(err, ErrInvalidSession) {
+		t.Fatalf("VerifyMFA after idle timeout = %v, want ErrInvalidSession", err)
+	}
+}
+
+func TestVerifyMFAFailsAfterLifetime(t *testing.T) {
+	c := &fakeClock{now: testStart}
+	m := newTestManager(c)
+
+	token, err := m.Start(testCtx, tenantA, "SYNTH-user-1")
+	if err != nil {
+		t.Fatalf("Start returned error: %v", err)
+	}
+	c.Advance(13 * time.Hour)
+	if err := m.VerifyMFA(testCtx, token); !errors.Is(err, ErrInvalidSession) {
+		t.Fatalf("VerifyMFA after lifetime = %v, want ErrInvalidSession", err)
+	}
+}
+
+func TestVerifyMFAFailsWithMalformedTokenWithoutStoreCall(t *testing.T) {
+	c := &fakeClock{now: testStart}
+	store := &countingStore{inner: NewMemoryStore()}
+	m := NewManager(store, c.Now)
+
+	cases := []string{
+		"SYNTH-unknown-token",
+		tenantA + ".",
+		tenantA + "." + strings.Repeat("a", 42),
+		tenantA + "." + strings.Repeat("a", 44),
+	}
+	for _, token := range cases {
+		if err := m.VerifyMFA(testCtx, token); !errors.Is(err, ErrInvalidSession) {
+			t.Errorf("VerifyMFA(%q) = %v, want ErrInvalidSession", token, err)
+		}
+	}
+	if store.gets != 0 {
+		t.Errorf("VerifyMFA made %d Get calls after malformed tokens; want 0", store.gets)
+	}
+}
+
+func TestVerifyMFAFailsWithSwappedTenantPrefix(t *testing.T) {
+	c := &fakeClock{now: testStart}
+	m := newTestManager(c)
+
+	token, err := m.Start(testCtx, tenantA, "SYNTH-user-1")
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	tenantID, err := ParseToken(token)
+	if err != nil {
+		t.Fatalf("ParseToken: %v", err)
+	}
+	if tenantID != tenantA {
+		t.Fatalf("token tenant = %q; want %q", tenantID, tenantA)
+	}
+	secret := token[len(tenantID)+1:]
+	swapped := tenantB + "." + secret
+	if err := m.VerifyMFA(testCtx, swapped); !errors.Is(err, ErrInvalidSession) {
+		t.Fatalf("VerifyMFA with swapped prefix = %v; want ErrInvalidSession", err)
+	}
+}
+
+func TestMemoryStoreMarkMFAVerifiedOtherTenantChangesNothing(t *testing.T) {
+	store := NewMemoryStore()
+	id := HashToken("SYNTH-mfa-scoped-token")
+	s := Session{
+		ID:         id,
+		TenantID:   tenantA,
+		UserID:     "SYNTH-user-1",
+		CreatedAt:  testStart,
+		LastSeenAt: testStart,
+	}
+	if err := store.Create(testCtx, s); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := store.MarkMFAVerified(testCtx, tenantB, id, testStart.Add(time.Minute)); !errors.Is(err, ErrInvalidSession) {
+		t.Errorf("MarkMFAVerified under tenant B returned %v; want ErrInvalidSession", err)
+	}
+	stored, err := store.Get(testCtx, tenantA, id)
+	if err != nil {
+		t.Fatalf("Get under tenant A: %v", err)
+	}
+	if stored.MFAVerifiedAt != nil {
+		t.Errorf("MarkMFAVerified under tenant B set MFAVerifiedAt to %v", stored.MFAVerifiedAt)
+	}
+}

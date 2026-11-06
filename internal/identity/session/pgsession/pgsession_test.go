@@ -82,6 +82,12 @@ func TestInvalidIDsRefusedBeforeAnyQuery(t *testing.T) {
 		{"Revoke upper-case tenant", func(s *Store) error {
 			return s.Revoke(ctx, strings.ToUpper(validTenant), validSession().ID, time.Now())
 		}},
+		{"MarkMFAVerified upper-case tenant", func(s *Store) error {
+			return s.MarkMFAVerified(ctx, strings.ToUpper(validTenant), validSession().ID, time.Now())
+		}},
+		{"MarkMFAVerified empty session id", func(s *Store) error {
+			return s.MarkMFAVerified(ctx, validTenant, "", time.Now())
+		}},
 		{"Revoke empty session id", func(s *Store) error {
 			return s.Revoke(ctx, validTenant, "", time.Now())
 		}},
@@ -125,6 +131,9 @@ func TestAcceptedFormsReachThePool(t *testing.T) {
 		}},
 		{"RevokeAllForUser", func(s *Store) error {
 			return s.RevokeAllForUser(ctx, validTenant, validUser, time.Now())
+		}},
+		{"MarkMFAVerified", func(s *Store) error {
+			return s.MarkMFAVerified(ctx, validTenant, validSession().ID, time.Now())
 		}},
 	}
 	for _, tc := range cases {
