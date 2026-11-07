@@ -1,0 +1,44 @@
+package main
+
+import "testing"
+
+func TestParseOptionsDefaults(t *testing.T) {
+	opts, err := parseOptions(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.Env != ".env" {
+		t.Fatalf("env = %q", opts.Env)
+	}
+	if opts.Addr != "127.0.0.1:8443" {
+		t.Fatalf("addr = %q", opts.Addr)
+	}
+	if opts.Certs != "dev/certs" {
+		t.Fatalf("certs = %q", opts.Certs)
+	}
+}
+
+func TestParseOptionsFlags(t *testing.T) {
+	opts, err := parseOptions([]string{"-env", "synth.env", "-addr", "127.0.0.1:9443", "-certs", "synth/certs"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.Env != "synth.env" || opts.Addr != "127.0.0.1:9443" || opts.Certs != "synth/certs" {
+		t.Fatalf("opts = %+v", opts)
+	}
+}
+
+func TestValidateAddr(t *testing.T) {
+	ok := []string{"127.0.0.1:8443", "127.0.0.1:1", "127.0.0.1:65535"}
+	for _, addr := range ok {
+		if err := validateAddr(addr); err != nil {
+			t.Fatalf("%q rejected: %v", addr, err)
+		}
+	}
+	bad := []string{"localhost:8443", "0.0.0.0:8443", "127.0.0.2:8443", "127.0.0.1", ":8443"}
+	for _, addr := range bad {
+		if err := validateAddr(addr); err == nil {
+			t.Fatalf("%q accepted", addr)
+		}
+	}
+}
