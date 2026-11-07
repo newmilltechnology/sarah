@@ -528,6 +528,8 @@ func TestUpdateDetailsOverPostgres(t *testing.T) {
 
 	clientID := newTestUUID(t)
 	original := roundTripClient(tenantA, clientID)
+	original.Status = clientrecord.StatusActive
+	original.ArchivedAt = nil
 	if err := store.Insert(ctx, original); err != nil {
 		t.Fatalf("Insert: %v", err)
 	}
@@ -633,6 +635,152 @@ func TestUpdateDetailsOverPostgres(t *testing.T) {
 	}
 	if got.Synthetic != original.Synthetic {
 		t.Errorf("Synthetic changed to %v; want %v", got.Synthetic, original.Synthetic)
+	}
+}
+
+func TestUpdateDetailsRefusesArchivedClientOverPostgres(t *testing.T) {
+	ctx := context.Background()
+	pool, tenantA, _ := setupClientDB(ctx, t)
+	store, err := New(pool)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	clientID := newTestUUID(t)
+	original := roundTripClient(tenantA, clientID)
+	original.Status = clientrecord.StatusActive
+	original.ArchivedAt = nil
+	if err := store.Insert(ctx, original); err != nil {
+		t.Fatalf("Insert: %v", err)
+	}
+
+	archivedAt := time.Date(2026, time.November, 6, 8, 0, 0, 0, time.UTC)
+	ok, err := store.SetStatus(ctx, tenantA, clientID,
+		clientrecord.StatusActive, clientrecord.StatusArchived, archivedAt)
+	if err != nil {
+		t.Fatalf("SetStatus active->archived: %v", err)
+	}
+	if !ok {
+		t.Fatal("SetStatus active->archived reported false")
+	}
+
+	before, found, err := store.Get(ctx, tenantA, clientID)
+	if err != nil {
+		t.Fatalf("Get after archive: %v", err)
+	}
+	if !found {
+		t.Fatal("Get did not find the archived client")
+	}
+	if before.Status != clientrecord.StatusArchived {
+		t.Errorf("Status = %q; want archived", before.Status)
+	}
+	if !sameTimePtr(before.ArchivedAt, &archivedAt) {
+		t.Errorf("ArchivedAt = %v; want %v", before.ArchivedAt, archivedAt)
+	}
+	if !before.UpdatedAt.Equal(archivedAt) {
+		t.Errorf("UpdatedAt = %v; want %v", before.UpdatedAt, archivedAt)
+	}
+
+	attempt := before
+	attempt.LegalName = "SYNTH-Alder Changed After Archive"
+	attempt.PreferredName = "SYNTH-Amara Changed"
+	attempt.Pronouns = "SYNTH-they Changed"
+	attempt.DateOfBirth = time.Date(1990, time.June, 4, 0, 0, 0, 0, time.UTC)
+	attempt.Phone = "+1-555-555-0199"
+	attempt.Email = "SYNTH-changed@example.invalid"
+	attempt.AddressLine1 = "2 SYNTH Beacon Street"
+	attempt.AddressLine2 = ""
+	attempt.City = "SYNTH Other City"
+	attempt.Region = ""
+	attempt.PostalCode = "SYNTH-other-postal"
+	attempt.ContactPrefs = clientrecord.ContactPrefs{
+		Channels:       []clientapi.Channel{clientapi.ChannelSMS},
+		AllowVoicemail: false,
+	}
+	attempt.EmergencyContact = clientrecord.EmergencyContact{
+		Name:         "SYNTH-New Contact",
+		Relationship: "",
+		Phone:        "+1-555-555-0299",
+	}
+	attempt.UpdatedAt = time.Date(2026, time.November, 6, 9, 0, 0, 0, time.UTC)
+
+	ok, err = store.UpdateDetails(ctx, attempt)
+	if err != nil {
+		t.Fatalf("UpdateDetails on archived client: %v", err)
+	}
+	if ok {
+		t.Fatal("UpdateDetails reported true for an archived client")
+	}
+
+	after, found, err := store.Get(ctx, tenantA, clientID)
+	if err != nil {
+		t.Fatalf("Get after refused update: %v", err)
+	}
+	if !found {
+		t.Fatal("Get did not find the client after the refused update")
+	}
+	if after.ID != before.ID {
+		t.Errorf("ID = %q; want unchanged %q", after.ID, before.ID)
+	}
+	if after.TenantID != before.TenantID {
+		t.Errorf("TenantID = %q; want unchanged %q", after.TenantID, before.TenantID)
+	}
+	if after.LegalName != before.LegalName {
+		t.Errorf("LegalName = %q; want unchanged %q", after.LegalName, before.LegalName)
+	}
+	if after.PreferredName != before.PreferredName {
+		t.Errorf("PreferredName = %q; want unchanged %q", after.PreferredName, before.PreferredName)
+	}
+	if after.Pronouns != before.Pronouns {
+		t.Errorf("Pronouns = %q; want unchanged %q", after.Pronouns, before.Pronouns)
+	}
+	if !after.DateOfBirth.Equal(before.DateOfBirth) {
+		t.Errorf("DateOfBirth = %v; want unchanged %v", after.DateOfBirth, before.DateOfBirth)
+	}
+	if after.Phone != before.Phone {
+		t.Errorf("Phone = %q; want unchanged %q", after.Phone, before.Phone)
+	}
+	if after.Email != before.Email {
+		t.Errorf("Email = %q; want unchanged %q", after.Email, before.Email)
+	}
+	if after.AddressLine1 != before.AddressLine1 {
+		t.Errorf("AddressLine1 = %q; want unchanged %q", after.AddressLine1, before.AddressLine1)
+	}
+	if after.AddressLine2 != before.AddressLine2 {
+		t.Errorf("AddressLine2 = %q; want unchanged %q", after.AddressLine2, before.AddressLine2)
+	}
+	if after.City != before.City {
+		t.Errorf("City = %q; want unchanged %q", after.City, before.City)
+	}
+	if after.Region != before.Region {
+		t.Errorf("Region = %q; want unchanged %q", after.Region, before.Region)
+	}
+	if after.PostalCode != before.PostalCode {
+		t.Errorf("PostalCode = %q; want unchanged %q", after.PostalCode, before.PostalCode)
+	}
+	if !slices.Equal(after.ContactPrefs.Channels, before.ContactPrefs.Channels) {
+		t.Errorf("Channels = %v; want unchanged %v", after.ContactPrefs.Channels, before.ContactPrefs.Channels)
+	}
+	if after.ContactPrefs.AllowVoicemail != before.ContactPrefs.AllowVoicemail {
+		t.Errorf("AllowVoicemail = %v; want unchanged %v", after.ContactPrefs.AllowVoicemail, before.ContactPrefs.AllowVoicemail)
+	}
+	if after.EmergencyContact != before.EmergencyContact {
+		t.Errorf("EmergencyContact = %v; want unchanged %v", after.EmergencyContact, before.EmergencyContact)
+	}
+	if after.Status != before.Status {
+		t.Errorf("Status = %q; want unchanged %q", after.Status, before.Status)
+	}
+	if !sameTimePtr(after.ArchivedAt, before.ArchivedAt) {
+		t.Errorf("ArchivedAt = %v; want unchanged %v", after.ArchivedAt, before.ArchivedAt)
+	}
+	if !after.CreatedAt.Equal(before.CreatedAt) {
+		t.Errorf("CreatedAt = %v; want unchanged %v", after.CreatedAt, before.CreatedAt)
+	}
+	if !after.UpdatedAt.Equal(before.UpdatedAt) {
+		t.Errorf("UpdatedAt = %v; want unchanged %v", after.UpdatedAt, before.UpdatedAt)
+	}
+	if after.Synthetic != before.Synthetic {
+		t.Errorf("Synthetic = %v; want unchanged %v", after.Synthetic, before.Synthetic)
 	}
 }
 
@@ -857,6 +1005,8 @@ func TestUpdateDetailsAndSetStatusAsAppRoleOverPostgres(t *testing.T) {
 
 	clientID := newTestUUID(t)
 	original := roundTripClient(tenantA, clientID)
+	original.Status = clientrecord.StatusActive
+	original.ArchivedAt = nil
 	ownerStore, err := New(pool)
 	if err != nil {
 		t.Fatalf("New owner store: %v", err)
@@ -880,6 +1030,16 @@ func TestUpdateDetailsAndSetStatusAsAppRoleOverPostgres(t *testing.T) {
 	}
 	if !ok {
 		t.Fatal("UpdateDetails as newmill_app reported false")
+	}
+
+	archivedAt := time.Date(2026, time.November, 6, 13, 30, 0, 0, time.UTC)
+	ok, err = appStore.SetStatus(ctx, tenantA, clientID,
+		clientrecord.StatusActive, clientrecord.StatusArchived, archivedAt)
+	if err != nil {
+		t.Fatalf("SetStatus as newmill_app: %v", err)
+	}
+	if !ok {
+		t.Fatal("SetStatus as newmill_app reported false")
 	}
 
 	reactivatedAt := time.Date(2026, time.November, 6, 14, 0, 0, 0, time.UTC)

@@ -166,7 +166,7 @@ const (
 		SET legal_name = $2, preferred_name = $3, pronouns = $4, date_of_birth = $5,
 			phone = $6, email = $7, address_line1 = $8, address_line2 = $9,
 			city = $10, region = $11, postal_code = $12, updated_at = $13
-		WHERE id = $1`
+		WHERE id = $1 AND status <> 'archived'`
 
 	updatePrefsSQL = `UPDATE client_contact_prefs
 		SET allow_email = $2, allow_sms = $3, allow_voicemail = $4, updated_at = $5
@@ -503,9 +503,11 @@ func (s *Store) List(ctx context.Context, tenantID string) ([]clientrecord.Clien
 // record that fails clientrecord.Validate before touching the database. In one
 // tenant transaction it updates every clients column except id, tenant_id,
 // status, archived_at, created_at and synthetic, and sets updated_at to
-// c.UpdatedAt. Zero rows means the client is not there under that tenant and
-// nothing else is touched. It then updates the contact prefs row, inserting it
-// as synthetic when absent, and updates the earliest emergency contact in place,
+// c.UpdatedAt, but only where the id matches and the stored status is not
+// archived. Zero rows means the client is not there under that tenant or it is
+// archived, and nothing else is touched: the prefs and emergency contact rows
+// are left as they were. It then updates the contact prefs row, inserting it as
+// synthetic when absent, and updates the earliest emergency contact in place,
 // inserting one as synthetic when absent and any field is set. It never deletes.
 func (s *Store) UpdateDetails(ctx context.Context, c clientrecord.Client) (bool, error) {
 	if err := clientrecord.Validate(c); err != nil {

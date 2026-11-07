@@ -37,7 +37,7 @@ type WriteStore interface {
 	Insert(ctx context.Context, c clientrecord.Client) error
 	// UpdateDetails replaces every field of the stored client except ID,
 	// TenantID, Status, ArchivedAt, CreatedAt and Synthetic. It reports false
-	// when no such client exists.
+	// when no such client exists or the stored client is archived.
 	UpdateDetails(ctx context.Context, c clientrecord.Client) (bool, error)
 	// SetStatus changes the stored status only if it is still from. It sets
 	// ArchivedAt to at when to is archived and to nil otherwise, sets UpdatedAt
@@ -68,14 +68,15 @@ func (m *MemoryStore) Insert(ctx context.Context, c clientrecord.Client) error {
 
 // UpdateDetails implements WriteStore. Every field of the stored client is
 // replaced except ID, TenantID, Status, ArchivedAt, CreatedAt and Synthetic.
-// It reports false when no such client exists and stores a private copy.
+// It reports false when no such client exists or the stored client is archived,
+// and changes nothing in either case. It stores a private copy.
 func (m *MemoryStore) UpdateDetails(ctx context.Context, c clientrecord.Client) (bool, error) {
 	_ = ctx
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	key := storeKey{tenantID: c.TenantID, clientID: c.ID}
 	stored, ok := m.items[key]
-	if !ok {
+	if !ok || stored.Status == clientrecord.StatusArchived {
 		return false, nil
 	}
 	c.ID = stored.ID
@@ -339,6 +340,19 @@ func (s *Service) UpdateDetails(ctx context.Context, tenantID string, actor auth
 		return &phiguard.ClientError{Code: phiguard.ErrInternal}
 	}
 	if !updated {
+		reread, found, err := s.store.Get(ctx, tenantID, c.ID)
+		if err != nil {
+			if aerr := s.writeAudit(ctx, tenantID, actor.UserID, c.ID, action, outcomeError); aerr != nil {
+				return aerr
+			}
+			return &phiguard.ClientError{Code: phiguard.ErrInternal}
+		}
+		if found && reread.Status == clientrecord.StatusArchived {
+			if aerr := s.writeAudit(ctx, tenantID, actor.UserID, c.ID, action, outcomeDenied); aerr != nil {
+				return aerr
+			}
+			return ErrArchived
+		}
 		if aerr := s.writeAudit(ctx, tenantID, actor.UserID, c.ID, action, outcomeNotFound); aerr != nil {
 			return aerr
 		}

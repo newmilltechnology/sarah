@@ -463,6 +463,150 @@ func TestWriteUpdateArchivedClient(t *testing.T) {
 	}
 }
 
+type writeArchiveDuringUpdateStore struct {
+	base      *MemoryStore
+	archiveAt time.Time
+}
+
+func (s *writeArchiveDuringUpdateStore) Get(ctx context.Context, tenantID, clientID string) (clientrecord.Client, bool, error) {
+	return s.base.Get(ctx, tenantID, clientID)
+}
+
+func (s *writeArchiveDuringUpdateStore) Insert(ctx context.Context, c clientrecord.Client) error {
+	return s.base.Insert(ctx, c)
+}
+
+func (s *writeArchiveDuringUpdateStore) UpdateDetails(ctx context.Context, c clientrecord.Client) (bool, error) {
+	if _, err := s.base.SetStatus(ctx, c.TenantID, c.ID, clientrecord.StatusActive, clientrecord.StatusArchived, s.archiveAt); err != nil {
+		return false, err
+	}
+	return s.base.UpdateDetails(ctx, c)
+}
+
+func (s *writeArchiveDuringUpdateStore) SetStatus(ctx context.Context, tenantID, clientID string, from, to clientrecord.Status, at time.Time) (bool, error) {
+	return s.base.SetStatus(ctx, tenantID, clientID, from, to, at)
+}
+
+func TestWriteUpdateArchivedBetweenGetAndStore(t *testing.T) {
+	ctx := context.Background()
+	base := NewMemoryStore()
+	if err := base.Put(writeClient()); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+	archiveAt := time.Date(2026, 11, 6, 8, 0, 0, 0, time.UTC)
+	store := &writeArchiveDuringUpdateStore{base: base, archiveAt: archiveAt}
+	auditStore := audit.NewMemoryStore()
+	svc, err := New(store, fakePolicies{careTeam: fakeCareTeam{links: map[[3]string]bool{}}}, audit.NewWriter(auditStore))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	caller := writeClient()
+	caller.LegalName = "Changed SYNTH-Ashgrove"
+	caller.PreferredName = "Changed"
+	caller.Email = "changed@example.invalid"
+	err = svc.UpdateDetails(ctx, writeTenant, writeActor(authz.RoleAdmin, writeAdminUser), caller)
+	if !errors.Is(err, ErrArchived) {
+		t.Fatalf("UpdateDetails err = %v, want ErrArchived", err)
+	}
+
+	stored, found, err := base.Get(ctx, writeTenant, writeClientID)
+	if err != nil || !found {
+		t.Fatalf("Get: found=%v err=%v", found, err)
+	}
+	if stored.Status != clientrecord.StatusArchived {
+		t.Errorf("Status = %q, want archived after the race", stored.Status)
+	}
+	if stored.LegalName != writeLegalName || stored.PreferredName != writePrefName || stored.Email != writeEmail {
+		t.Errorf("mutable fields changed: legalName %q preferredName %q email %q", stored.LegalName, stored.PreferredName, stored.Email)
+	}
+	if len(stored.ContactPrefs.Channels) != 2 ||
+		stored.ContactPrefs.Channels[0] != clientapi.ChannelEmail ||
+		stored.ContactPrefs.Channels[1] != clientapi.ChannelSMS {
+		t.Errorf("ContactPrefs.Channels = %v, want unchanged email and sms", stored.ContactPrefs.Channels)
+	}
+	if stored.ContactPrefs.AllowVoicemail {
+		t.Error("AllowVoicemail changed from false to true")
+	}
+	if stored.EmergencyContact != (clientrecord.EmergencyContact{}) {
+		t.Errorf("EmergencyContact = %v, want unchanged empty", stored.EmergencyContact)
+	}
+
+	events, err := auditStore.All(ctx, writeTenant)
+	if err != nil {
+		t.Fatalf("audit All: %v", err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("audit events = %d, want 1", len(events))
+	}
+	if events[0].Action != "client_record.update" || events[0].Outcome != "denied" || events[0].ObjectID != writeClientID {
+		t.Errorf("audit event = %+v", events[0])
+	}
+}
+
+func TestWriteMemoryStoreUpdateArchivedRefused(t *testing.T) {
+	ctx := context.Background()
+	m := NewMemoryStore()
+	archived := writeClient()
+	archived.Status = clientrecord.StatusArchived
+	at := time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)
+	archived.ArchivedAt = &at
+	archived.EmergencyContact = clientrecord.EmergencyContact{
+		Name:         "SYNTH-Elder Bede",
+		Relationship: "SYNTH-relationship",
+		Phone:        "+1-555-555-0202",
+	}
+	if err := m.Insert(ctx, archived); err != nil {
+		t.Fatalf("Insert archived: %v", err)
+	}
+
+	caller := writeClient()
+	caller.LegalName = "Changed SYNTH-Ashgrove"
+	caller.PreferredName = "Changed"
+	caller.Email = "changed@example.invalid"
+	caller.ContactPrefs = clientrecord.ContactPrefs{
+		Channels:       []clientapi.Channel{clientapi.ChannelSMS},
+		AllowVoicemail: true,
+	}
+	caller.EmergencyContact = clientrecord.EmergencyContact{
+		Name:         "SYNTH-New Contact",
+		Relationship: "",
+		Phone:        "+1-555-555-0299",
+	}
+	ok, err := m.UpdateDetails(ctx, caller)
+	if err != nil {
+		t.Fatalf("UpdateDetails: %v", err)
+	}
+	if ok {
+		t.Fatal("UpdateDetails on an archived client returned true, want false")
+	}
+
+	stored, found, err := m.Get(ctx, writeTenant, writeClientID)
+	if err != nil || !found {
+		t.Fatalf("Get: found=%v err=%v", found, err)
+	}
+	if stored.Status != clientrecord.StatusArchived {
+		t.Errorf("Status = %q, want unchanged archived", stored.Status)
+	}
+	if stored.ArchivedAt == nil || !stored.ArchivedAt.Equal(*archived.ArchivedAt) {
+		t.Errorf("ArchivedAt = %v, want unchanged %v", stored.ArchivedAt, archived.ArchivedAt)
+	}
+	if stored.LegalName != writeLegalName || stored.PreferredName != writePrefName || stored.Email != writeEmail {
+		t.Errorf("mutable fields changed: legalName %q preferredName %q email %q", stored.LegalName, stored.PreferredName, stored.Email)
+	}
+	if len(stored.ContactPrefs.Channels) != 2 ||
+		stored.ContactPrefs.Channels[0] != clientapi.ChannelEmail ||
+		stored.ContactPrefs.Channels[1] != clientapi.ChannelSMS {
+		t.Errorf("ContactPrefs.Channels = %v, want unchanged email and sms", stored.ContactPrefs.Channels)
+	}
+	if stored.ContactPrefs.AllowVoicemail {
+		t.Error("AllowVoicemail changed from false to true")
+	}
+	if stored.EmergencyContact != archived.EmergencyContact {
+		t.Errorf("EmergencyContact = %v, want unchanged %v", stored.EmergencyContact, archived.EmergencyContact)
+	}
+}
+
 func TestWriteStatusAdminAllowedMoves(t *testing.T) {
 	ctx := context.Background()
 	admin := writeActor(authz.RoleAdmin, writeAdminUser)

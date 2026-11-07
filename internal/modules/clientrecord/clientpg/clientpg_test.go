@@ -30,10 +30,12 @@ func (p *failPool) Begin(ctx context.Context) (pgx.Tx, error) {
 // pgx.Tx supplies the rest of the interface without needing a real connection.
 type fakeTx struct {
 	pgx.Tx
-	err error
+	err        error
+	statements []string
 }
 
 func (t *fakeTx) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	t.statements = append(t.statements, sql)
 	if strings.Contains(sql, "set_config") {
 		return pgconn.CommandTag{}, nil
 	}
@@ -41,6 +43,10 @@ func (t *fakeTx) Exec(ctx context.Context, sql string, args ...any) (pgconn.Comm
 }
 
 func (t *fakeTx) Rollback(ctx context.Context) error {
+	return nil
+}
+
+func (t *fakeTx) Commit(ctx context.Context) error {
 	return nil
 }
 
@@ -149,6 +155,40 @@ func TestUpdateDetailsRefusesInvalidRecordWithoutPool(t *testing.T) {
 	}
 	if pool.called {
 		t.Fatal("UpdateDetails(invalid record) called the pool")
+	}
+}
+
+func TestUpdateDetailsZeroClientRowsLeavesPrefsAndContactUntouched(t *testing.T) {
+	tx := &fakeTx{}
+	pool := &pgErrPool{tx: tx}
+	store, err := New(pool)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	c := synthClient("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222")
+	ok, err := store.UpdateDetails(context.Background(), c)
+	if err != nil {
+		t.Fatalf("UpdateDetails: %v", err)
+	}
+	if ok {
+		t.Fatal("UpdateDetails reported true when the clients row matched zero rows")
+	}
+
+	clientUpdates := 0
+	for _, stmt := range tx.statements {
+		if strings.Contains(stmt, "UPDATE clients") {
+			clientUpdates++
+			if !strings.Contains(stmt, "status <> 'archived'") {
+				t.Errorf("UPDATE clients does not refuse archived rows: %q", stmt)
+			}
+		}
+		if strings.Contains(stmt, "client_contact_prefs") || strings.Contains(stmt, "client_emergency_contacts") {
+			t.Errorf("UpdateDetails touched prefs or emergency contact after zero client rows: %q", stmt)
+		}
+	}
+	if clientUpdates != 1 {
+		t.Errorf("UPDATE clients statements = %d; want 1", clientUpdates)
 	}
 }
 
