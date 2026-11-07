@@ -19,6 +19,8 @@ var _ clientapi.Reader = (*Fake)(nil)
 
 var _ clientapi.Reader = NewFake()
 
+var _ clientapi.Lister = (*Fake)(nil)
+
 const (
 	testTenant  = "SYNTH-tenant-a"
 	otherTenant = "SYNTH-tenant-b"
@@ -339,6 +341,119 @@ func TestClientEventHasExactlyFourFields(t *testing.T) {
 	}
 	if names[0] != "client.archived" || names[1] != "client.discharged" || names[2] != "client.reactivated" {
 		t.Errorf("event names = %v", names)
+	}
+}
+
+func TestListClientSummariesGrantedSorted(t *testing.T) {
+	f := NewFake()
+	actor := testActor()
+
+	clients := []struct {
+		id          string
+		displayName string
+		status      clientapi.Status
+	}{
+		{"5a6b7c8d-1e2f-4a3b-9c8d-7e6f5a4b3c11", "SYNTH Client Delta", clientapi.StatusActive},
+		{"5a6b7c8d-1e2f-4a3b-9c8d-7e6f5a4b3c12", "SYNTH Client Alpha", clientapi.StatusDischarged},
+		{"5a6b7c8d-1e2f-4a3b-9c8d-7e6f5a4b3c13", "SYNTH Client Beta", clientapi.StatusArchived},
+		{"5a6b7c8d-1e2f-4a3b-9c8d-7e6f5a4b3c14", "SYNTH Client Beta", clientapi.StatusActive},
+	}
+	for _, c := range clients {
+		if err := f.AddClient(SeedTenantID, c.id, c.displayName, c.status); err != nil {
+			t.Fatalf("AddClient(%s): %v", c.id, err)
+		}
+		if err := f.GrantVisibility(SeedTenantID, actor, c.id); err != nil {
+			t.Fatalf("GrantVisibility(%s): %v", c.id, err)
+		}
+	}
+
+	got, err := f.ListClientSummaries(context.Background(), SeedTenantID, actor)
+	if err != nil {
+		t.Fatalf("ListClientSummaries: %v", err)
+	}
+	want := []clientapi.ClientSummary{
+		{ID: "5a6b7c8d-1e2f-4a3b-9c8d-7e6f5a4b3c12", DisplayName: "SYNTH Client Alpha", Status: clientapi.StatusDischarged},
+		{ID: "5a6b7c8d-1e2f-4a3b-9c8d-7e6f5a4b3c13", DisplayName: "SYNTH Client Beta", Status: clientapi.StatusArchived},
+		{ID: "5a6b7c8d-1e2f-4a3b-9c8d-7e6f5a4b3c14", DisplayName: "SYNTH Client Beta", Status: clientapi.StatusActive},
+		{ID: "5a6b7c8d-1e2f-4a3b-9c8d-7e6f5a4b3c11", DisplayName: "SYNTH Client Delta", Status: clientapi.StatusActive},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("summaries = %d, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("summary %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+func TestListClientSummariesUngrantedAndOtherTenantExcluded(t *testing.T) {
+	f := NewFake()
+	actor := testActor()
+
+	if err := f.AddClient(testTenant, "SYNTH-client-list-1", "SYNTH Client Visible", clientapi.StatusActive); err != nil {
+		t.Fatalf("AddClient(visible): %v", err)
+	}
+	if err := f.GrantVisibility(testTenant, actor, "SYNTH-client-list-1"); err != nil {
+		t.Fatalf("GrantVisibility(visible): %v", err)
+	}
+	if err := f.AddClient(testTenant, "SYNTH-client-list-2", "SYNTH Client Hidden", clientapi.StatusActive); err != nil {
+		t.Fatalf("AddClient(hidden): %v", err)
+	}
+	if err := f.AddClient(otherTenant, "SYNTH-client-list-3", "SYNTH Client Other", clientapi.StatusActive); err != nil {
+		t.Fatalf("AddClient(other): %v", err)
+	}
+	if err := f.GrantVisibility(otherTenant, actor, "SYNTH-client-list-3"); err != nil {
+		t.Fatalf("GrantVisibility(other): %v", err)
+	}
+
+	got, err := f.ListClientSummaries(context.Background(), testTenant, actor)
+	if err != nil {
+		t.Fatalf("ListClientSummaries: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("summaries = %d, want 1", len(got))
+	}
+	if got[0].ID != "SYNTH-client-list-1" || got[0].DisplayName != "SYNTH Client Visible" {
+		t.Errorf("summary = %+v, want the visible client only", got[0])
+	}
+	for _, s := range got {
+		if s.ID == "SYNTH-client-list-2" {
+			t.Errorf("ungranted client %q was listed", s.ID)
+		}
+		if s.ID == "SYNTH-client-list-3" {
+			t.Errorf("other-tenant client %q was listed", s.ID)
+		}
+	}
+}
+
+func TestListClientSummariesEmptyIsEmptySlice(t *testing.T) {
+	f := NewFake()
+	actor := testActor()
+
+	got, err := f.ListClientSummaries(context.Background(), testTenant, actor)
+	if err != nil {
+		t.Fatalf("ListClientSummaries(empty fake): %v", err)
+	}
+	if got == nil {
+		t.Error("empty result is a nil slice, want an empty slice")
+	}
+	if len(got) != 0 {
+		t.Errorf("summaries = %d, want 0", len(got))
+	}
+
+	if err := f.AddClient(testTenant, "SYNTH-client-empty", "SYNTH Client Empty", clientapi.StatusActive); err != nil {
+		t.Fatalf("AddClient: %v", err)
+	}
+	got, err = f.ListClientSummaries(context.Background(), testTenant, actor)
+	if err != nil {
+		t.Fatalf("ListClientSummaries(ungranted client): %v", err)
+	}
+	if got == nil {
+		t.Error("empty result for an ungranted client is a nil slice, want an empty slice")
+	}
+	if len(got) != 0 {
+		t.Errorf("summaries = %d, want 0", len(got))
 	}
 }
 

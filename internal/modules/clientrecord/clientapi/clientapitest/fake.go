@@ -17,6 +17,7 @@ package clientapitest
 import (
 	"context"
 	"errors"
+	"sort"
 	"strings"
 	"sync"
 
@@ -208,6 +209,35 @@ func (f *Fake) GetClientSummary(ctx context.Context, tenantID string, actor auth
 	}
 	c := f.clients[clientKey{tenantID: tenantID, clientID: clientID}]
 	return clientapi.ClientSummary{ID: clientID, DisplayName: c.displayName, Status: c.status}, nil
+}
+
+// ListClientSummaries returns the summaries of the clients in tenantID that the
+// actor may see, sorted by display name and then id. It applies the same
+// visibility rules as GetClientSummary: an actor with no user id sees nothing,
+// a client without an explicit grant is left out, and a client in another tenant
+// is not returned. An empty result is an empty slice, not a nil one.
+func (f *Fake) ListClientSummaries(ctx context.Context, tenantID string, actor authz.Actor) ([]clientapi.ClientSummary, error) {
+	_ = ctx
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+
+	out := make([]clientapi.ClientSummary, 0)
+	for key, c := range f.clients {
+		if key.tenantID != tenantID {
+			continue
+		}
+		if !f.visibleLocked(tenantID, actor, key.clientID) {
+			continue
+		}
+		out = append(out, clientapi.ClientSummary{ID: key.clientID, DisplayName: c.displayName, Status: c.status})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].DisplayName != out[j].DisplayName {
+			return out[i].DisplayName < out[j].DisplayName
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, nil
 }
 
 // ReminderChannels returns the channels of a visible client. The result holds

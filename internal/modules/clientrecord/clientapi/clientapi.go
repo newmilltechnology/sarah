@@ -69,6 +69,17 @@ type Reader interface {
 	IsOnCareTeam(ctx context.Context, tenantID string, actor authz.Actor, clinicianID, clientID string) (bool, error)
 }
 
+// Lister is the list side of the Client Record module. Other modules and the
+// desktop window use it to see only the clients the actor may see, and only
+// their ids, display names and status: no record content and no contact detail.
+// Access is denied by default, and an implementation that does not explicitly
+// allow the actor to see a client does not include that client in the result.
+type Lister interface {
+	// ListClientSummaries returns the summaries of the clients in tenantID that
+	// actor may see. An empty result is an empty slice.
+	ListClientSummaries(ctx context.Context, tenantID string, actor authz.Actor) ([]ClientSummary, error)
+}
+
 // ErrNotFound means the client does not exist or must not be revealed to this
 // actor. Its phiguard client code is the not-found code and its text carries
 // no id and no name.
