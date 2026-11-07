@@ -20,7 +20,7 @@ const scheduleTemplate = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>New Mill - preview (synthetic data)</title>
+<title>Bedstone - preview (synthetic data)</title>
 <link rel="stylesheet" href="/ui/workshop.css">
 </head>
 <body>

@@ -16,7 +16,8 @@ const securityPolicy = "default-src 'none'; img-src 'self'; style-src 'self'"
 var workshopCSS []byte
 
 const sidebarTemplate = `{{define "sidebar"}}<aside class="side">
-  <img class="lockup" src="/brand/lockup-reverse.svg" alt="New Mill">
+  <picture><source media="(prefers-color-scheme: light)" srcset="/brand/lockup.svg"><img class="lockup" src="/brand/lockup-reverse.svg" alt="New Mill"></picture>
+  <div class="product">Bedstone</div>
   <a class="nav{{if not .SchedulePage}} on{{end}}" href="/">Clients</a>
   <a class="nav{{if .SchedulePage}} on{{end}}" href="/schedule">Schedule</a>
   <span class="nav">Notes</span>
@@ -29,7 +30,7 @@ const pageTemplate = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>New Mill - preview (synthetic data)</title>
+<title>Bedstone - preview (synthetic data)</title>
 <link rel="stylesheet" href="/ui/workshop.css">
 </head>
 <body>

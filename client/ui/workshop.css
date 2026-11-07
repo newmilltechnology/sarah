@@ -1,22 +1,16 @@
+/* Bedstone, dark workspace (Nicky's pick, 2026-11-06). Shared by every screen of the client.
+   New Mill colour scheme (Nicky, 2026-11-06): only these five colours, and
+   tints mixed from them. Red-brown is for surfaces only, never text or lines. */
 :root {
   --nm-black: #141414;
-  --nm-brass: #B38B3A;
+  --nm-brass: #CDA24E;
   --nm-cream: #F2EEE6;
-  --nm-side-on: #2A2723;
-  --nm-side-text: #CFC8BA;
-  --nm-muted: #5F5A52;
-  --nm-line: #DDD6C8;
-  --nm-white: #FFFFFF;
-  --nm-head: #FAF7F1;
-  --banner-bg: #F6E7C5;
-  --banner-fg: #5C4615;
-  --banner-line: #E3CF9E;
-  --pill-active-bg: #E7EFE2;
-  --pill-active-fg: #2F5A22;
-  --pill-discharged-bg: #EFE7D6;
-  --pill-discharged-fg: #7A5A1C;
-  --pill-archived-bg: #E6E3DE;
-  --pill-archived-fg: #5F5A52;
+  --nm-card-dark: #1F1D1A;
+  --nm-red-brown: #3A1E1A;
+  --nm-muted: color-mix(in srgb, var(--nm-cream) 58%, var(--nm-black));
+  --nm-line: color-mix(in srgb, var(--nm-cream) 12%, var(--nm-black));
+  --nm-side-text: color-mix(in srgb, var(--nm-cream) 72%, var(--nm-black));
+  --nm-brass-tint: color-mix(in srgb, var(--nm-brass) 22%, var(--nm-black));
 }
 
 * {
@@ -33,15 +27,17 @@ body {
   padding: 0;
   display: flex;
   min-height: 100vh;
-  background: var(--nm-cream);
-  color: var(--nm-black);
+  background: var(--nm-black);
+  color: var(--nm-cream);
   font-family: "Segoe UI", system-ui, sans-serif;
   font-size: 14px;
 }
 
 aside.side {
   width: 210px;
+  flex: none;
   background: var(--nm-black);
+  border-right: 1px solid var(--nm-line);
   padding: 20px 14px;
   display: flex;
   flex-direction: column;
@@ -51,7 +47,16 @@ img.lockup {
   display: block;
   width: 170px;
   height: auto;
-  margin-bottom: 22px;
+  margin-bottom: 6px;
+}
+
+div.product {
+  margin: 0 0 18px;
+  padding: 0 2px;
+  color: var(--nm-brass);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
 }
 
 span.nav,
@@ -67,7 +72,7 @@ a.nav {
 
 span.nav.on,
 a.nav.on {
-  background: var(--nm-side-on);
+  background: var(--nm-card-dark);
   color: var(--nm-cream);
   box-shadow: inset 3px 0 0 var(--nm-brass);
 }
@@ -75,14 +80,15 @@ a.nav.on {
 span.side-preview {
   margin-top: auto;
   padding-top: 12px;
-  border-top: 1px solid var(--nm-side-on);
+  border-top: 1px solid var(--nm-line);
   font-size: 12px;
   color: var(--nm-side-text);
 }
 
 div.work {
   flex: 1;
-  background: var(--nm-cream);
+  min-width: 0;
+  background: var(--nm-black);
   overflow-y: auto;
 }
 
@@ -92,9 +98,8 @@ div.banner {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   padding: 6px 24px;
-  background: var(--banner-bg);
-  color: var(--banner-fg);
-  border-bottom: 1px solid var(--banner-line);
+  background: var(--nm-red-brown);
+  color: var(--nm-cream);
 }
 
 main {
@@ -113,7 +118,8 @@ div.cards {
 }
 
 div.card {
-  background: var(--nm-white);
+  flex: 1;
+  background: var(--nm-card-dark);
   border: 1px solid var(--nm-line);
   border-radius: 8px;
   padding: 12px 14px;
@@ -121,16 +127,15 @@ div.card {
 }
 
 div.card b {
+  display: block;
   font-size: 24px;
   font-weight: 600;
-  color: var(--nm-black);
-  margin-right: 8px;
+  color: var(--nm-brass);
 }
 
 table {
   width: 100%;
   border-collapse: collapse;
-  background: var(--nm-white);
   border: 1px solid var(--nm-line);
   border-radius: 8px;
   overflow: hidden;
@@ -147,7 +152,7 @@ th {
   font-size: 12px;
   font-weight: 600;
   color: var(--nm-muted);
-  background: var(--nm-head);
+  background: var(--nm-card-dark);
 }
 
 td.name {
@@ -164,26 +169,74 @@ span.pill {
   font-size: 12px;
   font-weight: 600;
   padding: 3px 9px;
-  text-transform: uppercase;
+  text-transform: capitalize;
 }
 
 span.pill.active,
 span.pill.confirmed,
 span.pill.attended {
-  background: var(--pill-active-bg);
-  color: var(--pill-active-fg);
+  background: var(--nm-brass-tint);
+  color: var(--nm-brass);
 }
 
 span.pill.discharged,
 span.pill.cancelled,
 span.pill.late_cancelled,
 span.pill.no_show {
-  background: var(--pill-discharged-bg);
-  color: var(--pill-discharged-fg);
+  background: var(--nm-red-brown);
+  color: var(--nm-cream);
 }
 
 span.pill.archived,
 span.pill.booked {
-  background: var(--pill-archived-bg);
-  color: var(--pill-archived-fg);
+  background: var(--nm-card-dark);
+  color: var(--nm-muted);
+}
+
+/* Lite: used when Windows is set to light mode. Same five colours;
+   black for text only, red-brown for surfaces only. */
+@media (prefers-color-scheme: light) {
+  :root {
+    --nm-muted: color-mix(in srgb, var(--nm-black) 62%, var(--nm-cream));
+    --nm-line: color-mix(in srgb, var(--nm-black) 14%, var(--nm-cream));
+    --nm-side-text: color-mix(in srgb, var(--nm-black) 62%, var(--nm-cream));
+    --nm-brass-tint: color-mix(in srgb, var(--nm-brass) 30%, var(--nm-cream));
+    --nm-soft: color-mix(in srgb, var(--nm-black) 4%, var(--nm-cream));
+    --nm-grey-tint: color-mix(in srgb, var(--nm-black) 10%, var(--nm-cream));
+  }
+  body,
+  div.work {
+    background: var(--nm-cream);
+    color: var(--nm-black);
+  }
+  aside.side {
+    background: var(--nm-soft);
+  }
+  div.product {
+    color: var(--nm-black);
+  }
+  span.nav.on,
+  a.nav.on {
+    background: var(--nm-red-brown);
+    color: var(--nm-cream);
+  }
+  div.card {
+    background: var(--nm-soft);
+    box-shadow: inset 0 3px 0 var(--nm-brass);
+  }
+  div.card b {
+    color: var(--nm-black);
+  }
+  th {
+    background: var(--nm-soft);
+  }
+  span.pill.active,
+  span.pill.confirmed,
+  span.pill.attended {
+    color: var(--nm-black);
+  }
+  span.pill.archived,
+  span.pill.booked {
+    background: var(--nm-grey-tint);
+  }
 }

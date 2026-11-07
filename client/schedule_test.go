@@ -55,6 +55,12 @@ func TestSchedulePage(t *testing.T) {
 	if !strings.Contains(body, "Monday 9 November 2026, times in UTC, SYNTH clinician") {
 		t.Fatal("schedule page lacks the day and clinician line")
 	}
+	if strings.Count(body, bedstoneTitle) != 1 {
+		t.Fatalf("schedule title appears %d times, want exactly 1", strings.Count(body, bedstoneTitle))
+	}
+	if strings.Count(body, productLine) != 1 {
+		t.Fatalf("schedule product line appears %d times, want exactly 1", strings.Count(body, productLine))
+	}
 }
 
 func TestScheduleNav(t *testing.T) {

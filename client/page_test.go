@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -13,6 +14,12 @@ import (
 )
 
 const wantPolicy = "default-src 'none'; img-src 'self'; style-src 'self'"
+
+const bedstoneTitle = "<title>Bedstone - preview (synthetic data)</title>"
+
+const productLine = `<div class="product">Bedstone</div>`
+
+const lockupPicture = `<picture><source media="(prefers-color-scheme: light)" srcset="/brand/lockup.svg"><img class="lockup" src="/brand/lockup-reverse.svg" alt="New Mill"></picture>`
 
 func serve(h http.Handler, method, path string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
@@ -86,15 +93,54 @@ func TestWorkshopCSS(t *testing.T) {
 		t.Fatalf("Content-Type = %q, want text/css; charset=utf-8", got)
 	}
 	body := rec.Body.String()
-	for _, colour := range []string{"#141414", "#B38B3A", "#F2EEE6"} {
+	colours := []string{"#141414", "#CDA24E", "#F2EEE6", "#1F1D1A", "#3A1E1A"}
+	for _, colour := range colours {
 		if !strings.Contains(body, colour) {
 			t.Fatalf("stylesheet lacks brand colour %q", colour)
 		}
 	}
-	for _, bad := range []string{"url(", "@import"} {
+	allowed := make(map[string]bool, len(colours))
+	for _, colour := range colours {
+		allowed[strings.ToLower(colour)] = true
+	}
+	for _, found := range regexp.MustCompile(`#[0-9A-Fa-f]{3,8}`).FindAllString(body, -1) {
+		if !allowed[strings.ToLower(found)] {
+			t.Fatalf("stylesheet uses colour %q outside the New Mill five", found)
+		}
+	}
+	for _, line := range strings.Split(body, "\n") {
+		if strings.Contains(line, "var(--nm-red-brown)") {
+			if !strings.HasPrefix(strings.TrimLeft(line, " "), "background:") {
+				t.Fatalf("red-brown used outside a background line: %q", line)
+			}
+		}
+	}
+	for _, bad := range []string{"url(", "@import", "white", "#B38B3A"} {
 		if strings.Contains(body, bad) {
 			t.Fatalf("stylesheet contains forbidden %q", bad)
 		}
+	}
+	if regexp.MustCompile(`(?i)\brgb`).MatchString(body) {
+		t.Fatal("stylesheet contains an rgb colour")
+	}
+	if !strings.Contains(body, "@media (prefers-color-scheme: light)") {
+		t.Fatal("stylesheet lacks the Lite prefers-color-scheme media query")
+	}
+}
+
+func TestBedstoneIndexBranding(t *testing.T) {
+	body := serve(newHandler(nil), http.MethodGet, "/").Body.String()
+	if strings.Count(body, bedstoneTitle) != 1 {
+		t.Fatalf("title appears %d times, want exactly 1", strings.Count(body, bedstoneTitle))
+	}
+	if strings.Count(body, productLine) != 1 {
+		t.Fatalf("product line appears %d times, want exactly 1", strings.Count(body, productLine))
+	}
+	if strings.Contains(body, "New Mill -") {
+		t.Fatal("page still contains the old New Mill product wording")
+	}
+	if strings.Count(body, lockupPicture) != 1 {
+		t.Fatalf("lockup picture appears %d times, want exactly 1", strings.Count(body, lockupPicture))
 	}
 }
 
