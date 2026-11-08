@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"html/template"
 	"net/http"
+	"strings"
 
 	"newmill-platform/assets"
 	"newmill-platform/internal/modules/clientrecord/clientfixtures"
@@ -51,7 +52,7 @@ const pageTemplate = `<!DOCTYPE html>
       <tbody>
       {{range .Records}}
         <tr>
-          <td class="name">{{.LegalName}}</td>
+          <td class="name"><a href="/clients/{{.ID}}">{{.LegalName}}</a></td>
           <td><span class="pill {{.Status}}">{{.Status}}</span></td>
           <td class="phone">{{.Phone}}</td>
           <td>{{.Email}}</td>
@@ -78,6 +79,7 @@ type pageHandler struct {
 	recs       []clientfixtures.Record
 	tmpl       *template.Template
 	schedule   *scheduleHandler
+	patient    *patientHandler
 	active     int
 	discharged int
 	archived   int
@@ -103,6 +105,7 @@ func newHandler(recs []clientfixtures.Record) http.Handler {
 		recs:       recs,
 		tmpl:       template.Must(template.New("page").Parse(sidebarTemplate + pageTemplate)),
 		schedule:   newScheduleHandler(recs),
+		patient:    newPatientHandler(recs),
 		active:     active,
 		discharged: discharged,
 		archived:   archived,
@@ -160,6 +163,10 @@ func (h *pageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write(assets.LockupReverseSVG)
 		}
 	default:
+		if strings.HasPrefix(r.URL.Path, "/clients/") {
+			h.patient.ServeHTTP(w, r)
+			return
+		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte("not found\n"))
