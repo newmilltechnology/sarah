@@ -25,6 +25,7 @@ import (
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/phiguard"
 	"newmill-platform/internal/server"
+	"newmill-platform/internal/tenants/pgtenants"
 )
 
 type options struct {
@@ -100,6 +101,7 @@ func run(opts options) error {
 		Users:    pgusers.New(pool),
 		Sessions: session.NewManager(pgsession.New(pool), time.Now),
 		Audit:    audit.NewWriter(pgstore.New(pool)),
+		Tenants:  pgtenants.New(pool),
 		FieldKey: cfg.FieldKey,
 		Clock:    time.Now,
 		Log:      logger,

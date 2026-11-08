@@ -11,12 +11,15 @@ import (
 	"time"
 
 	"newmill-platform/internal/audit"
+	"newmill-platform/internal/authz"
 	"newmill-platform/internal/fieldcrypt"
 	"newmill-platform/internal/identity/password"
 	"newmill-platform/internal/identity/session"
 	"newmill-platform/internal/identity/totp"
 	"newmill-platform/internal/identity/users"
 	"newmill-platform/internal/phiguard"
+	"newmill-platform/internal/switches"
+	"newmill-platform/internal/tenants"
 )
 
 const (
@@ -30,6 +33,7 @@ type Deps struct {
 	Users    users.Store
 	Sessions *session.Manager
 	Audit    *audit.Writer
+	Tenants  tenants.Store
 	FieldKey []byte
 	Clock    func() time.Time
 	Log      *slog.Logger
@@ -56,6 +60,8 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /v1/mfa/verify", s.handleMFAVerify)
 	mux.HandleFunc("POST /v1/logout", s.handleLogout)
 	mux.HandleFunc("GET /v1/me", s.handleMe)
+	mux.HandleFunc("GET /v1/admin/switches", s.handleSwitchesGet)
+	mux.HandleFunc("POST /v1/admin/switches", s.handleSwitchesPost)
 	mux.HandleFunc("/", s.handleNotFound)
 	return mux
 }
@@ -89,6 +95,22 @@ type meResponse struct {
 	Role        string `json:"role"`
 	DisplayName string `json:"display_name"`
 }
+
+type switchesResponse struct {
+	HIPAACovered bool         `json:"hipaa_covered"`
+	Switches     switches.Set `json:"switches"`
+}
+
+type switchBody struct {
+	Switch string `json:"switch"`
+	Level  string `json:"level"`
+}
+
+// The only two levels a request may ask for.
+const (
+	levelFull  = "full"
+	levelLower = "lower"
+)
 
 func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var body loginBody
@@ -280,6 +302,160 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// adminSwitchesForbiddenAction is audited with outcome deny when a caller who
+// is not an enabled admin of the session's clinic reaches the switches routes.
+const adminSwitchesForbiddenAction = "admin.switches.forbidden"
+
+// switchesLogAction is the log line for a request at the switches routes that
+// is refused before any decision: a session, level or store fault.
+const switchesLogAction = "admin.switches"
+
+// parseLevel turns the level of a request body into a switches.Level. Only
+// "full" and "lower" are accepted; anything else is an invalid request.
+func parseLevel(s string) (switches.Level, bool) {
+	switch s {
+	case levelFull:
+		return switches.Full, true
+	case levelLower:
+		return switches.Lower, true
+	default:
+		return switches.Full, false
+	}
+}
+
+// adminSession returns the session of a caller allowed at the switches
+// routes: a session that has passed MFA whose user is an enabled admin of the
+// clinic that session belongs to. A missing, bad, unverified or
+// user-less session is 401 unauthenticated. An authenticated caller who is
+// not an admin is 403 forbidden, audited as admin.switches.forbidden with
+// outcome deny: the refusal is the point of that audit, so an audit write that
+// fails there is logged and does not change the answer.
+func (s *server) adminSession(w http.ResponseWriter, r *http.Request) (session.Session, bool) {
+	ctx := r.Context()
+
+	token, ok := bearerToken(r)
+	if !ok {
+		s.logAttr(switchesLogAction, "deny", phiguard.ErrUnauthenticated)
+		writeError(w, http.StatusUnauthorized, phiguard.ErrUnauthenticated)
+		return session.Session{}, false
+	}
+
+	sess, err := s.deps.Sessions.Check(ctx, token)
+	if err != nil || sess.MFAVerifiedAt == nil {
+		s.logAttr(switchesLogAction, "deny", phiguard.ErrUnauthenticated)
+		writeError(w, http.StatusUnauthorized, phiguard.ErrUnauthenticated)
+		return session.Session{}, false
+	}
+
+	u, err := s.deps.Users.Get(ctx, sess.TenantID, sess.UserID)
+	if err != nil || u.DisabledAt != nil {
+		s.logAttr(switchesLogAction, "deny", phiguard.ErrUnauthenticated)
+		writeError(w, http.StatusUnauthorized, phiguard.ErrUnauthenticated)
+		return session.Session{}, false
+	}
+
+	if u.Role != authz.RoleAdmin {
+		if aerr := s.auditTenantEvent(ctx, sess, adminSwitchesForbiddenAction, "deny"); aerr != nil {
+			s.logAttr(adminSwitchesForbiddenAction, "deny", phiguard.ErrInternal)
+		}
+		s.logAttr(adminSwitchesForbiddenAction, "deny", phiguard.ErrForbidden)
+		writeError(w, http.StatusForbidden, phiguard.ErrForbidden)
+		return session.Session{}, false
+	}
+
+	return sess, true
+}
+
+// handleSwitchesGet answers with the session's own clinic: its HIPAA flag and
+// its seven switches. A clinic never sees another clinic's switches.
+func (s *server) handleSwitchesGet(w http.ResponseWriter, r *http.Request) {
+	sess, ok := s.adminSession(w, r)
+	if !ok {
+		return
+	}
+
+	t, err := s.deps.Tenants.Get(r.Context(), sess.TenantID)
+	if err != nil {
+		s.logAttr("admin.switches.read", "deny", phiguard.ErrInternal)
+		writeError(w, http.StatusInternalServerError, phiguard.ErrInternal)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, switchesResponse{
+		HIPAACovered: t.HIPAACovered,
+		Switches:     t.Switches,
+	})
+}
+
+// handleSwitchesPost moves one of the session's own clinic's switches,
+// decided by switches.Change. A refused decision is audited and nothing is
+// saved. An allowed decision is saved first, then audited with outcome allow.
+func (s *server) handleSwitchesPost(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	sess, ok := s.adminSession(w, r)
+	if !ok {
+		return
+	}
+
+	var body switchBody
+	if !decodeJSON(w, r, &body) {
+		writeError(w, http.StatusBadRequest, phiguard.ErrInvalid)
+		return
+	}
+
+	level, ok := parseLevel(body.Level)
+	if !ok {
+		writeError(w, http.StatusBadRequest, phiguard.ErrInvalid)
+		return
+	}
+
+	t, err := s.deps.Tenants.Get(ctx, sess.TenantID)
+	if err != nil {
+		s.logAttr("admin.switches.write", "deny", phiguard.ErrInternal)
+		writeError(w, http.StatusInternalServerError, phiguard.ErrInternal)
+		return
+	}
+
+	updated, decision := switches.Change(t, body.Switch, level)
+	if !decision.Allowed {
+		// Nothing is saved. The refusal is audited before the answer, and a
+		// refusal the server cannot record is answered 500: a denial that
+		// leaves no audit trail is not a denial this platform reports as
+		// made.
+		if aerr := s.auditTenantEvent(ctx, sess, decision.AuditAction, "deny"); aerr != nil {
+			s.logAttr("admin.switches.write", "deny", phiguard.ErrInternal)
+			writeError(w, http.StatusInternalServerError, phiguard.ErrInternal)
+			return
+		}
+		s.logAttr(decision.AuditAction, "deny", phiguard.ErrForbidden)
+		writeError(w, http.StatusForbidden, phiguard.ErrForbidden)
+		return
+	}
+
+	if err := s.deps.Tenants.SaveSwitches(ctx, sess.TenantID, updated.Switches); err != nil {
+		s.logAttr("admin.switches.write", "deny", phiguard.ErrInternal)
+		writeError(w, http.StatusInternalServerError, phiguard.ErrInternal)
+		return
+	}
+
+	// The switch change is saved and stays saved. If this audit write fails
+	// the answer is 500 and the change is NOT rolled back: a security setting
+	// has moved, and rolling it back here would hide that from the clinic and
+	// undo an allowed decision on a storage fault. The failed write is logged
+	// and the audit trail is repaired out of band.
+	if aerr := s.auditTenantEvent(ctx, sess, decision.AuditAction, "allow"); aerr != nil {
+		s.logAttr("admin.switches.write", "allow", phiguard.ErrInternal)
+		writeError(w, http.StatusInternalServerError, phiguard.ErrInternal)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, switchesResponse{
+		HIPAACovered: updated.HIPAACovered,
+		Switches:     updated.Switches,
+	})
+}
+
 func (s *server) handleNotFound(w http.ResponseWriter, r *http.Request) {
 	writeError(w, http.StatusNotFound, phiguard.ErrNotFound)
 }
@@ -303,6 +479,20 @@ func (s *server) auditEvent(ctx context.Context, tenantID, action, actorUserID, 
 		Action:      action,
 		ObjectType:  "session",
 		ObjectID:    sessionID,
+		Outcome:     outcome,
+		Source:      "server",
+	})
+}
+
+// auditTenantEvent records one action of the switches routes: the actor and
+// the object are the caller's own clinic.
+func (s *server) auditTenantEvent(ctx context.Context, sess session.Session, action, outcome string) error {
+	return s.deps.Audit.Record(ctx, audit.Event{
+		TenantID:    sess.TenantID,
+		ActorUserID: sess.UserID,
+		Action:      action,
+		ObjectType:  "tenant",
+		ObjectID:    sess.TenantID,
 		Outcome:     outcome,
 		Source:      "server",
 	})

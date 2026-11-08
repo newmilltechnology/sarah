@@ -22,6 +22,8 @@ import (
 	"newmill-platform/internal/identity/totp"
 	"newmill-platform/internal/identity/users"
 	"newmill-platform/internal/phiguard"
+	"newmill-platform/internal/switches"
+	"newmill-platform/internal/tenants"
 )
 
 const (
@@ -29,11 +31,19 @@ const (
 	userID     = "22222222-2222-2222-2222-222222222222"
 	disabledID = "33333333-3333-3333-3333-333333333333"
 	noMFAID    = "44444444-4444-4444-4444-444444444444"
+	adminID    = "55555555-5555-5555-5555-555555555555"
 
-	email         = "synth.base@example.test"
-	disabledEmail = "synth.disabled@example.test"
-	noMFAEmail    = "synth.nomfa@example.test"
-	unknownEmail  = "synth.unknown@example.test"
+	otherTenantID   = "66666666-6666-6666-6666-666666666666"
+	otherAdminID    = "77777777-7777-7777-7777-777777777777"
+	disabledAdminID = "88888888-8888-8888-8888-888888888888"
+
+	email              = "synth.base@example.test"
+	disabledEmail      = "synth.disabled@example.test"
+	noMFAEmail         = "synth.nomfa@example.test"
+	unknownEmail       = "synth.unknown@example.test"
+	adminEmail         = "synth.admin@example.test"
+	otherAdminEmail    = "synth.other.admin@example.test"
+	disabledAdminEmail = "synth.disabled.admin@example.test"
 )
 
 type testClock struct {
@@ -52,7 +62,8 @@ type fixture struct {
 	handler    http.Handler
 	users      *users.MemoryStore
 	sessions   *session.MemoryStore
-	auditStore *audit.MemoryStore
+	auditStore audit.Store
+	tenants    *tenants.MemoryStore
 	clock      *testClock
 	fieldKey   []byte
 	secret     []byte
@@ -135,6 +146,61 @@ func newFixtureWithAudit(t *testing.T, auditStore audit.Store) *fixture {
 		t.Fatal(err)
 	}
 
+	sealedAdmin, err := fieldcrypt.Seal(key, secret, fieldcrypt.TOTPSecretAAD(tenantID, adminID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := us.Create(ctx, users.User{
+		ID:            adminID,
+		TenantID:      tenantID,
+		Email:         adminEmail,
+		DisplayName:   "Synth Admin",
+		Role:          authz.RoleAdmin,
+		PasswordHash:  hash,
+		TOTPSecretEnc: sealedAdmin,
+		MFAEnabled:    true,
+		Synthetic:     true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	sealedOtherAdmin, err := fieldcrypt.Seal(key, secret, fieldcrypt.TOTPSecretAAD(otherTenantID, otherAdminID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := us.Create(ctx, users.User{
+		ID:            otherAdminID,
+		TenantID:      otherTenantID,
+		Email:         otherAdminEmail,
+		DisplayName:   "Synth Other Admin",
+		Role:          authz.RoleAdmin,
+		PasswordHash:  hash,
+		TOTPSecretEnc: sealedOtherAdmin,
+		MFAEnabled:    true,
+		Synthetic:     true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The seed clinics: tenantID is HIPAA covered with mfa already lowered, so
+	// every lowering is refused there and raising mfa is a real change.
+	// otherTenantID is not covered, so it can lower and raise freely.
+	ts := tenants.NewMemoryStore()
+	if err := ts.Put(ctx, switches.Tenant{
+		ID:           tenantID,
+		HIPAACovered: true,
+		Switches:     switches.Set{MFA: switches.Lower},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ts.Put(ctx, switches.Tenant{
+		ID:           otherTenantID,
+		HIPAACovered: false,
+		Switches:     switches.Defaults(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	clock := &testClock{t: time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)}
 	ss := session.NewMemoryStore()
 	manager := session.NewManager(ss, clock.Now)
@@ -150,6 +216,7 @@ func newFixtureWithAudit(t *testing.T, auditStore audit.Store) *fixture {
 		Users:    us,
 		Sessions: manager,
 		Audit:    writer,
+		Tenants:  ts,
 		FieldKey: key,
 		Clock:    clock.Now,
 		Log:      logger,
@@ -160,6 +227,7 @@ func newFixtureWithAudit(t *testing.T, auditStore audit.Store) *fixture {
 		users:      us,
 		sessions:   ss,
 		auditStore: nil,
+		tenants:    ts,
 		clock:      clock,
 		fieldKey:   key,
 		secret:     secret,
@@ -594,4 +662,412 @@ func TestAuditFailureOnSuccess(t *testing.T) {
 	assertErrorBody(t, rec, "unauthenticated")
 
 	assertNoSecrets(t, []string{f.logBuf.String()}, f.password, email, "synth-wrong-not-real")
+}
+
+// loginVerified logs a user in, passes MFA and returns the session token.
+func loginVerified(t *testing.T, f *fixture, tenant, userEmail string) string {
+	t.Helper()
+	rec := login(f, userEmail, f.password, tenant)
+	assertStatus(t, rec, http.StatusOK)
+	token := tokenFrom(rec)
+	if token == "" {
+		t.Fatal("login returned no token")
+	}
+	code, err := totp.Generate(f.secret, f.clock.Now(), 6, totp.SHA1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertStatus(t, mfa(f, token, code), http.StatusNoContent)
+	return token
+}
+
+func makeSwitchBody(t *testing.T, name, level string) []byte {
+	t.Helper()
+	b, err := json.Marshal(map[string]string{"switch": name, "level": level})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// assertSwitchLevels checks the body of a switches answer: the clinic's HIPAA
+// flag and every one of the seven switches, each "full" or "lower".
+func assertSwitchLevels(t *testing.T, body []byte, covered bool, lowered ...string) {
+	t.Helper()
+	var raw struct {
+		HIPAACovered bool              `json:"hipaa_covered"`
+		Switches     map[string]string `json:"switches"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		t.Fatalf("switches body %q: %v", string(body), err)
+	}
+	if raw.HIPAACovered != covered {
+		t.Errorf("hipaa_covered = %v; want %v", raw.HIPAACovered, covered)
+	}
+	isLowered := make(map[string]bool, len(lowered))
+	for _, name := range lowered {
+		isLowered[name] = true
+	}
+	names := switches.SwitchNames()
+	if len(raw.Switches) != len(names) {
+		t.Fatalf("switches = %v; want exactly the %d switches", raw.Switches, len(names))
+	}
+	for _, name := range names {
+		want := "full"
+		if isLowered[name] {
+			want = "lower"
+		}
+		got, ok := raw.Switches[name]
+		if !ok {
+			t.Errorf("switches has no key %q: %v", name, raw.Switches)
+			continue
+		}
+		if got != want {
+			t.Errorf("switch %q = %q; want %q", name, got, want)
+		}
+	}
+}
+
+func storeTenant(t *testing.T, f *fixture, tenant string) switches.Tenant {
+	t.Helper()
+	got, err := f.tenants.Get(context.Background(), tenant)
+	if err != nil {
+		t.Fatalf("tenants store: Get(%s): %v", tenant, err)
+	}
+	return got
+}
+
+// auditActionsInOrder returns the tenant's audit events when their actions are
+// exactly want, in order.
+func auditActionsInOrder(t *testing.T, f *fixture, tenant string, want ...string) []audit.Event {
+	t.Helper()
+	events, err := f.auditStore.All(context.Background(), tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := actions(events)
+	if len(got) != len(want) {
+		t.Fatalf("actions = %v; want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("actions = %v; want %v", got, want)
+		}
+	}
+	return events
+}
+
+func assertSwitchAuditEvent(t *testing.T, e audit.Event, action, actor, tenant, outcome string) {
+	t.Helper()
+	if e.Action != action || e.Outcome != outcome || e.ActorUserID != actor ||
+		e.ObjectType != "tenant" || e.ObjectID != tenant || e.Source != "server" {
+		t.Fatalf("audit event = %+v; want %s by %s on tenant/%s with outcome %s",
+			e, action, actor, tenant, outcome)
+	}
+}
+
+func TestAdminGetSwitchesShowsClinicSwitches(t *testing.T) {
+	f := newFixture(t)
+	token := loginVerified(t, f, tenantID, adminEmail)
+
+	rec := do(f.handler, http.MethodGet, "/v1/admin/switches", nil, "", token)
+	assertStatus(t, rec, http.StatusOK)
+	assertSwitchLevels(t, rec.Body.Bytes(), true, switches.SwitchMFA)
+
+	events := auditActionsInOrder(t, f, tenantID, "auth.login.ok", "auth.mfa.ok")
+	assertEventsClean(t, events, f.password, adminEmail, token)
+	assertNoSecrets(t, []string{rec.Body.String(), f.logBuf.String()}, f.password, adminEmail, token)
+}
+
+func TestSwitchesClinicianIsForbiddenAndAudited(t *testing.T) {
+	f := newFixture(t)
+	token := loginVerified(t, f, tenantID, email)
+	before := storeTenant(t, f, tenantID)
+
+	rec := do(f.handler, http.MethodGet, "/v1/admin/switches", nil, "", token)
+	assertStatus(t, rec, http.StatusForbidden)
+	assertErrorBody(t, rec, "forbidden")
+
+	rec = do(f.handler, http.MethodPost, "/v1/admin/switches",
+		makeSwitchBody(t, switches.SwitchRetention, levelLower), "application/json", token)
+	assertStatus(t, rec, http.StatusForbidden)
+	assertErrorBody(t, rec, "forbidden")
+
+	events := auditActionsInOrder(t, f, tenantID,
+		"auth.login.ok", "auth.mfa.ok", adminSwitchesForbiddenAction, adminSwitchesForbiddenAction)
+	for _, e := range events[2:] {
+		assertSwitchAuditEvent(t, e, adminSwitchesForbiddenAction, userID, tenantID, "deny")
+	}
+
+	if after := storeTenant(t, f, tenantID); after != before {
+		t.Errorf("a clinician changed the clinic: %+v; want %+v", after, before)
+	}
+	assertEventsClean(t, events, f.password, email, token)
+	assertNoSecrets(t, []string{f.logBuf.String()}, f.password, email, token)
+}
+
+func TestSwitchesBeforeMFAIsUnauthenticated(t *testing.T) {
+	f := newFixture(t)
+	rec := login(f, email, f.password, tenantID)
+	assertStatus(t, rec, http.StatusOK)
+	token := tokenFrom(rec)
+
+	// The session has not passed MFA, so the clinic's switches are out of
+	// reach for any caller, and a caller with no session at all is refused
+	// the same way.
+	get := do(f.handler, http.MethodGet, "/v1/admin/switches", nil, "", token)
+	assertStatus(t, get, http.StatusUnauthorized)
+	assertErrorBody(t, get, "unauthenticated")
+
+	post := do(f.handler, http.MethodPost, "/v1/admin/switches",
+		makeSwitchBody(t, switches.SwitchMFA, levelFull), "application/json", token)
+	assertStatus(t, post, http.StatusUnauthorized)
+	assertErrorBody(t, post, "unauthenticated")
+
+	anon := do(f.handler, http.MethodGet, "/v1/admin/switches", nil, "", "")
+	assertStatus(t, anon, http.StatusUnauthorized)
+	assertErrorBody(t, anon, "unauthenticated")
+}
+
+func TestSwitchesLowerRefusedOnCoveredClinic(t *testing.T) {
+	f := newFixture(t)
+	token := loginVerified(t, f, tenantID, adminEmail)
+	before := storeTenant(t, f, tenantID)
+
+	rec := do(f.handler, http.MethodPost, "/v1/admin/switches",
+		makeSwitchBody(t, switches.SwitchRetention, levelLower), "application/json", token)
+	assertStatus(t, rec, http.StatusForbidden)
+	assertErrorBody(t, rec, "forbidden")
+
+	if after := storeTenant(t, f, tenantID); after != before {
+		t.Errorf("a refused lowering saved %+v; want %+v", after, before)
+	}
+
+	events := auditActionsInOrder(t, f, tenantID,
+		"auth.login.ok", "auth.mfa.ok", switches.AuditSwitchLowerRefused)
+	assertSwitchAuditEvent(t, events[2], switches.AuditSwitchLowerRefused, adminID, tenantID, "deny")
+
+	after := do(f.handler, http.MethodGet, "/v1/admin/switches", nil, "", token)
+	assertStatus(t, after, http.StatusOK)
+	assertSwitchLevels(t, after.Body.Bytes(), true, switches.SwitchMFA)
+
+	assertEventsClean(t, events, f.password, adminEmail, token)
+	assertNoSecrets(t, []string{rec.Body.String(), f.logBuf.String()}, f.password, adminEmail, token)
+}
+
+func TestSwitchesLowerOnNonCoveredClinicSavesAndAudits(t *testing.T) {
+	f := newFixture(t)
+	token := loginVerified(t, f, otherTenantID, otherAdminEmail)
+
+	rec := do(f.handler, http.MethodPost, "/v1/admin/switches",
+		makeSwitchBody(t, switches.SwitchRetention, levelLower), "application/json", token)
+	assertStatus(t, rec, http.StatusOK)
+	assertSwitchLevels(t, rec.Body.Bytes(), false, switches.SwitchRetention)
+
+	want := switches.Set{Retention: switches.Lower}
+	got := storeTenant(t, f, otherTenantID)
+	if got.Switches != want {
+		t.Errorf("stored switches = %+v; want %+v", got.Switches, want)
+	}
+	if got.HIPAACovered {
+		t.Errorf("stored hipaa_covered = true; want false")
+	}
+
+	events := auditActionsInOrder(t, f, otherTenantID,
+		"auth.login.ok", "auth.mfa.ok", switches.AuditSwitchLower)
+	assertSwitchAuditEvent(t, events[2], switches.AuditSwitchLower, otherAdminID, otherTenantID, "allow")
+
+	assertEventsClean(t, events, f.password, otherAdminEmail, token)
+	assertNoSecrets(t, []string{rec.Body.String(), f.logBuf.String()}, f.password, otherAdminEmail, token)
+}
+
+func TestSwitchesRaiseAllowedOnCoveredClinic(t *testing.T) {
+	f := newFixture(t)
+	token := loginVerified(t, f, tenantID, adminEmail)
+
+	rec := do(f.handler, http.MethodPost, "/v1/admin/switches",
+		makeSwitchBody(t, switches.SwitchMFA, levelFull), "application/json", token)
+	assertStatus(t, rec, http.StatusOK)
+	assertSwitchLevels(t, rec.Body.Bytes(), true)
+
+	if got := storeTenant(t, f, tenantID); got.Switches != switches.Defaults() {
+		t.Errorf("stored switches = %+v; want all full", got.Switches)
+	}
+
+	events := auditActionsInOrder(t, f, tenantID,
+		"auth.login.ok", "auth.mfa.ok", switches.AuditSwitchRaise)
+	assertSwitchAuditEvent(t, events[2], switches.AuditSwitchRaise, adminID, tenantID, "allow")
+
+	assertEventsClean(t, events, f.password, adminEmail, token)
+	assertNoSecrets(t, []string{rec.Body.String(), f.logBuf.String()}, f.password, adminEmail, token)
+}
+
+func TestSwitchesUnknownSwitchRefusedAndAudited(t *testing.T) {
+	f := newFixture(t)
+	token := loginVerified(t, f, otherTenantID, otherAdminEmail)
+	before := storeTenant(t, f, otherTenantID)
+
+	names := []string{"", " ", "bogus", "MFA", "mfa ", "notifications"}
+	levels := []string{levelLower, levelFull, levelLower, levelFull, levelLower, levelFull}
+	for i, name := range names {
+		rec := do(f.handler, http.MethodPost, "/v1/admin/switches",
+			makeSwitchBody(t, name, levels[i]), "application/json", token)
+		assertStatus(t, rec, http.StatusForbidden)
+		assertErrorBody(t, rec, "forbidden")
+	}
+
+	if after := storeTenant(t, f, otherTenantID); after != before {
+		t.Errorf("unknown switch names changed the clinic: %+v; want %+v", after, before)
+	}
+
+	want := []string{"auth.login.ok", "auth.mfa.ok"}
+	for range names {
+		want = append(want, switches.AuditSwitchUnknownRefused)
+	}
+	events := auditActionsInOrder(t, f, otherTenantID, want...)
+	for _, e := range events[2:] {
+		assertSwitchAuditEvent(t, e, switches.AuditSwitchUnknownRefused, otherAdminID, otherTenantID, "deny")
+	}
+
+	assertEventsClean(t, events, f.password, otherAdminEmail, token)
+	assertNoSecrets(t, []string{f.logBuf.String()}, f.password, otherAdminEmail, token)
+}
+
+func TestSwitchesInvalidLevelIsBadRequest(t *testing.T) {
+	f := newFixture(t)
+	token := loginVerified(t, f, otherTenantID, otherAdminEmail)
+	before := storeTenant(t, f, otherTenantID)
+
+	for _, level := range []string{"banana", "", "FULL", "Lower", "0", "highest"} {
+		rec := do(f.handler, http.MethodPost, "/v1/admin/switches",
+			makeSwitchBody(t, switches.SwitchMFA, level), "application/json", token)
+		assertStatus(t, rec, http.StatusBadRequest)
+		assertErrorBody(t, rec, "invalid")
+	}
+
+	unknownField := []byte(`{"switch":"mfa","level":"lower","extra":true}`)
+	rec := do(f.handler, http.MethodPost, "/v1/admin/switches", unknownField, "application/json", token)
+	assertStatus(t, rec, http.StatusBadRequest)
+	assertErrorBody(t, rec, "invalid")
+
+	rec = do(f.handler, http.MethodPost, "/v1/admin/switches",
+		makeSwitchBody(t, switches.SwitchMFA, levelLower), "text/plain", token)
+	assertStatus(t, rec, http.StatusBadRequest)
+	assertErrorBody(t, rec, "invalid")
+
+	oversize := []byte(`{"switch":"mfa","level":"` + strings.Repeat("a", 5000) + `"}`)
+	rec = do(f.handler, http.MethodPost, "/v1/admin/switches", oversize, "application/json", token)
+	assertStatus(t, rec, http.StatusBadRequest)
+	assertErrorBody(t, rec, "invalid")
+
+	if after := storeTenant(t, f, otherTenantID); after != before {
+		t.Errorf("a refused request changed the clinic: %+v; want %+v", after, before)
+	}
+	auditActionsInOrder(t, f, otherTenantID, "auth.login.ok", "auth.mfa.ok")
+
+	events, err := f.auditStore.All(context.Background(), otherTenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEventsClean(t, events, f.password, otherAdminEmail, token)
+	assertNoSecrets(t, []string{f.logBuf.String()}, f.password, otherAdminEmail, token)
+}
+
+func TestSwitchesDoNotCrossClinics(t *testing.T) {
+	f := newFixture(t)
+	adminA := loginVerified(t, f, tenantID, adminEmail)
+	adminB := loginVerified(t, f, otherTenantID, otherAdminEmail)
+
+	// Each admin sees only their own clinic.
+	recA := do(f.handler, http.MethodGet, "/v1/admin/switches", nil, "", adminA)
+	assertStatus(t, recA, http.StatusOK)
+	assertSwitchLevels(t, recA.Body.Bytes(), true, switches.SwitchMFA)
+
+	recB := do(f.handler, http.MethodGet, "/v1/admin/switches", nil, "", adminB)
+	assertStatus(t, recB, http.StatusOK)
+	assertSwitchLevels(t, recB.Body.Bytes(), false)
+
+	rec := do(f.handler, http.MethodPost, "/v1/admin/switches",
+		makeSwitchBody(t, switches.SwitchRetention, levelLower), "application/json", adminA)
+	assertStatus(t, rec, http.StatusForbidden)
+
+	rec = do(f.handler, http.MethodPost, "/v1/admin/switches",
+		makeSwitchBody(t, switches.SwitchMFA, levelLower), "application/json", adminB)
+	assertStatus(t, rec, http.StatusOK)
+
+	// Clinic A is exactly as it was: clinic B's allowed lowering, and clinic
+	// A's own refused lowering, touched only their own rows.
+	a := storeTenant(t, f, tenantID)
+	if !a.HIPAACovered || a.Switches != (switches.Set{MFA: switches.Lower}) {
+		t.Errorf("clinic A = %+v; want covered with mfa lowered only", a)
+	}
+	b := storeTenant(t, f, otherTenantID)
+	if b.HIPAACovered || b.Switches != (switches.Set{MFA: switches.Lower}) {
+		t.Errorf("clinic B = %+v; want not covered with mfa lowered only", b)
+	}
+
+	eventsA := auditActionsInOrder(t, f, tenantID,
+		"auth.login.ok", "auth.mfa.ok", switches.AuditSwitchLowerRefused)
+	assertSwitchAuditEvent(t, eventsA[2], switches.AuditSwitchLowerRefused, adminID, tenantID, "deny")
+
+	eventsB := auditActionsInOrder(t, f, otherTenantID,
+		"auth.login.ok", "auth.mfa.ok", switches.AuditSwitchLower)
+	assertSwitchAuditEvent(t, eventsB[2], switches.AuditSwitchLower, otherAdminID, otherTenantID, "allow")
+
+	secrets := []string{f.password, adminEmail, otherAdminEmail, adminA, adminB}
+	assertEventsClean(t, eventsA, secrets...)
+	assertEventsClean(t, eventsB, secrets...)
+	assertNoSecrets(t, []string{f.logBuf.String()}, secrets...)
+}
+
+// flakyAuditStore appends the first failAfter events and refuses every event
+// after them, so a test can put the audit chain down right after a save.
+type flakyAuditStore struct {
+	inner     audit.Store
+	failAfter int
+	appended  int
+}
+
+func (s *flakyAuditStore) Last(ctx context.Context, tenant string) (audit.Event, bool, error) {
+	return s.inner.Last(ctx, tenant)
+}
+
+func (s *flakyAuditStore) Append(ctx context.Context, e audit.Event) error {
+	s.appended++
+	if s.appended > s.failAfter {
+		return errors.New("audit chain is down")
+	}
+	return s.inner.Append(ctx, e)
+}
+
+func (s *flakyAuditStore) All(ctx context.Context, tenant string) ([]audit.Event, error) {
+	return s.inner.All(ctx, tenant)
+}
+
+func TestSwitchesAuditFailureAfterSaveKeepsChange(t *testing.T) {
+	inner := audit.NewMemoryStore()
+	f := newFixtureWithAudit(t, &flakyAuditStore{inner: inner, failAfter: 2})
+	f.auditStore = inner
+
+	token := loginVerified(t, f, otherTenantID, otherAdminEmail)
+
+	rec := do(f.handler, http.MethodPost, "/v1/admin/switches",
+		makeSwitchBody(t, switches.SwitchRetention, levelLower), "application/json", token)
+	assertStatus(t, rec, http.StatusInternalServerError)
+	assertErrorBody(t, rec, "internal")
+
+	// The audit chain was down, so the allow event never landed, and the
+	// saved switch change stays saved: see the comment in handleSwitchesPost.
+	auditActionsInOrder(t, f, otherTenantID, "auth.login.ok", "auth.mfa.ok")
+	got := storeTenant(t, f, otherTenantID)
+	if got.Switches != (switches.Set{Retention: switches.Lower}) {
+		t.Errorf("stored switches = %+v; want the saved lowering", got.Switches)
+	}
+
+	after := do(f.handler, http.MethodGet, "/v1/admin/switches", nil, "", token)
+	assertStatus(t, after, http.StatusOK)
+	assertSwitchLevels(t, after.Body.Bytes(), false, switches.SwitchRetention)
+
+	assertNoSecrets(t, []string{rec.Body.String(), f.logBuf.String()},
+		f.password, otherAdminEmail, token)
 }
