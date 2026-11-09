@@ -309,3 +309,103 @@ p.empty {
     background: var(--nm-soft);
   }
 }
+
+/* Sign-in screens (task 670). */
+body.signin-page {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+body.signin-page > form.signout {
+  margin: 14px 0 0;
+}
+
+form.signin {
+  width: 380px;
+  background: var(--nm-card-dark);
+  border: 1px solid var(--nm-line);
+  border-radius: 12px;
+  padding: 28px;
+}
+
+form.signin img.lockup {
+  margin-bottom: 6px;
+}
+
+form.signin p.hint {
+  margin: 0 0 14px;
+  color: var(--nm-muted);
+  font-size: 13px;
+}
+
+form.signin label {
+  display: block;
+  margin: 12px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--nm-muted);
+}
+
+form.signin input {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--nm-line);
+  border-radius: 7px;
+  background: var(--nm-black);
+  color: var(--nm-cream);
+  font: inherit;
+}
+
+form.signin button,
+form.signout button {
+  font: inherit;
+  font-weight: 600;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+form.signin button {
+  display: block;
+  width: 100%;
+  margin-top: 18px;
+  padding: 9px 14px;
+  border: 0;
+  background: var(--nm-brass);
+  color: var(--nm-black);
+}
+
+p.error {
+  margin: 12px 0 0;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--nm-red-brown);
+  color: var(--nm-cream);
+}
+
+form.signout {
+  margin: 6px 0 0;
+}
+
+form.signout button {
+  padding: 4px 10px;
+  border: 1px solid var(--nm-line);
+  background: transparent;
+  color: var(--nm-side-text);
+  font-size: 12px;
+}
+
+@media (prefers-color-scheme: light) {
+  form.signin {
+    background: var(--nm-soft);
+  }
+  form.signin input {
+    background: var(--nm-cream);
+    color: var(--nm-black);
+  }
+  form.signin button {
+    background: var(--nm-red-brown);
+    color: var(--nm-cream);
+  }
+}

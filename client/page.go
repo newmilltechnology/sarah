@@ -24,7 +24,7 @@ const sidebarTemplate = `{{define "sidebar"}}<aside class="side">
   <span class="nav">Notes</span>
   <span class="nav">Billing</span>
   <span class="nav">Admin</span>
-  <span class="side-preview">Preview - no sign-in</span>
+  {{if .SignedInName}}<span class="side-preview">Signed in as {{.SignedInName}}</span><form class="signout" method="post" action="/signout"><button type="submit">Sign out</button></form>{{else}}<span class="side-preview">Preview - no sign-in</span>{{end}}
 </aside>{{end}}`
 
 const pageTemplate = `<!DOCTYPE html>
@@ -69,6 +69,7 @@ const pageTemplate = `<!DOCTYPE html>
 type pageData struct {
 	HeaderLine      string
 	SchedulePage    bool
+	SignedInName    string
 	Records         []clientfixtures.Record
 	ActiveCount     int
 	DischargedCount int
@@ -112,6 +113,27 @@ func newHandler(recs []clientfixtures.Record) http.Handler {
 	}
 }
 
+func (h *pageHandler) render(w http.ResponseWriter, r *http.Request, signedInName string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	var buf bytes.Buffer
+	if err := h.tmpl.Execute(&buf, pageData{
+		HeaderLine:      clientfixtures.HeaderLine,
+		SchedulePage:    false,
+		SignedInName:    signedInName,
+		Records:         h.recs,
+		ActiveCount:     h.active,
+		DischargedCount: h.discharged,
+		ArchivedCount:   h.archived,
+	}); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodGet {
+		_, _ = w.Write(buf.Bytes())
+	}
+}
+
 func (h *pageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", securityPolicy)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -125,23 +147,7 @@ func (h *pageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch r.URL.Path {
 	case "/":
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		var buf bytes.Buffer
-		if err := h.tmpl.Execute(&buf, pageData{
-			HeaderLine:      clientfixtures.HeaderLine,
-			SchedulePage:    false,
-			Records:         h.recs,
-			ActiveCount:     h.active,
-			DischargedCount: h.discharged,
-			ArchivedCount:   h.archived,
-		}); err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-		if r.Method == http.MethodGet {
-			_, _ = w.Write(buf.Bytes())
-		}
+		h.render(w, r, "")
 	case "/schedule":
 		h.schedule.ServeHTTP(w, r)
 	case "/ui/workshop.css":

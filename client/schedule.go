@@ -81,6 +81,7 @@ type scheduleRow struct {
 type scheduleData struct {
 	HeaderLine           string
 	SchedulePage         bool
+	SignedInName         string
 	BookedConfirmed      int
 	Attended             int
 	CancelledNoShow      int
@@ -180,6 +181,21 @@ func newScheduleHandler(recs []clientfixtures.Record) *scheduleHandler {
 	}
 }
 
+func (h *scheduleHandler) render(w http.ResponseWriter, r *http.Request, signedInName string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	data := h.data
+	data.SignedInName = signedInName
+	var buf bytes.Buffer
+	if err := h.tmpl.Execute(&buf, data); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodGet {
+		_, _ = w.Write(buf.Bytes())
+	}
+}
+
 func (h *scheduleHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", securityPolicy)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -191,14 +207,5 @@ func (h *scheduleHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	var buf bytes.Buffer
-	if err := h.tmpl.Execute(&buf, h.data); err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	w.WriteHeader(http.StatusOK)
-	if r.Method == http.MethodGet {
-		_, _ = w.Write(buf.Bytes())
-	}
+	h.render(w, r, "")
 }

@@ -65,6 +65,7 @@ const patientTemplate = `<!DOCTYPE html>
 type patientData struct {
 	HeaderLine    string
 	SchedulePage  bool
+	SignedInName  string
 	DisplayName   string
 	Status        string
 	LegalName     string
@@ -133,6 +134,29 @@ func (h *patientHandler) lookup(id string) (clientfixtures.Record, bool) {
 	return rec, ok
 }
 
+func (h *patientHandler) render(w http.ResponseWriter, r *http.Request, signedInName string) {
+	rec, ok := h.lookup(strings.TrimPrefix(r.URL.Path, "/clients/"))
+	if !ok {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte("not found\n"))
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	data := patientDataFor(rec)
+	data.SignedInName = signedInName
+	var buf bytes.Buffer
+	if err := h.tmpl.Execute(&buf, data); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodGet {
+		_, _ = w.Write(buf.Bytes())
+	}
+}
+
 func (h *patientHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", securityPolicy)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -144,22 +168,5 @@ func (h *patientHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rec, ok := h.lookup(strings.TrimPrefix(r.URL.Path, "/clients/"))
-	if !ok {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte("not found\n"))
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	var buf bytes.Buffer
-	if err := h.tmpl.Execute(&buf, patientDataFor(rec)); err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	w.WriteHeader(http.StatusOK)
-	if r.Method == http.MethodGet {
-		_, _ = w.Write(buf.Bytes())
-	}
+	h.render(w, r, "")
 }
