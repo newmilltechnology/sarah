@@ -50,3 +50,13 @@ func TestMustClassRegisteredField(t *testing.T) {
 		t.Errorf("MustClass(%q) = %v, want P0", "SYNTH_tenant_id", got)
 	}
 }
+
+func TestClassOfUnknownFieldIsP3AndFalse(t *testing.T) {
+	c, ok := ClassOf("SYNTH_field_nobody_registered")
+	if ok {
+		t.Error("ClassOf reported an unregistered field as registered")
+	}
+	if c != P3 {
+		t.Errorf("ClassOf on an unknown field = %v, want P3", c)
+	}
+}

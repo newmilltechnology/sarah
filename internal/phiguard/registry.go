@@ -16,12 +16,16 @@ func Register(field string, c Class) {
 }
 
 // ClassOf reports the class registered for field and whether one was
-// registered at all.
+// registered at all. An unregistered field is reported as P3, the most
+// restricted class, with ok false: an unknown field is denied by default.
 func ClassOf(field string) (Class, bool) {
 	registryMu.RLock()
 	defer registryMu.RUnlock()
 	c, ok := registry[field]
-	return c, ok
+	if !ok {
+		return P3, false
+	}
+	return c, true
 }
 
 // MustClass returns the class registered for field. An unregistered field is
