@@ -43,8 +43,6 @@ type server struct {
 	deps      Deps
 	dummyHash string
 	limiter   *loginLimiter
-	counters  *counterStore
-	attempts  *attemptStore
 }
 
 func New(d Deps) http.Handler {
@@ -52,8 +50,6 @@ func New(d Deps) http.Handler {
 		deps:      d,
 		dummyHash: dummyPasswordHash(),
 		limiter:   newLoginLimiter(),
-		counters:  newCounterStore(),
-		attempts:  newAttemptStore(),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/login", s.handleLogin)
@@ -201,33 +197,40 @@ func (s *server) handleMFAVerify(w http.ResponseWriter, r *http.Request) {
 
 	u, err := s.deps.Users.Get(r.Context(), sess.TenantID, sess.UserID)
 	if err != nil || u.DisabledAt != nil || !u.MFAEnabled || len(u.TOTPSecretEnc) == 0 {
-		s.mfaFailure(r.Context(), token, sess, "", "deny")
-		writeError(w, http.StatusUnauthorized, phiguard.ErrUnauthenticated)
+		s.mfaFailure(w, r.Context(), token, sess, "")
 		return
 	}
 
 	secret, err := fieldcrypt.Open(s.deps.FieldKey, u.TOTPSecretEnc, fieldcrypt.TOTPSecretAAD(sess.TenantID, sess.UserID))
 	if err != nil {
-		s.mfaFailure(r.Context(), token, sess, u.ID, "deny")
-		writeError(w, http.StatusUnauthorized, phiguard.ErrUnauthenticated)
+		s.mfaFailure(w, r.Context(), token, sess, u.ID)
 		return
 	}
 	defer zeroBytes(secret)
 
 	matched, err := totp.Validate(secret, body.Code, s.now(), 6, totp.SHA1)
 	zeroBytes(secret)
-	if err != nil || !s.counters.accept(counterKey(sess.TenantID, sess.UserID), matched) {
-		s.mfaFailure(r.Context(), token, sess, u.ID, "deny")
-		writeError(w, http.StatusUnauthorized, phiguard.ErrUnauthenticated)
+	if err != nil {
+		s.mfaFailure(w, r.Context(), token, sess, u.ID)
+		return
+	}
+
+	advanced, err := s.deps.Users.AdvanceTOTPStep(r.Context(), sess.TenantID, sess.UserID, matched)
+	if err != nil {
+		_ = s.deps.Sessions.Logout(r.Context(), token)
+		s.logAttr("auth.mfa.fail", "deny", phiguard.ErrInternal)
+		writeError(w, http.StatusInternalServerError, phiguard.ErrInternal)
+		return
+	}
+	if !advanced {
+		s.mfaFailure(w, r.Context(), token, sess, u.ID)
 		return
 	}
 
 	if err := s.deps.Sessions.VerifyMFA(r.Context(), token); err != nil {
-		s.mfaFailure(r.Context(), token, sess, u.ID, "deny")
-		writeError(w, http.StatusUnauthorized, phiguard.ErrUnauthenticated)
+		s.mfaFailure(w, r.Context(), token, sess, u.ID)
 		return
 	}
-	s.attempts.clear(sess.ID)
 
 	if aerr := s.auditEvent(r.Context(), sess.TenantID, "auth.mfa.ok", u.ID, sess.ID, "allow"); aerr != nil {
 		_ = s.deps.Sessions.Logout(r.Context(), token)
@@ -264,7 +267,6 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, phiguard.ErrInternal)
 		return
 	}
-	s.attempts.clear(sess.ID)
 
 	if aerr := s.auditEvent(r.Context(), sess.TenantID, "auth.logout", sess.UserID, sess.ID, "allow"); aerr != nil {
 		s.logAttr("auth.logout", "allow", phiguard.ErrInternal)
@@ -460,16 +462,22 @@ func (s *server) handleNotFound(w http.ResponseWriter, r *http.Request) {
 	writeError(w, http.StatusNotFound, phiguard.ErrNotFound)
 }
 
-func (s *server) mfaFailure(ctx context.Context, token string, sess session.Session, actor string, outcome string) {
-	n := s.attempts.increment(sess.ID)
+func (s *server) mfaFailure(w http.ResponseWriter, ctx context.Context, token string, sess session.Session, actor string) {
+	n, err := s.deps.Sessions.AddMFAFailure(ctx, token)
+	if err != nil {
+		_ = s.deps.Sessions.Logout(ctx, token)
+		s.logAttr("auth.mfa.fail", "deny", phiguard.ErrInternal)
+		writeError(w, http.StatusInternalServerError, phiguard.ErrInternal)
+		return
+	}
 	if n >= mfaLimit {
 		_ = s.deps.Sessions.Logout(ctx, token)
-		s.attempts.clear(sess.ID)
 	}
-	if err := s.auditEvent(ctx, sess.TenantID, "auth.mfa.fail", actor, sess.ID, outcome); err != nil {
-		s.logAttr("auth.mfa.fail", outcome, phiguard.ErrInternal)
+	if aerr := s.auditEvent(ctx, sess.TenantID, "auth.mfa.fail", actor, sess.ID, "deny"); aerr != nil {
+		s.logAttr("auth.mfa.fail", "deny", phiguard.ErrInternal)
 	}
-	s.logAttr("auth.mfa.fail", outcome, phiguard.ErrUnauthenticated)
+	s.logAttr("auth.mfa.fail", "deny", phiguard.ErrUnauthenticated)
+	writeError(w, http.StatusUnauthorized, phiguard.ErrUnauthenticated)
 }
 
 func (s *server) auditEvent(ctx context.Context, tenantID, action, actorUserID, sessionID, outcome string) error {
@@ -580,15 +588,12 @@ func isCanonicalTenantID(s string) bool {
 	return true
 }
 
-func counterKey(tenantID, userID string) string {
-	return tenantID + "\x00" + userID
-}
-
 type loginEntry struct {
 	first    time.Time
 	failures int
 }
 
+// in memory, one server process only; move to PostgreSQL before a second process (architecture audit R4)
 type loginLimiter struct {
 	mu      sync.Mutex
 	entries map[string]loginEntry
@@ -631,45 +636,4 @@ func (l *loginLimiter) sweep(now time.Time) {
 			delete(l.entries, key)
 		}
 	}
-}
-
-type counterStore struct {
-	mu   sync.Mutex
-	last map[string]int64
-}
-
-func newCounterStore() *counterStore {
-	return &counterStore{last: make(map[string]int64)}
-}
-
-func (c *counterStore) accept(key string, matched int64) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if matched <= c.last[key] {
-		return false
-	}
-	c.last[key] = matched
-	return true
-}
-
-type attemptStore struct {
-	mu       sync.Mutex
-	attempts map[string]int
-}
-
-func newAttemptStore() *attemptStore {
-	return &attemptStore{attempts: make(map[string]int)}
-}
-
-func (a *attemptStore) increment(sessionID string) int {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.attempts[sessionID]++
-	return a.attempts[sessionID]
-}
-
-func (a *attemptStore) clear(sessionID string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	delete(a.attempts, sessionID)
 }

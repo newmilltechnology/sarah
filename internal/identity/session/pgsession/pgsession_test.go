@@ -97,6 +97,18 @@ func TestInvalidIDsRefusedBeforeAnyQuery(t *testing.T) {
 		{"RevokeAllForUser upper-case user", func(s *Store) error {
 			return s.RevokeAllForUser(ctx, validTenant, strings.ToUpper(validUser), time.Now())
 		}},
+		{"AddMFAFailure upper-case tenant", func(s *Store) error {
+			_, err := s.AddMFAFailure(ctx, strings.ToUpper(validTenant), validSession().ID)
+			return err
+		}},
+		{"AddMFAFailure non-uuid tenant", func(s *Store) error {
+			_, err := s.AddMFAFailure(ctx, "SYNTH-tenant-1", validSession().ID)
+			return err
+		}},
+		{"AddMFAFailure empty session id", func(s *Store) error {
+			_, err := s.AddMFAFailure(ctx, validTenant, "")
+			return err
+		}},
 	}
 	for _, tc := range cases {
 		pool := &fakePool{}
@@ -135,6 +147,10 @@ func TestAcceptedFormsReachThePool(t *testing.T) {
 		{"MarkMFAVerified", func(s *Store) error {
 			return s.MarkMFAVerified(ctx, validTenant, validSession().ID, time.Now())
 		}},
+		{"AddMFAFailure", func(s *Store) error {
+			_, err := s.AddMFAFailure(ctx, validTenant, validSession().ID)
+			return err
+		}},
 	}
 	for _, tc := range cases {
 		pool := &fakePool{}
@@ -156,5 +172,8 @@ func TestStoreSatisfiesSessionStore(t *testing.T) {
 	}
 	if err := store.Touch(ctx, validTenant, "", time.Now()); !errors.Is(err, ErrInvalidID) {
 		t.Errorf("Touch with an empty id = %v; want ErrInvalidID", err)
+	}
+	if _, err := store.AddMFAFailure(ctx, "not-a-uuid", "SYNTH-id"); !errors.Is(err, ErrInvalidID) {
+		t.Errorf("AddMFAFailure with an invalid tenant = %v; want ErrInvalidID", err)
 	}
 }

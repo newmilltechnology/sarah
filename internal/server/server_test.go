@@ -420,6 +420,55 @@ func TestLoginSuccessAndMFA(t *testing.T) {
 	assertNoSecrets(t, []string{f.logBuf.String()}, f.password, email, token, token2, code)
 }
 
+func TestTOTPReplayRefusedAcrossServerRestart(t *testing.T) {
+	f := newFixture(t)
+	rec := login(f, email, f.password, tenantID)
+	assertStatus(t, rec, http.StatusOK)
+	firstToken := tokenFrom(rec)
+
+	code, err := totp.Generate(f.secret, f.clock.Now(), 6, totp.SHA1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertStatus(t, mfa(f, firstToken, code), http.StatusNoContent)
+
+	// A second New shares the same users and sessions stores, which models a
+	// server restart: the last accepted step must still be in the store.
+	restarted := New(Deps{
+		Users:    f.users,
+		Sessions: session.NewManager(f.sessions, f.clock.Now),
+		Audit:    audit.NewWriter(f.auditStore),
+		Tenants:  f.tenants,
+		FieldKey: f.fieldKey,
+		Clock:    f.clock.Now,
+	})
+
+	rec = do(restarted, http.MethodPost, "/v1/login", makeLoginBody(tenantID, email, f.password), "application/json", "")
+	assertStatus(t, rec, http.StatusOK)
+	secondToken := tokenFrom(rec)
+
+	replay := do(restarted, http.MethodPost, "/v1/mfa/verify", makeMFABody(code), "application/json", secondToken)
+	assertStatus(t, replay, http.StatusUnauthorized)
+	assertErrorBody(t, replay, "unauthenticated")
+
+	events, err := f.auditStore.All(context.Background(), tenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := actions(events)
+	want := []string{"auth.login.ok", "auth.mfa.ok", "auth.login.ok", "auth.mfa.fail"}
+	if len(got) != len(want) {
+		t.Fatalf("actions = %v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("actions = %v", got)
+		}
+	}
+	assertEventsClean(t, events, f.password, email, firstToken, secondToken, code)
+	assertNoSecrets(t, []string{f.logBuf.String()}, f.password, email, firstToken, secondToken, code)
+}
+
 func TestLoginFailuresAreIdentical(t *testing.T) {
 	f := newFixture(t)
 	wrongPassword := "synth-wrong-not-real"
@@ -662,6 +711,84 @@ func TestAuditFailureOnSuccess(t *testing.T) {
 	assertErrorBody(t, rec, "unauthenticated")
 
 	assertNoSecrets(t, []string{f.logBuf.String()}, f.password, email, "synth-wrong-not-real")
+}
+
+type failingStepStore struct {
+	*users.MemoryStore
+}
+
+func (s *failingStepStore) AdvanceTOTPStep(ctx context.Context, tenantID, userID string, step int64) (bool, error) {
+	return false, errors.New("users store unavailable")
+}
+
+func TestTOTPStepStoreErrorAnswersInternalAndLogsOut(t *testing.T) {
+	f := newFixture(t)
+	h := New(Deps{
+		Users:    &failingStepStore{f.users},
+		Sessions: session.NewManager(f.sessions, f.clock.Now),
+		Audit:    audit.NewWriter(f.auditStore),
+		Tenants:  f.tenants,
+		FieldKey: f.fieldKey,
+		Clock:    f.clock.Now,
+	})
+
+	rec := do(h, http.MethodPost, "/v1/login", makeLoginBody(tenantID, email, f.password), "application/json", "")
+	assertStatus(t, rec, http.StatusOK)
+	token := tokenFrom(rec)
+
+	code, err := totp.Generate(f.secret, f.clock.Now(), 6, totp.SHA1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = do(h, http.MethodPost, "/v1/mfa/verify", makeMFABody(code), "application/json", token)
+	assertStatus(t, rec, http.StatusInternalServerError)
+	assertErrorBody(t, rec, "internal")
+
+	id := session.HashToken(token)
+	for _, s := range f.sessions.Sessions() {
+		if s.ID == id && s.RevokedAt == nil {
+			t.Fatal("session was not logged out after the users store error")
+		}
+	}
+}
+
+type failingMFAStore struct {
+	*session.MemoryStore
+}
+
+func (s *failingMFAStore) AddMFAFailure(ctx context.Context, tenantID, id string) (int, error) {
+	return 0, errors.New("sessions store unavailable")
+}
+
+func TestMFAFailureStoreErrorAnswersInternalAndLogsOut(t *testing.T) {
+	f := newFixture(t)
+	h := New(Deps{
+		Users:    f.users,
+		Sessions: session.NewManager(&failingMFAStore{f.sessions}, f.clock.Now),
+		Audit:    audit.NewWriter(f.auditStore),
+		Tenants:  f.tenants,
+		FieldKey: f.fieldKey,
+		Clock:    f.clock.Now,
+	})
+
+	rec := do(h, http.MethodPost, "/v1/login", makeLoginBody(tenantID, email, f.password), "application/json", "")
+	assertStatus(t, rec, http.StatusOK)
+	token := tokenFrom(rec)
+
+	wrong, err := totp.Generate(f.secret, f.clock.Now().Add(-10*time.Minute), 6, totp.SHA1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = do(h, http.MethodPost, "/v1/mfa/verify", makeMFABody(wrong), "application/json", token)
+	assertStatus(t, rec, http.StatusInternalServerError)
+	assertErrorBody(t, rec, "internal")
+
+	id := session.HashToken(token)
+	for _, s := range f.sessions.Sessions() {
+		if s.ID == id && s.RevokedAt == nil {
+			t.Fatal("session was not logged out after the sessions store error")
+		}
+	}
 }
 
 // loginVerified logs a user in, passes MFA and returns the session token.

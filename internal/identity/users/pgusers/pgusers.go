@@ -37,6 +37,16 @@ const (
 	getUserSQL = `SELECT id::text, tenant_id::text, email, display_name, role, password_hash, totp_secret_enc, mfa_enabled, disabled_at, synthetic
 		FROM users
 		WHERE tenant_id = $1 AND id = $2`
+
+	advanceTOTPStepSQL = `WITH target AS (
+			SELECT 1 FROM users WHERE tenant_id = $1 AND id = $2
+		), advanced AS (
+			UPDATE users
+			SET totp_last_step = $3
+			WHERE tenant_id = $1 AND id = $2 AND totp_last_step < $3
+			RETURNING 1
+		)
+		SELECT EXISTS (SELECT 1 FROM target), EXISTS (SELECT 1 FROM advanced)`
 )
 
 func (s *Store) Create(ctx context.Context, u users.User) error {
@@ -134,6 +144,32 @@ func (s *Store) Get(ctx context.Context, tenantID, id string) (users.User, error
 		return users.User{}, err
 	}
 	return out, nil
+}
+
+func (s *Store) AdvanceTOTPStep(ctx context.Context, tenantID, userID string, step int64) (bool, error) {
+	tenant, ok := parseCanonicalUUID(tenantID)
+	if !ok {
+		return false, users.ErrInvalidID
+	}
+	user, ok := parseCanonicalUUID(userID)
+	if !ok {
+		return false, users.ErrInvalidID
+	}
+
+	var found, advanced bool
+	err := tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, advanceTOTPStepSQL, tenant, user, step).Scan(&found, &advanced); err != nil {
+			return fmt.Errorf("pgusers: advance totp step: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	if !found {
+		return false, users.ErrNotFound
+	}
+	return advanced, nil
 }
 
 type rowScanner interface {

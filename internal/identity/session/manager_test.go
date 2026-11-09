@@ -489,3 +489,37 @@ func TestMemoryStoreMarkMFAVerifiedOtherTenantChangesNothing(t *testing.T) {
 		t.Errorf("MarkMFAVerified under tenant B set MFAVerifiedAt to %v", stored.MFAVerifiedAt)
 	}
 }
+
+func TestManagerAddMFAFailure(t *testing.T) {
+	c := &fakeClock{now: testStart}
+	store := &countingStore{inner: NewMemoryStore()}
+	m := NewManager(store, c.Now)
+
+	token, err := m.Start(testCtx, tenantA, "SYNTH-user-1")
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	for want := 1; want <= 3; want++ {
+		n, err := m.AddMFAFailure(testCtx, token)
+		if err != nil || n != want {
+			t.Fatalf("AddMFAFailure count %d = %d, %v; want %d, nil", want, n, err, want)
+		}
+	}
+
+	badTokens := []string{
+		"SYNTH-unknown-token",
+		tenantA + ".",
+		tenantA + "." + strings.Repeat("a", 42),
+		tenantA + "." + strings.Repeat("a", 44),
+	}
+	for _, bad := range badTokens {
+		n, err := m.AddMFAFailure(testCtx, bad)
+		if !errors.Is(err, ErrInvalidSession) || n != 0 {
+			t.Errorf("AddMFAFailure(%q) = %d, %v; want 0, ErrInvalidSession", bad, n, err)
+		}
+	}
+	if store.mfaFailures != 3 {
+		t.Errorf("store AddMFAFailure calls = %d; want 3", store.mfaFailures)
+	}
+}

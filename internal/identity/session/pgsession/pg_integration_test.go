@@ -452,3 +452,38 @@ func TestVerifyMFAAfterLogoutOverPostgres(t *testing.T) {
 		t.Fatalf("VerifyMFA after Logout = %v; want ErrInvalidSession", err)
 	}
 }
+
+func TestAddMFAFailureOverPostgres(t *testing.T) {
+	ctx := context.Background()
+	fx := setupSessionsDB(ctx, t)
+	clock := &fakeClock{now: integrationStart}
+	m := session.NewManager(New(fx.pool), clock.Now)
+	store := New(fx.pool)
+
+	token, err := m.Start(ctx, fx.tenantA, fx.userA)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	id := session.HashToken(token)
+
+	for want := 1; want <= 3; want++ {
+		n, err := store.AddMFAFailure(ctx, fx.tenantA, id)
+		if err != nil || n != want {
+			t.Fatalf("AddMFAFailure count %d = %d, %v; want %d, nil", want, n, err, want)
+		}
+	}
+
+	n, err := store.AddMFAFailure(ctx, fx.tenantB, id)
+	if !errors.Is(err, session.ErrInvalidSession) || n != 0 {
+		t.Errorf("AddMFAFailure other clinic = %d, %v; want 0, ErrInvalidSession", n, err)
+	}
+
+	clock.Advance(time.Minute)
+	if err := m.Logout(ctx, token); err != nil {
+		t.Fatalf("Logout: %v", err)
+	}
+	n, err = store.AddMFAFailure(ctx, fx.tenantA, id)
+	if !errors.Is(err, session.ErrInvalidSession) || n != 0 {
+		t.Errorf("AddMFAFailure revoked session = %d, %v; want 0, ErrInvalidSession", n, err)
+	}
+}

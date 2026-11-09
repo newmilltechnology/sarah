@@ -207,3 +207,47 @@ func TestMemoryStoreRejectsInvalidUsers(t *testing.T) {
 		t.Errorf("Get empty id = %v; want ErrInvalidID", err)
 	}
 }
+
+func TestMemoryStoreAdvanceTOTPStep(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemoryStore()
+	u := testUser(tenantA, userA, "SYNTH-user@example.invalid")
+	if err := store.Create(ctx, u); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	advanced, err := store.AdvanceTOTPStep(ctx, tenantA, userA, 10)
+	if err != nil || !advanced {
+		t.Fatalf("AdvanceTOTPStep higher = %v, %v; want true, nil", advanced, err)
+	}
+
+	advanced, err = store.AdvanceTOTPStep(ctx, tenantA, userA, 10)
+	if err != nil || advanced {
+		t.Errorf("AdvanceTOTPStep equal = %v, %v; want false, nil", advanced, err)
+	}
+
+	advanced, err = store.AdvanceTOTPStep(ctx, tenantA, userA, 9)
+	if err != nil || advanced {
+		t.Errorf("AdvanceTOTPStep lower = %v, %v; want false, nil", advanced, err)
+	}
+
+	advanced, err = store.AdvanceTOTPStep(ctx, tenantA, userA, 11)
+	if err != nil || !advanced {
+		t.Errorf("AdvanceTOTPStep next higher = %v, %v; want true, nil", advanced, err)
+	}
+
+	advanced, err = store.AdvanceTOTPStep(ctx, tenantB, userA, 12)
+	if advanced || !errors.Is(err, ErrNotFound) {
+		t.Errorf("AdvanceTOTPStep wrong clinic = %v, %v; want false, ErrNotFound", advanced, err)
+	}
+
+	advanced, err = store.AdvanceTOTPStep(ctx, tenantA, "0a1b2c3d-0e4f-4567-89ab-cdef01234568", 12)
+	if advanced || !errors.Is(err, ErrNotFound) {
+		t.Errorf("AdvanceTOTPStep unknown user = %v, %v; want false, ErrNotFound", advanced, err)
+	}
+
+	advanced, err = store.AdvanceTOTPStep(ctx, strings.ToUpper(tenantA), userA, 12)
+	if advanced || !errors.Is(err, ErrInvalidID) {
+		t.Errorf("AdvanceTOTPStep invalid tenant = %v, %v; want false, ErrInvalidID", advanced, err)
+	}
+}

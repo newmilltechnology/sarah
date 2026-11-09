@@ -98,6 +98,14 @@ func (m *Manager) VerifyMFA(ctx context.Context, token string) error {
 	return nil
 }
 
+func (m *Manager) AddMFAFailure(ctx context.Context, token string) (int, error) {
+	tenantID, err := ParseToken(token)
+	if err != nil {
+		return 0, ErrInvalidSession
+	}
+	return m.Store.AddMFAFailure(ctx, tenantID, HashToken(token))
+}
+
 func (m *Manager) Logout(ctx context.Context, token string) error {
 	tenantID, err := ParseToken(token)
 	if err != nil {

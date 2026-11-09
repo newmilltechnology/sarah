@@ -49,6 +49,11 @@ const (
 	markMFAVerifiedSQL = `UPDATE sessions
 		SET mfa_verified_at = $3
 		WHERE tenant_id = $1 AND id = $2 AND revoked_at IS NULL AND mfa_verified_at IS NULL`
+
+	addMFAFailureSQL = `UPDATE sessions
+		SET mfa_failures = mfa_failures + 1
+		WHERE tenant_id = $1 AND id = $2 AND revoked_at IS NULL
+		RETURNING mfa_failures`
 )
 
 func (s *Store) Create(ctx context.Context, sess session.Session) error {
@@ -139,6 +144,29 @@ func (s *Store) MarkMFAVerified(ctx context.Context, tenantID, id string, at tim
 		}
 		return nil
 	})
+}
+
+func (s *Store) AddMFAFailure(ctx context.Context, tenantID, id string) (int, error) {
+	tenant, ok := parseCanonicalUUID(tenantID)
+	if !ok || id == "" {
+		return 0, ErrInvalidID
+	}
+	var count int
+	err := tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, addMFAFailureSQL, tenant, id).Scan(&count); err != nil {
+			switch {
+			case errors.Is(err, pgx.ErrNoRows):
+				return session.ErrInvalidSession
+			default:
+				return fmt.Errorf("pgsession: add session mfa failure: %w", err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return count, nil
 }
 
 func (s *Store) Revoke(ctx context.Context, tenantID, id string, at time.Time) error {

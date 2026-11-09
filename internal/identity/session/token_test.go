@@ -94,6 +94,7 @@ type countingStore struct {
 	gets          int
 	touches       int
 	revokes       int
+	mfaFailures   int
 	lastGetTenant string
 }
 
@@ -124,6 +125,11 @@ func (c *countingStore) RevokeAllForUser(ctx context.Context, tenantID, userID s
 
 func (c *countingStore) MarkMFAVerified(ctx context.Context, tenantID, id string, at time.Time) error {
 	return c.inner.MarkMFAVerified(ctx, tenantID, id, at)
+}
+
+func (c *countingStore) AddMFAFailure(ctx context.Context, tenantID, id string) (int, error) {
+	c.mfaFailures++
+	return c.inner.AddMFAFailure(ctx, tenantID, id)
 }
 
 func TestSwappedTenantPrefixFailsCheck(t *testing.T) {

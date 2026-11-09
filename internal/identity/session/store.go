@@ -13,15 +13,20 @@ type Store interface {
 	Revoke(ctx context.Context, tenantID, id string, at time.Time) error
 	RevokeAllForUser(ctx context.Context, tenantID, userID string, at time.Time) error
 	MarkMFAVerified(ctx context.Context, tenantID, id string, at time.Time) error
+	AddMFAFailure(ctx context.Context, tenantID, id string) (int, error)
 }
 
 type MemoryStore struct {
 	mu       sync.RWMutex
 	sessions map[string]Session
+	failures map[string]int
 }
 
 func NewMemoryStore() *MemoryStore {
-	return &MemoryStore{sessions: make(map[string]Session)}
+	return &MemoryStore{
+		sessions: make(map[string]Session),
+		failures: make(map[string]int),
+	}
 }
 
 func (s *MemoryStore) Create(ctx context.Context, session Session) error {
@@ -70,6 +75,17 @@ func (s *MemoryStore) MarkMFAVerified(ctx context.Context, tenantID, id string, 
 	session.MFAVerifiedAt = &verifiedAt
 	s.sessions[id] = session
 	return nil
+}
+
+func (s *MemoryStore) AddMFAFailure(ctx context.Context, tenantID, id string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	session, ok := s.sessions[id]
+	if !ok || session.TenantID != tenantID || session.RevokedAt != nil {
+		return 0, ErrInvalidSession
+	}
+	s.failures[id]++
+	return s.failures[id], nil
 }
 
 func (s *MemoryStore) Revoke(ctx context.Context, tenantID, id string, at time.Time) error {

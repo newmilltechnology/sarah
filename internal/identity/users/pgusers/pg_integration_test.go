@@ -281,3 +281,45 @@ func TestDisabledAndTOTPOverPostgres(t *testing.T) {
 		t.Errorf("FindByEmail TOTPSecretEnc did not round trip")
 	}
 }
+
+func TestAdvanceTOTPStepOverPostgres(t *testing.T) {
+	ctx := context.Background()
+	fx := setupUsersDB(ctx, t)
+	store := New(fx.pool)
+	id := newTestUUID(t)
+
+	if err := store.Create(ctx, syntheticUser(fx.tenantA, id, "SYNTH-user-step@example.invalid")); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	advanced, err := store.AdvanceTOTPStep(ctx, fx.tenantA, id, 10)
+	if err != nil || !advanced {
+		t.Fatalf("AdvanceTOTPStep higher = %v, %v; want true, nil", advanced, err)
+	}
+
+	advanced, err = store.AdvanceTOTPStep(ctx, fx.tenantA, id, 10)
+	if err != nil || advanced {
+		t.Errorf("AdvanceTOTPStep equal = %v, %v; want false, nil", advanced, err)
+	}
+
+	advanced, err = store.AdvanceTOTPStep(ctx, fx.tenantA, id, 9)
+	if err != nil || advanced {
+		t.Errorf("AdvanceTOTPStep lower = %v, %v; want false, nil", advanced, err)
+	}
+
+	advanced, err = store.AdvanceTOTPStep(ctx, fx.tenantA, id, 11)
+	if err != nil || !advanced {
+		t.Errorf("AdvanceTOTPStep next higher = %v, %v; want true, nil", advanced, err)
+	}
+
+	advanced, err = store.AdvanceTOTPStep(ctx, fx.tenantB, id, 12)
+	if advanced || !errors.Is(err, users.ErrNotFound) {
+		t.Errorf("AdvanceTOTPStep wrong clinic = %v, %v; want false, ErrNotFound", advanced, err)
+	}
+
+	unknown := newTestUUID(t)
+	advanced, err = store.AdvanceTOTPStep(ctx, fx.tenantA, unknown, 12)
+	if advanced || !errors.Is(err, users.ErrNotFound) {
+		t.Errorf("AdvanceTOTPStep unknown user = %v, %v; want false, ErrNotFound", advanced, err)
+	}
+}

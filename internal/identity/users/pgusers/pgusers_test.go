@@ -123,6 +123,26 @@ func TestInvalidInputsRefusedBeforeAnyQuery(t *testing.T) {
 			_, err := s.Get(ctx, validTenant, "SYNTH-user-1")
 			return err
 		}, users.ErrInvalidID},
+		{"AdvanceTOTPStep upper-case tenant", func(s *Store) error {
+			_, err := s.AdvanceTOTPStep(ctx, strings.ToUpper(validTenant), validUser, 10)
+			return err
+		}, users.ErrInvalidID},
+		{"AdvanceTOTPStep non-uuid tenant", func(s *Store) error {
+			_, err := s.AdvanceTOTPStep(ctx, "SYNTH-tenant-1", validUser, 10)
+			return err
+		}, users.ErrInvalidID},
+		{"AdvanceTOTPStep upper-case user", func(s *Store) error {
+			_, err := s.AdvanceTOTPStep(ctx, validTenant, strings.ToUpper(validUser), 10)
+			return err
+		}, users.ErrInvalidID},
+		{"AdvanceTOTPStep empty user id", func(s *Store) error {
+			_, err := s.AdvanceTOTPStep(ctx, validTenant, "", 10)
+			return err
+		}, users.ErrInvalidID},
+		{"AdvanceTOTPStep non-uuid user id", func(s *Store) error {
+			_, err := s.AdvanceTOTPStep(ctx, validTenant, "SYNTH-user-1", 10)
+			return err
+		}, users.ErrInvalidID},
 	}
 	for _, tc := range cases {
 		pool := &fakePool{}
@@ -153,6 +173,10 @@ func TestAcceptedFormsReachThePool(t *testing.T) {
 			_, err := s.Get(ctx, validTenant, validUser)
 			return err
 		}},
+		{"AdvanceTOTPStep", func(s *Store) error {
+			_, err := s.AdvanceTOTPStep(ctx, validTenant, validUser, 10)
+			return err
+		}},
 	}
 	for _, tc := range cases {
 		pool := &fakePool{}
@@ -174,5 +198,8 @@ func TestStoreSatisfiesUsersStore(t *testing.T) {
 	}
 	if err := store.Create(ctx, users.User{}); !errors.Is(err, users.ErrInvalidID) {
 		t.Errorf("Create with an empty user = %v; want ErrInvalidID", err)
+	}
+	if _, err := store.AdvanceTOTPStep(ctx, "not-a-uuid", "SYNTH-id", 1); !errors.Is(err, users.ErrInvalidID) {
+		t.Errorf("AdvanceTOTPStep with an invalid tenant = %v; want ErrInvalidID", err)
 	}
 }

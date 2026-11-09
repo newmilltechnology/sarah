@@ -127,3 +127,44 @@ func TestMemoryStoreScopesByTenant(t *testing.T) {
 		t.Errorf("RevokedAt = %v; want %v", stored.RevokedAt, testStart.Add(2*time.Minute))
 	}
 }
+
+func TestMemoryStoreAddMFAFailure(t *testing.T) {
+	store := NewMemoryStore()
+	id := HashToken("SYNTH-mfa-failure-token")
+	s := Session{
+		ID:         id,
+		TenantID:   tenantA,
+		UserID:     "SYNTH-user-1",
+		CreatedAt:  testStart,
+		LastSeenAt: testStart,
+	}
+	if err := store.Create(testCtx, s); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	for want := 1; want <= 3; want++ {
+		n, err := store.AddMFAFailure(testCtx, tenantA, id)
+		if err != nil || n != want {
+			t.Fatalf("AddMFAFailure count %d = %d, %v; want %d, nil", want, n, err, want)
+		}
+	}
+
+	if n, err := store.AddMFAFailure(testCtx, tenantB, id); !errors.Is(err, ErrInvalidSession) || n != 0 {
+		t.Errorf("AddMFAFailure other clinic = %d, %v; want 0, ErrInvalidSession", n, err)
+	}
+	if n, err := store.AddMFAFailure(testCtx, tenantA, id); err != nil || n != 4 {
+		t.Errorf("AddMFAFailure tenant A after other clinic = %d, %v; want 4, nil", n, err)
+	}
+
+	if err := store.Revoke(testCtx, tenantA, id, testStart.Add(time.Minute)); err != nil {
+		t.Fatalf("Revoke: %v", err)
+	}
+	if n, err := store.AddMFAFailure(testCtx, tenantA, id); !errors.Is(err, ErrInvalidSession) || n != 0 {
+		t.Errorf("AddMFAFailure revoked session = %d, %v; want 0, ErrInvalidSession", n, err)
+	}
+
+	unknown := HashToken("SYNTH-unknown-session")
+	if n, err := store.AddMFAFailure(testCtx, tenantA, unknown); !errors.Is(err, ErrInvalidSession) || n != 0 {
+		t.Errorf("AddMFAFailure unknown session = %d, %v; want 0, ErrInvalidSession", n, err)
+	}
+}

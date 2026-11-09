@@ -12,18 +12,21 @@ type Store interface {
 	Create(ctx context.Context, u User) error
 	FindByEmail(ctx context.Context, tenantID, email string) (User, error)
 	Get(ctx context.Context, tenantID, id string) (User, error)
+	AdvanceTOTPStep(ctx context.Context, tenantID, userID string, step int64) (bool, error)
 }
 
 type MemoryStore struct {
-	mu      sync.RWMutex
-	byID    map[string]User
-	byEmail map[string]string
+	mu        sync.RWMutex
+	byID      map[string]User
+	byEmail   map[string]string
+	lastSteps map[string]int64
 }
 
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
-		byID:    make(map[string]User),
-		byEmail: make(map[string]string),
+		byID:      make(map[string]User),
+		byEmail:   make(map[string]string),
+		lastSteps: make(map[string]int64),
 	}
 }
 
@@ -92,6 +95,25 @@ func (s *MemoryStore) Get(ctx context.Context, tenantID, id string) (User, error
 		return User{}, ErrNotFound
 	}
 	return u, nil
+}
+
+func (s *MemoryStore) AdvanceTOTPStep(ctx context.Context, tenantID, userID string, step int64) (bool, error) {
+	if !isCanonicalUUID(tenantID) || !isCanonicalUUID(userID) {
+		return false, ErrInvalidID
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	key := scopedKey(tenantID, userID)
+	if _, ok := s.byID[key]; !ok {
+		return false, ErrNotFound
+	}
+	if step <= s.lastSteps[key] {
+		return false, nil
+	}
+	s.lastSteps[key] = step
+	return true, nil
 }
 
 func validRole(role authz.Role) bool {
