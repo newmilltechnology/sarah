@@ -3,11 +3,13 @@
 // tables.
 //
 // Every read runs inside tenancy.WithTenant, so row level security scopes the
-// transaction to the tenant; no value is ever formatted into SQL and every
-// value is bound as a parameter. A missing client, a missing contact prefs row
-// and a missing emergency contact are not errors: they mean no channels, no
-// voicemail and an empty emergency contact. Any other database failure is
-// returned wrapped in a fixed message that carries no row value.
+// transaction to the tenant; every statement that picks rows also binds
+// tenant_id to the tenant, so no query depends on RLS alone. No value is ever
+// formatted into SQL and every value is bound as a parameter. A missing client,
+// a missing contact prefs row and a missing emergency contact are not errors:
+// they mean no channels, no voicemail and an empty emergency contact. Any other
+// database failure is returned wrapped in a fixed message that carries no row
+// value.
 //
 // Insert accepts only synthetic records that pass clientrecord.Validate and
 // writes them in one tenant transaction: the client row, its contact prefs row
@@ -120,15 +122,15 @@ const (
 		date_of_birth, phone, email, address_line1, address_line2, city, region, postal_code,
 		status, archived_at, synthetic, created_at, updated_at
 		FROM clients
-		WHERE id = $1`
+		WHERE id = $1 AND tenant_id = $2`
 
 	prefsSelectSQL = `SELECT allow_email, allow_sms, allow_voicemail
 		FROM client_contact_prefs
-		WHERE client_id = $1`
+		WHERE client_id = $1 AND tenant_id = $2`
 
 	contactSelectSQL = `SELECT name, relationship, phone
 		FROM client_emergency_contacts
-		WHERE client_id = $1
+		WHERE client_id = $1 AND tenant_id = $2
 		ORDER BY created_at, id
 		LIMIT 1`
 
@@ -163,36 +165,41 @@ const (
 		ORDER BY client_id, created_at, id`
 
 	updateClientSQL = `UPDATE clients
-		SET legal_name = $2, preferred_name = $3, pronouns = $4, date_of_birth = $5,
-			phone = $6, email = $7, address_line1 = $8, address_line2 = $9,
-			city = $10, region = $11, postal_code = $12, updated_at = $13
-		WHERE id = $1 AND status <> 'archived'`
+		SET legal_name = $3, preferred_name = $4, pronouns = $5, date_of_birth = $6,
+			phone = $7, email = $8, address_line1 = $9, address_line2 = $10,
+			city = $11, region = $12, postal_code = $13, updated_at = $14
+		WHERE id = $1 AND tenant_id = $2 AND status <> 'archived'`
 
 	updatePrefsSQL = `UPDATE client_contact_prefs
-		SET allow_email = $2, allow_sms = $3, allow_voicemail = $4, updated_at = $5
-		WHERE client_id = $1`
+		SET allow_email = $3, allow_sms = $4, allow_voicemail = $5, updated_at = $6
+		WHERE client_id = $1 AND tenant_id = $2`
 
 	updateContactSQL = `UPDATE client_emergency_contacts
-		SET name = $2, relationship = $3, phone = $4, updated_at = $5
-		WHERE id = (
+		SET name = $3, relationship = $4, phone = $5, updated_at = $6
+		WHERE tenant_id = $2 AND id = (
 			SELECT id
 			FROM client_emergency_contacts
-			WHERE client_id = $1
+			WHERE client_id = $1 AND tenant_id = $2
 			ORDER BY created_at, id
 			LIMIT 1
 		)`
 
 	updateStatusSQL = `UPDATE clients
-		SET status = $3, archived_at = $4, updated_at = $5
-		WHERE id = $1 AND status = $2`
+		SET status = $4, archived_at = $5, updated_at = $6
+		WHERE id = $1 AND tenant_id = $2 AND status = $3`
 )
 
 // Get implements clientsvc.Store. It returns the client row and whether it was
-// found. A clientID that is not a uuid returns not found without touching the
-// database. pgx.ErrNoRows for the client row is not found, and ErrNoRows for a
-// missing prefs row or emergency contact is an absent value, not an error.
+// found. A tenantID or clientID that is not a uuid returns not found without
+// touching the database. pgx.ErrNoRows for the client row is not found, and
+// ErrNoRows for a missing prefs row or emergency contact is an absent value, not
+// an error.
 func (s *Store) Get(ctx context.Context, tenantID, clientID string) (clientrecord.Client, bool, error) {
 	id, ok := uuidBytes(clientID)
+	if !ok {
+		return clientrecord.Client{}, false, nil
+	}
+	tenant, ok := uuidBytes(tenantID)
 	if !ok {
 		return clientrecord.Client{}, false, nil
 	}
@@ -220,7 +227,7 @@ func (s *Store) Get(ctx context.Context, tenantID, clientID string) (clientrecor
 			createdAt  time.Time
 			updatedAt  time.Time
 		)
-		err := tx.QueryRow(ctx, clientSelectSQL, id).Scan(
+		err := tx.QueryRow(ctx, clientSelectSQL, id, tenant).Scan(
 			&idText, &tenantText, &legalName, &preferred, &pronouns, &dob,
 			&phone, &email, &address1, &address2, &city, &region, &postal,
 			&status, &archivedAt, &synthetic, &createdAt, &updatedAt,
@@ -254,7 +261,7 @@ func (s *Store) Get(ctx context.Context, tenantID, clientID string) (clientrecor
 		}
 
 		var allowEmail, allowSMS, allowVoicemail bool
-		err = tx.QueryRow(ctx, prefsSelectSQL, id).Scan(&allowEmail, &allowSMS, &allowVoicemail)
+		err = tx.QueryRow(ctx, prefsSelectSQL, id, tenant).Scan(&allowEmail, &allowSMS, &allowVoicemail)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			// No prefs row: no channels and no voicemail.
@@ -275,7 +282,7 @@ func (s *Store) Get(ctx context.Context, tenantID, clientID string) (clientrecor
 		}
 
 		var name, relationship, contactPhone *string
-		err = tx.QueryRow(ctx, contactSelectSQL, id).Scan(&name, &relationship, &contactPhone)
+		err = tx.QueryRow(ctx, contactSelectSQL, id, tenant).Scan(&name, &relationship, &contactPhone)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			// No emergency contact: the zero value.
@@ -503,8 +510,8 @@ func (s *Store) List(ctx context.Context, tenantID string) ([]clientrecord.Clien
 // record that fails clientrecord.Validate before touching the database. In one
 // tenant transaction it updates every clients column except id, tenant_id,
 // status, archived_at, created_at and synthetic, and sets updated_at to
-// c.UpdatedAt, but only where the id matches and the stored status is not
-// archived. Zero rows means the client is not there under that tenant or it is
+// c.UpdatedAt, but only where the id and tenant_id match and the stored status is
+// not archived. Zero rows means the client is not there under that tenant or it is
 // archived, and nothing else is touched: the prefs and emergency contact rows
 // are left as they were. It then updates the contact prefs row, inserting it as
 // synthetic when absent, and updates the earliest emergency contact in place,
@@ -531,7 +538,7 @@ func (s *Store) UpdateDetails(ctx context.Context, c clientrecord.Client) (bool,
 
 	err := tenancy.WithTenant(ctx, s.pool, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, updateClientSQL,
-			id, c.LegalName, nilIfEmpty(c.PreferredName), nilIfEmpty(c.Pronouns),
+			id, tenant, c.LegalName, nilIfEmpty(c.PreferredName), nilIfEmpty(c.Pronouns),
 			dobArg, nilIfEmpty(c.Phone), nilIfEmpty(c.Email),
 			nilIfEmpty(c.AddressLine1), nilIfEmpty(c.AddressLine2),
 			nilIfEmpty(c.City), nilIfEmpty(c.Region), nilIfEmpty(c.PostalCode),
@@ -546,7 +553,7 @@ func (s *Store) UpdateDetails(ctx context.Context, c clientrecord.Client) (bool,
 		updated = true
 
 		tag, err = tx.Exec(ctx, updatePrefsSQL,
-			id, allowEmail, allowSMS, c.ContactPrefs.AllowVoicemail, c.UpdatedAt,
+			id, tenant, allowEmail, allowSMS, c.ContactPrefs.AllowVoicemail, c.UpdatedAt,
 		)
 		if err != nil {
 			return dbError("update contact prefs", err)
@@ -561,7 +568,7 @@ func (s *Store) UpdateDetails(ctx context.Context, c clientrecord.Client) (bool,
 
 		ec := c.EmergencyContact
 		tag, err = tx.Exec(ctx, updateContactSQL,
-			id, nilIfEmpty(ec.Name), nilIfEmpty(ec.Relationship), nilIfEmpty(ec.Phone),
+			id, tenant, nilIfEmpty(ec.Name), nilIfEmpty(ec.Relationship), nilIfEmpty(ec.Phone),
 			c.UpdatedAt,
 		)
 		if err != nil {
@@ -584,11 +591,16 @@ func (s *Store) UpdateDetails(ctx context.Context, c clientrecord.Client) (bool,
 
 // SetStatus moves clientID from status from to status to in tenantID. It runs
 // one UPDATE that sets status to to, archived_at to at when to is archived and
-// NULL otherwise, and updated_at to at, where the id matches and the current
-// status is from. One row updated returns true; zero returns false. A clientID
-// that is not a uuid returns false without touching the database.
+// NULL otherwise, and updated_at to at, where the id and tenant_id match and the
+// current status is from. One row updated returns true; zero returns false. A
+// tenantID or clientID that is not a uuid returns false without touching the
+// database.
 func (s *Store) SetStatus(ctx context.Context, tenantID, clientID string, from, to clientrecord.Status, at time.Time) (bool, error) {
 	id, ok := uuidBytes(clientID)
+	if !ok {
+		return false, nil
+	}
+	tenant, ok := uuidBytes(tenantID)
 	if !ok {
 		return false, nil
 	}
@@ -600,7 +612,7 @@ func (s *Store) SetStatus(ctx context.Context, tenantID, clientID string, from, 
 	updated := false
 	err := tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, updateStatusSQL,
-			id, string(from), string(to), archivedArg, at.UTC(),
+			id, tenant, string(from), string(to), archivedArg, at.UTC(),
 		)
 		if err != nil {
 			return dbError("update client status", err)

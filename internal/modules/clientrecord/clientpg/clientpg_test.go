@@ -3,6 +3,7 @@ package clientpg
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -30,8 +31,9 @@ func (p *failPool) Begin(ctx context.Context) (pgx.Tx, error) {
 // pgx.Tx supplies the rest of the interface without needing a real connection.
 type fakeTx struct {
 	pgx.Tx
-	err        error
-	statements []string
+	err          error
+	rowsAffected int64
+	statements   []string
 }
 
 func (t *fakeTx) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
@@ -39,7 +41,21 @@ func (t *fakeTx) Exec(ctx context.Context, sql string, args ...any) (pgconn.Comm
 	if strings.Contains(sql, "set_config") {
 		return pgconn.CommandTag{}, nil
 	}
-	return pgconn.CommandTag{}, t.err
+	tag := pgconn.CommandTag{}
+	if t.rowsAffected > 0 {
+		tag = pgconn.NewCommandTag(fmt.Sprintf("UPDATE %d", t.rowsAffected))
+	}
+	return tag, t.err
+}
+
+func (t *fakeTx) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	t.statements = append(t.statements, sql)
+	return &fakeRows{}, t.err
+}
+
+func (t *fakeTx) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	t.statements = append(t.statements, sql)
+	return fakeRow{err: t.err}
 }
 
 func (t *fakeTx) Rollback(ctx context.Context) error {
@@ -47,6 +63,37 @@ func (t *fakeTx) Rollback(ctx context.Context) error {
 }
 
 func (t *fakeTx) Commit(ctx context.Context) error {
+	return nil
+}
+
+// fakeRow returns its error from Scan; a nil error leaves the scanned values at
+// their zero values, which is enough for a statement-recording test.
+type fakeRow struct {
+	pgx.Row
+	err error
+}
+
+func (r fakeRow) Scan(dest ...any) error {
+	return r.err
+}
+
+// fakeRows returns no rows. The embedded pgx.Rows supplies the rest of the
+// interface; these tests only call Next, Scan, Close and Err.
+type fakeRows struct {
+	pgx.Rows
+}
+
+func (r *fakeRows) Next() bool {
+	return false
+}
+
+func (r *fakeRows) Scan(dest ...any) error {
+	return nil
+}
+
+func (r *fakeRows) Close() {}
+
+func (r *fakeRows) Err() error {
 	return nil
 }
 
@@ -251,6 +298,147 @@ func TestSetStatusRejectsNonUUIDWithoutPool(t *testing.T) {
 	if pool.called {
 		t.Fatal("SetStatus(non-uuid) called the pool")
 	}
+}
+
+func TestGetRejectsNonUUIDTenantWithoutPool(t *testing.T) {
+	pool := &failPool{}
+	store, err := New(pool)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	c, found, err := store.Get(context.Background(), "not-a-uuid", "22222222-2222-4222-8222-222222222222")
+	if err != nil {
+		t.Fatalf("Get(non-uuid tenant) error = %v; want nil", err)
+	}
+	if found {
+		t.Fatal("Get(non-uuid tenant) reported found")
+	}
+	if c.ID != "" || c.TenantID != "" || c.LegalName != "" {
+		t.Fatal("Get(non-uuid tenant) returned a non-zero client")
+	}
+	if pool.called {
+		t.Fatal("Get(non-uuid tenant) called the pool")
+	}
+}
+
+func TestUpdateDetailsRejectsNonUUIDTenantWithoutPool(t *testing.T) {
+	pool := &failPool{}
+	store, err := New(pool)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	c := synthClient("not-a-uuid", "22222222-2222-4222-8222-222222222222")
+	ok, err := store.UpdateDetails(context.Background(), c)
+	if !errors.Is(err, clientrecord.ErrInvalidClient) {
+		t.Fatalf("UpdateDetails(non-uuid tenant) error = %v; want ErrInvalidClient", err)
+	}
+	if ok {
+		t.Fatal("UpdateDetails(non-uuid tenant) reported true")
+	}
+	if pool.called {
+		t.Fatal("UpdateDetails(non-uuid tenant) called the pool")
+	}
+}
+
+func TestSetStatusRejectsNonUUIDTenantWithoutPool(t *testing.T) {
+	pool := &failPool{}
+	store, err := New(pool)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	at := time.Date(2026, time.November, 6, 12, 0, 0, 0, time.UTC)
+	ok, err := store.SetStatus(context.Background(),
+		"not-a-uuid", "22222222-2222-4222-8222-222222222222",
+		clientrecord.StatusActive, clientrecord.StatusArchived, at)
+	if err != nil {
+		t.Fatalf("SetStatus(non-uuid tenant) error = %v; want nil", err)
+	}
+	if ok {
+		t.Fatal("SetStatus(non-uuid tenant) reported true")
+	}
+	if pool.called {
+		t.Fatal("SetStatus(non-uuid tenant) called the pool")
+	}
+}
+
+func assertStatementsBindTenant(t *testing.T, statements []string) {
+	t.Helper()
+	for _, stmt := range statements {
+		if strings.Contains(stmt, "set_config") {
+			continue
+		}
+		if !strings.Contains(stmt, "tenant_id = $") {
+			t.Errorf("statement does not bind tenant_id: %q", stmt)
+		}
+	}
+}
+
+func TestEveryStatementBindsTenant(t *testing.T) {
+	ctx := context.Background()
+	tenantID := "11111111-1111-4111-8111-111111111111"
+	clientID := "22222222-2222-4222-8222-222222222222"
+
+	tx := &fakeTx{}
+	store, err := New(&pgErrPool{tx: tx})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	_, found, err := store.Get(ctx, tenantID, clientID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if !found {
+		t.Fatal("Get did not report found")
+	}
+	assertStatementsBindTenant(t, tx.statements)
+
+	tx = &fakeTx{}
+	store, err = New(&pgErrPool{tx: tx})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	clients, err := store.List(ctx, tenantID)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(clients) != 0 {
+		t.Fatalf("List returned %d clients; want 0", len(clients))
+	}
+	assertStatementsBindTenant(t, tx.statements)
+
+	tx = &fakeTx{rowsAffected: 1}
+	store, err = New(&pgErrPool{tx: tx})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	c := synthClient(tenantID, clientID)
+	ok, err := store.UpdateDetails(ctx, c)
+	if err != nil {
+		t.Fatalf("UpdateDetails: %v", err)
+	}
+	if !ok {
+		t.Fatal("UpdateDetails reported false")
+	}
+	assertStatementsBindTenant(t, tx.statements)
+
+	tx = &fakeTx{rowsAffected: 1}
+	store, err = New(&pgErrPool{tx: tx})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	at := time.Date(2026, time.November, 6, 12, 0, 0, 0, time.UTC)
+	ok, err = store.SetStatus(ctx, tenantID, clientID,
+		clientrecord.StatusActive, clientrecord.StatusArchived, at)
+	if err != nil {
+		t.Fatalf("SetStatus: %v", err)
+	}
+	if !ok {
+		t.Fatal("SetStatus reported false")
+	}
+	assertStatementsBindTenant(t, tx.statements)
 }
 
 func TestDatabaseErrorHasSQLSTATEWithoutRowDetail(t *testing.T) {
