@@ -187,8 +187,12 @@ func busySpans(appointments []scheduling.Appointment) []availability.Interval {
 // whole multiple of step past that local day's midnight, so a 09:00 local start
 // is a start on both sides of a daylight-saving change. Each free span yields
 // the grid times t with span.Start <= t and t + length <= span.End, in order.
-// Results are in UTC, sorted by start, and the slice is empty rather than nil
-// when nothing fits.
+// A candidate whose requested clock time falls inside a daylight-saving gap is
+// dropped: time.Date normalises that missing clock time to an instant in the
+// next hour, and converting that instant back with In(loc) no longer gives the
+// clock time asked for. In a repeated hour the grid time is offered once, at the
+// instant time.Date gives it. Results are in UTC, sorted by start, and the slice
+// is empty rather than nil when nothing fits.
 func clockSlots(free []availability.Interval, loc *time.Location, length, step time.Duration) []availability.Interval {
 	slots := make([]availability.Interval, 0)
 	perDay := int(24 * time.Hour / step)
@@ -204,7 +208,19 @@ func clockSlots(free []availability.Interval, loc *time.Location, length, step t
 				break
 			}
 			for i := 0; i < perDay; i++ {
-				start := localClockTime(year, month, day, time.Duration(i)*step, loc)
+				offset := time.Duration(i) * step
+				start := localClockTime(year, month, day, offset, loc)
+				hours := int(offset / time.Hour)
+				offset -= time.Duration(hours) * time.Hour
+				minutes := int(offset / time.Minute)
+				offset -= time.Duration(minutes) * time.Minute
+				seconds := int(offset / time.Second)
+				offset -= time.Duration(seconds) * time.Second
+				nanos := int(offset)
+				local := start.In(loc)
+				if local.Hour() != hours || local.Minute() != minutes || local.Second() != seconds || local.Nanosecond() != nanos {
+					continue
+				}
 				if start.Before(span.Start) {
 					continue
 				}

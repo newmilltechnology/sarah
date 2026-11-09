@@ -556,6 +556,92 @@ func TestFreeAcrossDaylightSavingKeepsLocalNine(t *testing.T) {
 	}
 }
 
+func TestFreeSpringForwardSkipsMissingHour(t *testing.T) {
+	loc, err := time.LoadLocation("America/Denver")
+	if err != nil {
+		t.Fatalf("no America/Denver zone on this machine: %v. These tests need a time zone database: install the system zone data, or build the tests with the standard library package time/tzdata imported.", err)
+	}
+	rule := availability.WeeklyRule{Weekday: time.Sunday, Start: "00:00", End: "06:00"}
+	f := newFixture(t, []availability.WeeklyRule{rule}, nil)
+
+	from := time.Date(2027, time.March, 14, 0, 0, 0, 0, loc)
+	to := time.Date(2027, time.March, 15, 0, 0, 0, 0, loc)
+	got, err := f.finder.Free(context.Background(), f.tenantID, f.clinicianID, loc,
+		from, to, 30*time.Minute, 30*time.Minute)
+	if err != nil {
+		t.Fatalf("Free: %v", err)
+	}
+
+	checkSlots(t, got, wantSlots(t,
+		"2027-03-14T07:00:00Z/2027-03-14T07:30:00Z",
+		"2027-03-14T07:30:00Z/2027-03-14T08:00:00Z",
+		"2027-03-14T08:00:00Z/2027-03-14T08:30:00Z",
+		"2027-03-14T08:30:00Z/2027-03-14T09:00:00Z",
+		"2027-03-14T09:00:00Z/2027-03-14T09:30:00Z",
+		"2027-03-14T09:30:00Z/2027-03-14T10:00:00Z",
+		"2027-03-14T10:00:00Z/2027-03-14T10:30:00Z",
+		"2027-03-14T10:30:00Z/2027-03-14T11:00:00Z",
+		"2027-03-14T11:00:00Z/2027-03-14T11:30:00Z",
+		"2027-03-14T11:30:00Z/2027-03-14T12:00:00Z",
+	))
+
+	wantLocal := []string{"00:00", "00:30", "01:00", "01:30", "03:00", "03:30", "04:00", "04:30", "05:00", "05:30"}
+	if len(got) != len(wantLocal) {
+		t.Fatalf("got %d slots %s, want %d", len(got), slotsText(got), len(wantLocal))
+	}
+	seen := make(map[time.Time]bool, len(got))
+	for i, s := range got {
+		if seen[s.Start] {
+			t.Errorf("slot %d repeats start %s", i, s.Start.Format(time.RFC3339))
+		}
+		seen[s.Start] = true
+		local := s.Start.In(loc).Format("15:04")
+		if local != wantLocal[i] {
+			t.Errorf("slot %d local clock = %s, want %s", i, local, wantLocal[i])
+		}
+		if local == "02:00" || local == "02:30" {
+			t.Errorf("slot %d starts at the missing local clock %s", i, local)
+		}
+	}
+}
+
+func TestFreeFallBackRepeatedHourHasNoDuplicateStarts(t *testing.T) {
+	loc, err := time.LoadLocation("America/Denver")
+	if err != nil {
+		t.Fatalf("no America/Denver zone on this machine: %v. These tests need a time zone database: install the system zone data, or build the tests with the standard library package time/tzdata imported.", err)
+	}
+	rule := availability.WeeklyRule{Weekday: time.Sunday, Start: "00:00", End: "06:00"}
+	f := newFixture(t, []availability.WeeklyRule{rule}, nil)
+
+	from := time.Date(2027, time.November, 7, 0, 0, 0, 0, loc)
+	to := time.Date(2027, time.November, 8, 0, 0, 0, 0, loc)
+	got, err := f.finder.Free(context.Background(), f.tenantID, f.clinicianID, loc,
+		from, to, 30*time.Minute, 30*time.Minute)
+	if err != nil {
+		t.Fatalf("Free: %v", err)
+	}
+
+	wantLocal := []string{"00:00", "00:30", "01:00", "01:30", "02:00", "02:30", "03:00", "03:30", "04:00", "04:30", "05:00", "05:30"}
+	if len(got) != len(wantLocal) {
+		t.Fatalf("got %d slots %s, want %d", len(got), slotsText(got), len(wantLocal))
+	}
+	seen := make(map[time.Time]bool, len(got))
+	for i, s := range got {
+		if i > 0 && !s.Start.After(got[i-1].Start) {
+			t.Errorf("slot %d start %s is not strictly after slot %d start %s",
+				i, s.Start.Format(time.RFC3339), i-1, got[i-1].Start.Format(time.RFC3339))
+		}
+		if seen[s.Start] {
+			t.Errorf("slot %d repeats start %s", i, s.Start.Format(time.RFC3339))
+		}
+		seen[s.Start] = true
+		local := s.Start.In(loc).Format("15:04")
+		if local != wantLocal[i] {
+			t.Errorf("slot %d local clock = %s, want %s", i, local, wantLocal[i])
+		}
+	}
+}
+
 func TestFreeSourceErrorsCarryNoIDs(t *testing.T) {
 	rulesErr := errors.New("SYNTH opening-hours source failed")
 	excErr := errors.New("SYNTH exception source failed")
