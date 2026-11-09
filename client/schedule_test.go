@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"newmill-platform/internal/modules/clientrecord/clientfixtures"
 	"newmill-platform/internal/modules/scheduling"
@@ -224,5 +225,106 @@ func TestScheduleNoScriptOrStyle(t *testing.T) {
 		if strings.Contains(body, bad) {
 			t.Fatalf("schedule page contains forbidden %q", bad)
 		}
+	}
+}
+
+func openSlotsSection(body string) string {
+	const heading = "<h2>Open slots</h2>"
+	i := strings.Index(body, heading)
+	if i < 0 {
+		return ""
+	}
+	start := i + len(heading)
+	if j := strings.Index(body[start:], "</main>"); j >= 0 {
+		return body[start : start+j]
+	}
+	return body[start:]
+}
+
+func listedSlots(section string) []string {
+	var out []string
+	rest := section
+	for {
+		i := strings.Index(rest, "<li>")
+		if i < 0 {
+			break
+		}
+		rest = rest[i+len("<li>"):]
+		j := strings.Index(rest, "</li>")
+		if j < 0 {
+			break
+		}
+		out = append(out, rest[:j])
+		rest = rest[j+len("</li>"):]
+	}
+	return out
+}
+
+func previewClock(hhmm string) (time.Time, error) {
+	parsed, err := time.Parse("15:04", hhmm)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return time.Date(previewDay.Year(), previewDay.Month(), previewDay.Day(),
+		parsed.Hour(), parsed.Minute(), 0, 0, time.UTC), nil
+}
+
+func TestScheduleOpenSlots(t *testing.T) {
+	recs := clientfixtures.Generate(1, 25, "SYNTH-tenant-preview")
+	body := serve(newHandler(recs), http.MethodGet, "/schedule").Body.String()
+
+	if !strings.Contains(body, "<h2>Open slots</h2>") {
+		t.Fatal("schedule page lacks the Open slots heading")
+	}
+	section := openSlotsSection(body)
+	if section == "" {
+		t.Fatal("schedule page has no Open slots section")
+	}
+
+	slots := listedSlots(section)
+	if len(slots) == 0 {
+		t.Fatal("schedule page lists no open slots")
+	}
+
+	openFrom := time.Date(previewDay.Year(), previewDay.Month(), previewDay.Day(), 9, 0, 0, 0, time.UTC)
+	openTo := time.Date(previewDay.Year(), previewDay.Month(), previewDay.Day(), 17, 0, 0, 0, time.UTC)
+	appointments := previewAppointments(recs)
+
+	for _, text := range slots {
+		parts := strings.Split(text, "-")
+		if len(parts) != 2 {
+			t.Fatalf("open slot %q is not HH:MM-HH:MM", text)
+		}
+		start, err := previewClock(parts[0])
+		if err != nil {
+			t.Fatalf("open slot %q has a bad start: %v", text, err)
+		}
+		end, err := previewClock(parts[1])
+		if err != nil {
+			t.Fatalf("open slot %q has a bad end: %v", text, err)
+		}
+		if start.Before(openFrom) || end.After(openTo) || !end.After(start) {
+			t.Fatalf("open slot %q is not inside 09:00-17:00 UTC", text)
+		}
+
+		for _, a := range appointments {
+			switch a.Status {
+			case scheduling.Booked, scheduling.Confirmed, scheduling.Attended, scheduling.NoShow:
+				if start.Before(a.End) && a.Start.Before(end) {
+					t.Fatalf("open slot %q overlaps %s appointment %s-%s",
+						text, a.Status, a.Start.Format("15:04"), a.End.Format("15:04"))
+				}
+			}
+		}
+	}
+
+	for _, r := range recs {
+		if strings.Contains(section, r.LegalName) {
+			t.Fatalf("Open slots section contains client legal name %q", r.LegalName)
+		}
+	}
+
+	if strings.Contains(body, "style=") {
+		t.Fatal("schedule page contains a style attribute")
 	}
 }

@@ -16,23 +16,25 @@
 // package imports no database package and nothing under
 // internal/modules/clientrecord: its only repository imports are the
 // Scheduling module's own types and the availability package that computes
-// open, free and slot time. The compile-time check that
+// open and free time; this package computes slot time itself. The compile-time check that
 // *schedsvc.MemoryStore satisfies Booked lives in this package's external test,
 // because schedsvc reaches clientrecord's published reader and that import must
 // not become one of this package's own.
 //
 // Free is the whole computation: it validates its input before it reads
 // anything, then asks for the rules, the exceptions overlapping [from, to) and
-// the appointments overlapping [from, to), then runs availability.Open,
-// availability.Free and availability.Slots in that order. Cancelled and
-// LateCancelled appointments give their time back; every other status, known
-// or not, keeps it, because time is busy unless it is provably free.
+// the appointments overlapping [from, to), then runs availability.Open and
+// availability.Free, and computes the slots here on a grid anchored at local
+// midnight in loc. Cancelled and LateCancelled appointments give their time
+// back; every other status, known or not, keeps it, because time is busy
+// unless it is provably free.
 package slots
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"newmill-platform/internal/modules/scheduling"
@@ -63,8 +65,9 @@ var (
 	ErrMissingDependency = errors.New("slots: missing dependency")
 
 	// ErrInvalid means Free was given input it refuses: a nil loc, a to that
-	// is not after from, a length or step that is not positive, a length over
-	// scheduling.MaxLength, or a range longer than 31 days.
+	// is not after from, a length or step that is not positive, a step that is
+	// not a whole divisor of 24 hours, a length over scheduling.MaxLength, or a
+	// range longer than 31 days.
 	ErrInvalid = errors.New("slots: invalid free-slot input")
 )
 
@@ -91,8 +94,12 @@ func New(hours Hours, booked Booked) (*Finder, error) {
 
 // Free returns the slots of the given length that fit the clinician's open,
 // unbooked time in [from, to), in UTC, sorted by start, and an empty slice
-// rather than a nil when nothing is free. Slot starts come from the step grid
-// of availability.Slots anchored on each free span.
+// rather than a nil when nothing is free. Slot starts sit on a clock grid
+// anchored at local midnight in loc: a slot may start only at a local clock
+// time whose hours and minutes since that local day's midnight are a whole
+// multiple of step. Each free span yields the grid times t with span.Start <= t
+// and t + length <= span.End, in order. A 09:00 local start stays a start on
+// both sides of a daylight-saving change.
 //
 // Rules are read in loc, so a 09:00 rule opens at 09:00 on the clinic's own
 // clock on either side of a daylight-saving change. Exceptions overlapping
@@ -104,11 +111,12 @@ func New(hours Hours, booked Booked) (*Finder, error) {
 //
 // Input is checked before any source is read. Free returns ErrInvalid, naming
 // the field at fault, for a nil loc, a to that is not after from, a length or
-// step that is not positive, a length over scheduling.MaxLength, or a range
-// over 31 days. A source that fails is returned as a fixed message naming the
-// operation and wrapping that source's error: no tenant id, clinician id,
-// appointment id or other row data is added. A rule availability cannot read is
-// returned as it stands, since its message names a rule index and no value.
+// step that is not positive, a step where 24 hours is not a whole multiple of
+// step, a length over scheduling.MaxLength, or a range over 31 days. A source
+// that fails is returned as a fixed message naming the operation and wrapping
+// that source's error: no tenant id, clinician id, appointment id or other row
+// data is added. A rule availability cannot read is returned as it stands,
+// since its message names a rule index and no value.
 func (f *Finder) Free(ctx context.Context, tenantID, clinicianID string, loc *time.Location,
 	from, to time.Time, length, step time.Duration) ([]availability.Interval, error) {
 
@@ -134,11 +142,7 @@ func (f *Finder) Free(ctx context.Context, tenantID, clinicianID string, loc *ti
 		return nil, err
 	}
 	free := availability.Free(open, busySpans(appointments))
-	out := availability.Slots(free, length, step)
-	if out == nil {
-		out = []availability.Interval{}
-	}
-	return out, nil
+	return clockSlots(free, loc, length, step), nil
 }
 
 // validate refuses input Free will not act on, naming the first field at fault
@@ -152,6 +156,8 @@ func validate(loc *time.Location, from, to time.Time, length, step time.Duration
 	case length <= 0:
 		return fmt.Errorf("slots: Free: %w: length", ErrInvalid)
 	case step <= 0:
+		return fmt.Errorf("slots: Free: %w: step", ErrInvalid)
+	case 24*time.Hour%step != 0:
 		return fmt.Errorf("slots: Free: %w: step", ErrInvalid)
 	case length > scheduling.MaxLength:
 		return fmt.Errorf("slots: Free: %w: length", ErrInvalid)
@@ -174,4 +180,61 @@ func busySpans(appointments []scheduling.Appointment) []availability.Interval {
 		spans = append(spans, availability.Interval{Start: a.Start, End: a.End})
 	}
 	return spans
+}
+
+// clockSlots returns every slot of length that fits inside a free span, with
+// starts on a grid anchored at local midnight in loc: a candidate start is a
+// whole multiple of step past that local day's midnight, so a 09:00 local start
+// is a start on both sides of a daylight-saving change. Each free span yields
+// the grid times t with span.Start <= t and t + length <= span.End, in order.
+// Results are in UTC, sorted by start, and the slice is empty rather than nil
+// when nothing fits.
+func clockSlots(free []availability.Interval, loc *time.Location, length, step time.Duration) []availability.Interval {
+	slots := make([]availability.Interval, 0)
+	perDay := int(24 * time.Hour / step)
+	for _, span := range free {
+		if !span.End.After(span.Start) {
+			continue
+		}
+		first := span.Start.In(loc)
+		year, month, day := first.Date()
+		for {
+			dayMidnight := time.Date(year, month, day, 0, 0, 0, 0, loc)
+			if !dayMidnight.Before(span.End) {
+				break
+			}
+			for i := 0; i < perDay; i++ {
+				start := localClockTime(year, month, day, time.Duration(i)*step, loc)
+				if start.Before(span.Start) {
+					continue
+				}
+				end := start.Add(length)
+				if end.After(span.End) {
+					continue
+				}
+				slots = append(slots, availability.Interval{Start: start.UTC(), End: end.UTC()})
+			}
+			day++
+		}
+	}
+	slices.SortFunc(slots, func(a, b availability.Interval) int {
+		return a.Start.Compare(b.Start)
+	})
+	return slots
+}
+
+// localClockTime builds the instant at offset past local midnight on the given
+// local day. offset is below 24 hours, and it is split into clock components so
+// time.Date places the start on the local clock rather than on an instant a
+// fixed duration after midnight; that keeps 09:00 local across a daylight-saving
+// change.
+func localClockTime(year int, month time.Month, day int, offset time.Duration, loc *time.Location) time.Time {
+	hours := int(offset / time.Hour)
+	offset -= time.Duration(hours) * time.Hour
+	minutes := int(offset / time.Minute)
+	offset -= time.Duration(minutes) * time.Minute
+	seconds := int(offset / time.Second)
+	offset -= time.Duration(seconds) * time.Second
+	nanos := int(offset)
+	return time.Date(year, month, day, hours, minutes, seconds, nanos, loc)
 }

@@ -283,6 +283,8 @@ func TestFreeRefusesInvalidInputBeforeReadingAnything(t *testing.T) {
 		{"negative length", loc, from, to, -time.Minute, time.Hour, "length"},
 		{"zero step", loc, from, to, 50 * time.Minute, 0, "step"},
 		{"negative step", loc, from, to, 50 * time.Minute, -time.Minute, "step"},
+		{"step 7 minutes does not divide 24 hours", loc, from, to, 50 * time.Minute, 7 * time.Minute, "step"},
+		{"step 25 hours is longer than 24 hours", loc, from, to, 50 * time.Minute, 25 * time.Hour, "step"},
 		{"length over MaxLength", loc, from, to, scheduling.MaxLength + time.Minute, time.Hour, "length"},
 		{"range over 31 days", loc, from, from.Add(31*24*time.Hour + time.Second), 50 * time.Minute, time.Hour, "range"},
 	}
@@ -345,7 +347,7 @@ func TestFreeMondayMorningGivesSteppedSlots(t *testing.T) {
 	got := freeMonday(t, f)
 
 	// 09:00-12:00 open with nothing booked: 50 minute slots on the 60 minute
-	// grid anchored at 09:00.
+	// clock grid anchored at local midnight.
 	checkSlots(t, got, wantSlots(t,
 		"2026-11-02T09:00:00Z/2026-11-02T09:50:00Z",
 		"2026-11-02T10:00:00Z/2026-11-02T10:50:00Z",
@@ -371,16 +373,44 @@ func TestFreeMondayMorningGivesSteppedSlots(t *testing.T) {
 	}
 }
 
+func TestFreeThirtyMinuteStepStartsOnClockGrid(t *testing.T) {
+	f := newFixture(t, []availability.WeeklyRule{mondayRule}, nil)
+	got, err := f.finder.Free(context.Background(), f.tenantID, f.clinicianID, time.UTC,
+		mondayUTC, mondayUTC.AddDate(0, 0, 1), 50*time.Minute, 30*time.Minute)
+	if err != nil {
+		t.Fatalf("Free: %v", err)
+	}
+	checkSlots(t, got, wantSlots(t,
+		"2026-11-02T09:00:00Z/2026-11-02T09:50:00Z",
+		"2026-11-02T09:30:00Z/2026-11-02T10:20:00Z",
+		"2026-11-02T10:00:00Z/2026-11-02T10:50:00Z",
+		"2026-11-02T10:30:00Z/2026-11-02T11:20:00Z",
+		"2026-11-02T11:00:00Z/2026-11-02T11:50:00Z",
+	))
+}
+
+func TestFreeSpanStartingOffTheClockGrid(t *testing.T) {
+	rule := availability.WeeklyRule{Weekday: time.Monday, Start: "09:10", End: "12:00"}
+	f := newFixture(t, []availability.WeeklyRule{rule}, nil)
+	got := freeMonday(t, f)
+	// The span starts at 09:10, so the 09:00 grid time is before it and the
+	// first slot on the 60 minute clock grid is 10:00.
+	checkSlots(t, got, wantSlots(t,
+		"2026-11-02T10:00:00Z/2026-11-02T10:50:00Z",
+		"2026-11-02T11:00:00Z/2026-11-02T11:50:00Z",
+	))
+}
+
 func TestFreeBookedAppointmentRemovesItsSlot(t *testing.T) {
 	f := newFixture(t, []availability.WeeklyRule{mondayRule}, nil)
 	f.book(t, "confirmed 10:00", "2026-11-02T10:00:00Z", 50*time.Minute, scheduling.Confirmed)
 	got := freeMonday(t, f)
 
 	// The 10:00 slot is gone: 09:00-10:00 and 10:50-12:00 are the free spans
-	// left, and each carries its own step grid.
+	// left, and the clock grid anchored at local midnight gives 09:00 and 11:00.
 	checkSlots(t, got, wantSlots(t,
 		"2026-11-02T09:00:00Z/2026-11-02T09:50:00Z",
-		"2026-11-02T10:50:00Z/2026-11-02T11:40:00Z",
+		"2026-11-02T11:00:00Z/2026-11-02T11:50:00Z",
 	))
 }
 
@@ -399,7 +429,7 @@ func TestFreeBlockingStatusesRemoveTheirSlot(t *testing.T) {
 			got := freeMonday(t, f)
 			checkSlots(t, got, wantSlots(t,
 				"2026-11-02T09:00:00Z/2026-11-02T09:50:00Z",
-				"2026-11-02T10:50:00Z/2026-11-02T11:40:00Z",
+				"2026-11-02T11:00:00Z/2026-11-02T11:50:00Z",
 			))
 		})
 	}
@@ -411,7 +441,7 @@ func TestFreeNoShowRemovesItsSlot(t *testing.T) {
 	got := freeMonday(t, f)
 	checkSlots(t, got, wantSlots(t,
 		"2026-11-02T09:00:00Z/2026-11-02T09:50:00Z",
-		"2026-11-02T10:50:00Z/2026-11-02T11:40:00Z",
+		"2026-11-02T11:00:00Z/2026-11-02T11:50:00Z",
 	))
 }
 
