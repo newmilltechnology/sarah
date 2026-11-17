@@ -247,3 +247,139 @@ func (c *Client) Logout(ctx context.Context) error {
 	}
 	return nil
 }
+
+// switchNames are the seven security switches, in the order Switches
+// returns them. The window keeps its own list rather than importing the
+// server's switches package.
+var switchNames = [...]string{
+	"mfa", "idle_logoff", "audit_reads", "min_necessary",
+	"break_glass_review", "retention", "notification_content",
+}
+
+// errInvalidSwitches is returned for any switches answer that does not
+// decode exactly.
+var errInvalidSwitches = errors.New("coreclient: switches: invalid response")
+
+// Switches is the clinic's security switch settings as reported by GET
+// /v1/admin/switches. It is read-only: the client has no way to change a
+// switch.
+type Switches struct {
+	HIPAACovered bool
+	Levels       []SwitchLevel
+}
+
+// SwitchLevel is one switch: Lower is true when the clinic has lowered it
+// from the full setting.
+type SwitchLevel struct {
+	Name  string
+	Lower bool
+}
+
+// Switches returns the clinic's security switches. Only an admin who has
+// passed MFA may read them; anyone else gets an *APIError (401 or 403).
+// Levels come back in a fixed order: mfa, idle_logoff, audit_reads,
+// min_necessary, break_glass_review, retention, notification_content.
+func (c *Client) Switches(ctx context.Context) (Switches, error) {
+	if c.token == "" {
+		return Switches{}, ErrNotSignedIn
+	}
+	resp, err := c.do(ctx, http.MethodGet, "/v1/admin/switches", nil, true)
+	if err != nil {
+		return Switches{}, err
+	}
+	data, err := readBody(resp)
+	if err != nil {
+		return Switches{}, err
+	}
+	if !is2xx(resp.StatusCode) {
+		return Switches{}, newAPIError(resp, data)
+	}
+	return decodeSwitches(data)
+}
+
+// decodeSwitches decodes a switches answer strictly: one JSON object with a
+// boolean "hipaa_covered" and a "switches" object holding exactly the seven
+// names, each the string "full" or "lower" (the server's encoding of a
+// level). Anything else is errInvalidSwitches, with no partial result.
+func decodeSwitches(data []byte) (Switches, error) {
+	var top map[string]json.RawMessage
+	if err := decodeOne(data, &top); err != nil || top == nil {
+		return Switches{}, errInvalidSwitches
+	}
+	var hipaa *bool
+	rawHIPAA, ok := top["hipaa_covered"]
+	if !ok || decodeOne(rawHIPAA, &hipaa) != nil || hipaa == nil {
+		return Switches{}, errInvalidSwitches
+	}
+	var levels map[string]json.RawMessage
+	rawLevels, ok := top["switches"]
+	if !ok || decodeOne(rawLevels, &levels) != nil || len(levels) != len(switchNames) {
+		return Switches{}, errInvalidSwitches
+	}
+	out := Switches{HIPAACovered: *hipaa, Levels: make([]SwitchLevel, 0, len(switchNames))}
+	for _, name := range switchNames {
+		raw, ok := levels[name]
+		if !ok {
+			return Switches{}, errInvalidSwitches
+		}
+		var level *string
+		if decodeOne(raw, &level) != nil || level == nil {
+			return Switches{}, errInvalidSwitches
+		}
+		switch *level {
+		case "full":
+			out.Levels = append(out.Levels, SwitchLevel{Name: name})
+		case "lower":
+			out.Levels = append(out.Levels, SwitchLevel{Name: name, Lower: true})
+		default:
+			return Switches{}, errInvalidSwitches
+		}
+	}
+	return out, nil
+}
+
+// decodeOne decodes exactly one JSON value from data into v, refusing
+// duplicate object keys at the top of the value and any trailing data.
+func decodeOne(data []byte, v any) error {
+	if err := noDuplicateKeys(data); err != nil {
+		return err
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("coreclient: trailing data")
+	}
+	return nil
+}
+
+// noDuplicateKeys refuses a JSON object that names one key twice; other
+// values pass.
+func noDuplicateKeys(data []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if d, ok := tok.(json.Delim); !ok || d != '{' {
+		return nil
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		key, _ := tok.(string)
+		if seen[key] {
+			return errors.New("coreclient: duplicate key")
+		}
+		seen[key] = true
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			return err
+		}
+	}
+	return nil
+}

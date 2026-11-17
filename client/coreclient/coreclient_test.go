@@ -714,3 +714,172 @@ func TestErrorsDoNotContainSecrets(t *testing.T) {
 
 	assertNoSecrets(t, errs, password, token, code)
 }
+
+// switchesServer answers POST /v1/login with token and GET
+// /v1/admin/switches with status and body when the bearer token matches.
+func switchesServer(rec *recorder, token string, status int, body string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec.add(r)
+		switch r.Method + " " + r.URL.Path {
+		case "POST /v1/login":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(loginResponse{Token: token})
+		case "GET /v1/admin/switches":
+			if r.Header.Get("Authorization") != "Bearer "+token {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"error":"unauthenticated"}`))
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(body))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+}
+
+func signedInSwitchesClient(t *testing.T, rec *recorder, token string, status int, body string) *Client {
+	t.Helper()
+	c, _ := newClientForServer(t, switchesServer(rec, token, status, body))
+	if _, err := c.Login(context.Background(), testTenant, testEmail, "SYNTH-pass-671"); err != nil {
+		t.Fatal("Login failed")
+	}
+	return c
+}
+
+// switchesBody is a valid answer with every level full except those named in
+// lower.
+func switchesBody(hipaa bool, lower ...string) string {
+	levels := map[string]string{}
+	for _, n := range switchNames {
+		levels[n] = "full"
+	}
+	for _, n := range lower {
+		levels[n] = "lower"
+	}
+	b, _ := json.Marshal(map[string]any{"hipaa_covered": hipaa, "switches": levels})
+	return string(b)
+}
+
+func TestSwitchesAllFullHIPAA(t *testing.T) {
+	const token = "SYNTH-token-671-full"
+	var rec recorder
+	c := signedInSwitchesClient(t, &rec, token, http.StatusOK, switchesBody(true))
+	got, err := c.Switches(context.Background())
+	if err != nil {
+		t.Fatalf("Switches failed: %v", err)
+	}
+	if !got.HIPAACovered {
+		t.Error("HIPAACovered = false; want true")
+	}
+	if len(got.Levels) != 7 {
+		t.Fatalf("got %d levels; want 7", len(got.Levels))
+	}
+	for i, want := range []string{"mfa", "idle_logoff", "audit_reads", "min_necessary", "break_glass_review", "retention", "notification_content"} {
+		if got.Levels[i].Name != want || got.Levels[i].Lower {
+			t.Errorf("level %d = %+v; want %s, full", i, got.Levels[i], want)
+		}
+	}
+
+	r, ok := findRecord(rec.snapshot(), http.MethodGet, "/v1/admin/switches")
+	if !ok {
+		t.Fatal("Switches did not GET /v1/admin/switches")
+	}
+	if r.authorization != "Bearer "+token {
+		t.Fatal("Switches did not send the issued token as Bearer")
+	}
+	if len(r.body) != 0 || r.contentType != "" {
+		t.Error("Switches sent a request body")
+	}
+}
+
+func TestSwitchesRetentionLowerNotHIPAA(t *testing.T) {
+	var rec recorder
+	c := signedInSwitchesClient(t, &rec, "SYNTH-token-671-ret", http.StatusOK, switchesBody(false, "retention"))
+	got, err := c.Switches(context.Background())
+	if err != nil {
+		t.Fatalf("Switches failed: %v", err)
+	}
+	if got.HIPAACovered {
+		t.Error("HIPAACovered = true; want false")
+	}
+	for _, l := range got.Levels {
+		if l.Lower != (l.Name == "retention") {
+			t.Errorf("level %s Lower = %v", l.Name, l.Lower)
+		}
+	}
+}
+
+func TestSwitchesWithoutTokenSendsNothing(t *testing.T) {
+	var rec recorder
+	c, _ := newClientForServer(t, switchesServer(&rec, "SYNTH-token-671-none", http.StatusOK, switchesBody(true)))
+	if _, err := c.Switches(context.Background()); !errors.Is(err, ErrNotSignedIn) {
+		t.Fatalf("Switches without a token = %v; want ErrNotSignedIn", err)
+	}
+	if n := len(rec.snapshot()); n != 0 {
+		t.Fatalf("the server saw %d requests; want none", n)
+	}
+}
+
+func TestSwitchesAPIErrors(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		code   string
+	}{
+		{http.StatusUnauthorized, "mfa_required"},
+		{http.StatusForbidden, "forbidden"},
+	} {
+		var rec recorder
+		c := signedInSwitchesClient(t, &rec, "SYNTH-token-671-err", tc.status, `{"error":"`+tc.code+`"}`)
+		_, err := c.Switches(context.Background())
+		var apiErr *APIError
+		if !errors.As(err, &apiErr) {
+			t.Fatalf("status %d: error = %v; want *APIError", tc.status, err)
+		}
+		if apiErr.Status != tc.status || apiErr.Code != tc.code {
+			t.Errorf("status %d: APIError = %+v", tc.status, apiErr)
+		}
+	}
+}
+
+func TestSwitchesMalformedBodies(t *testing.T) {
+	const token = "SYNTH-token-671-bad"
+	full := `"mfa":"full","idle_logoff":"full","audit_reads":"full","min_necessary":"full","break_glass_review":"full","retention":"full"`
+	cases := map[string]string{
+		"missing name":          `{"hipaa_covered":true,"switches":{` + full + `}}`,
+		"extra name":            `{"hipaa_covered":true,"switches":{` + full + `,"notification_content":"full","SYNTH_extra":"full"}}`,
+		"unknown level string":  `{"hipaa_covered":true,"switches":{` + full + `,"notification_content":"middle"}}`,
+		"number 0 level":        `{"hipaa_covered":true,"switches":{` + full + `,"notification_content":0}}`,
+		"number 1 level":        `{"hipaa_covered":true,"switches":{` + full + `,"notification_content":1}}`,
+		"number 2 level":        `{"hipaa_covered":true,"switches":{` + full + `,"notification_content":2}}`,
+		"number -1 level":       `{"hipaa_covered":true,"switches":{` + full + `,"notification_content":-1}}`,
+		"number 0.5 level":      `{"hipaa_covered":true,"switches":{` + full + `,"notification_content":0.5}}`,
+		"null level":            `{"hipaa_covered":true,"switches":{` + full + `,"notification_content":null}}`,
+		"upper-case level":      `{"hipaa_covered":true,"switches":{` + full + `,"notification_content":"FULL"}}`,
+		"duplicate name":        `{"hipaa_covered":true,"switches":{` + full + `,"notification_content":"full","mfa":"lower"}}`,
+		"missing hipaa_covered": `{"switches":{` + full + `,"notification_content":"full"}}`,
+		"hipaa_covered string":  `{"hipaa_covered":"true","switches":{` + full + `,"notification_content":"full"}}`,
+		"hipaa_covered null":    `{"hipaa_covered":null,"switches":{` + full + `,"notification_content":"full"}}`,
+		"missing switches":      `{"hipaa_covered":true}`,
+		"switches null":         `{"hipaa_covered":true,"switches":null}`,
+		"not an object":         `[true]`,
+		"null body":             `null`,
+		"trailing data":         switchesBody(true) + `{}`,
+		"empty body":            ``,
+	}
+	var errs []error
+	for name, body := range cases {
+		var rec recorder
+		c := signedInSwitchesClient(t, &rec, token, http.StatusOK, body)
+		got, err := c.Switches(context.Background())
+		if err == nil || err.Error() != "coreclient: switches: invalid response" {
+			t.Errorf("%s: error = %v; want the invalid response error", name, err)
+		}
+		if got.HIPAACovered || got.Levels != nil {
+			t.Errorf("%s: partial result %+v", name, got)
+		}
+		errs = append(errs, err)
+	}
+	assertNoSecrets(t, errs, token)
+}
