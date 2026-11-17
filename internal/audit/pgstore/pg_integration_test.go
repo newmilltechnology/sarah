@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -372,5 +373,70 @@ func TestTamperedActionIsDetectedOverPostgres(t *testing.T) {
 	}
 	if firstBad != tamperedIndex {
 		t.Errorf("firstBad = %d; want %d", firstBad, tamperedIndex)
+	}
+}
+
+func TestAppendChainedOverPostgres(t *testing.T) {
+	ctx := context.Background()
+	pool, tenant := setupAuditDB(ctx, t)
+	user := newTestUUID(t)
+	store := New(pool)
+
+	if err := audit.NewWriter(store).Record(ctx, synthAuditEvent(tenant, user, 0)); err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+	batch := []audit.Event{synthAuditEvent(tenant, user, 1), synthAuditEvent(tenant, user, 2), synthAuditEvent(tenant, user, 3)}
+	batch[0].PrevHash, batch[0].Hash = "SYNTH-junk", "SYNTH-junk"
+	if err := store.AppendChained(ctx, batch); err != nil {
+		t.Fatalf("AppendChained: %v", err)
+	}
+	events, err := store.All(ctx, tenant)
+	if err != nil {
+		t.Fatalf("All: %v", err)
+	}
+	if len(events) != 4 {
+		t.Fatalf("All returned %d events; want 4", len(events))
+	}
+	if ok, firstBad := audit.Verify(events); !ok {
+		t.Errorf("chain does not verify after AppendChained, first bad event %d", firstBad)
+	}
+}
+
+func TestTwoWritersOnTwoPoolsOverPostgres(t *testing.T) {
+	ctx := context.Background()
+	poolA, tenant := setupAuditDB(ctx, t)
+	poolB := testPool(ctx, t)
+	user := newTestUUID(t)
+
+	writers := []*audit.Writer{audit.NewWriter(New(poolA)), audit.NewWriter(New(poolB))}
+	errs := make(chan error, 40)
+	var wg sync.WaitGroup
+	for w, writer := range writers {
+		wg.Add(1)
+		go func(w int, writer *audit.Writer) {
+			defer wg.Done()
+			for i := 0; i < 20; i++ {
+				e := synthAuditEvent(tenant, user, w*100+i)
+				e.At = time.Time{}
+				errs <- writer.Record(ctx, e)
+			}
+		}(w, writer)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("Record from one of two writers: %v", err)
+		}
+	}
+	events, err := New(poolA).All(ctx, tenant)
+	if err != nil {
+		t.Fatalf("All: %v", err)
+	}
+	if len(events) != 40 {
+		t.Fatalf("All returned %d events; want 40", len(events))
+	}
+	if ok, firstBad := audit.Verify(events); !ok {
+		t.Errorf("chain written by two writers does not verify, first bad event %d", firstBad)
 	}
 }

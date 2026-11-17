@@ -2,6 +2,7 @@ package audit
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -260,4 +261,222 @@ func TestRecordTruncatesAtToMicrosecondsInUTC(t *testing.T) {
 	if ok, firstBad := Verify(events); !ok {
 		t.Errorf("recorded chain does not verify, first bad event %d", firstBad)
 	}
+}
+
+// noChainStore wraps a MemoryStore but hides AppendChained, so Writer takes
+// the Last, hash, Append path. conflicts is how many Appends it refuses with
+// ErrChainConflict before letting them through (-1: refuse every one); on
+// each refusal it first appends a foreign event, the way a second process
+// would, so the writer's PrevHash really is stale.
+type noChainStore struct {
+	mem       *MemoryStore
+	conflicts int
+	appends   int
+	foreign   int
+}
+
+func (s *noChainStore) Last(ctx context.Context, tenantID string) (Event, bool, error) {
+	return s.mem.Last(ctx, tenantID)
+}
+
+func (s *noChainStore) All(ctx context.Context, tenantID string) ([]Event, error) {
+	return s.mem.All(ctx, tenantID)
+}
+
+func (s *noChainStore) Append(ctx context.Context, e Event) error {
+	s.appends++
+	if s.conflicts != 0 {
+		if s.conflicts > 0 {
+			s.conflicts--
+		}
+		other := synthEvent(1000 + s.foreign)
+		other.TenantID = e.TenantID
+		s.foreign++
+		if err := s.mem.AppendChained(ctx, []Event{other}); err != nil {
+			return err
+		}
+		return fmt.Errorf("SYNTH store: %w", ErrChainConflict)
+	}
+	last, ok, _ := s.mem.Last(ctx, e.TenantID)
+	want := GenesisPrevHash
+	if ok {
+		want = last.Hash
+	}
+	if e.PrevHash != want {
+		return ErrChainConflict
+	}
+	return s.mem.Append(ctx, e)
+}
+
+func TestMemoryStoreIsChainStore(t *testing.T) {
+	var s Store = NewMemoryStore()
+	if _, ok := s.(ChainStore); !ok {
+		t.Fatal("MemoryStore does not implement ChainStore")
+	}
+}
+
+func TestRecordBatchOnMemoryStoreVerifies(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemoryStore()
+	w := NewWriter(store)
+	if err := w.Record(ctx, synthEvent(0)); err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+	batch := []Event{synthEvent(1), synthEvent(2), synthEvent(3)}
+	batch[1].At = time.Time{}
+	if err := w.RecordBatch(ctx, batch); err != nil {
+		t.Fatalf("RecordBatch: %v", err)
+	}
+	if err := w.Record(ctx, synthEvent(4)); err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+	events, _ := store.All(ctx, "SYNTH-tenant-1")
+	if len(events) != 5 {
+		t.Fatalf("All returned %d events; want 5", len(events))
+	}
+	if ok, firstBad := Verify(events); !ok {
+		t.Errorf("chain does not verify, first bad event %d", firstBad)
+	}
+	for i, e := range events {
+		if e.At.IsZero() || e.At.Location() != time.UTC || e.At.Nanosecond()%1000 != 0 {
+			t.Errorf("event %d At = %v; want a non-zero UTC time in whole microseconds", i, e.At)
+		}
+	}
+}
+
+func TestAppendChainedReplacesGivenHashes(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemoryStore()
+	in := []Event{synthEvent(0), synthEvent(1)}
+	for i := range in {
+		in[i].PrevHash = "SYNTH-not-a-hash"
+		in[i].Hash = "SYNTH-not-a-hash-either"
+	}
+	if err := store.AppendChained(ctx, in); err != nil {
+		t.Fatalf("AppendChained: %v", err)
+	}
+	events, _ := store.All(ctx, "SYNTH-tenant-1")
+	if len(events) != 2 {
+		t.Fatalf("All returned %d events; want 2", len(events))
+	}
+	if ok, firstBad := Verify(events); !ok {
+		t.Errorf("chain does not verify, first bad event %d", firstBad)
+	}
+	if in[0].Hash != "SYNTH-not-a-hash-either" {
+		t.Error("AppendChained changed the caller's slice")
+	}
+}
+
+func TestMixedTenantsAreRefused(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemoryStore()
+	a, b := synthEvent(0), synthEvent(1)
+	b.TenantID = "SYNTH-tenant-2"
+	if err := store.AppendChained(ctx, []Event{a, b}); !errors.Is(err, ErrMixedTenants) {
+		t.Fatalf("AppendChained with two tenants = %v; want ErrMixedTenants", err)
+	}
+	for _, store := range []Store{store, &noChainStore{mem: NewMemoryStore()}} {
+		if err := NewWriter(store).RecordBatch(ctx, []Event{a, b}); !errors.Is(err, ErrMixedTenants) {
+			t.Fatalf("RecordBatch with two tenants = %v; want ErrMixedTenants", err)
+		}
+		for _, tenant := range []string{"SYNTH-tenant-1", "SYNTH-tenant-2"} {
+			if events, _ := store.All(ctx, tenant); len(events) != 0 {
+				t.Errorf("a refused mixed batch wrote %d events for %s", len(events), tenant)
+			}
+		}
+	}
+}
+
+func TestEmptyBatchWritesNothing(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemoryStore()
+	if err := store.AppendChained(ctx, nil); err != nil {
+		t.Fatalf("AppendChained(nil) = %v; want nil", err)
+	}
+	if err := NewWriter(store).RecordBatch(ctx, []Event{}); err != nil {
+		t.Fatalf("RecordBatch(empty) = %v; want nil", err)
+	}
+	fake := &noChainStore{mem: NewMemoryStore()}
+	if err := NewWriter(fake).RecordBatch(ctx, nil); err != nil {
+		t.Fatalf("RecordBatch(nil) without ChainStore = %v; want nil", err)
+	}
+	if events, _ := store.All(ctx, "SYNTH-tenant-1"); len(events) != 0 {
+		t.Errorf("empty batches wrote %d events", len(events))
+	}
+	if fake.appends != 0 {
+		t.Errorf("empty batch called Append %d times", fake.appends)
+	}
+}
+
+func TestRecordRetriesOneConflict(t *testing.T) {
+	ctx := context.Background()
+	fake := &noChainStore{mem: NewMemoryStore(), conflicts: 1}
+	e := synthEvent(0)
+	e.At = time.Time{}
+	if err := NewWriter(fake).Record(ctx, e); err != nil {
+		t.Fatalf("Record after one conflict = %v; want nil", err)
+	}
+	events, _ := fake.All(ctx, "SYNTH-tenant-1")
+	if len(events) != 2 {
+		t.Fatalf("All returned %d events; want the foreign one and ours", len(events))
+	}
+	if ok, firstBad := Verify(events); !ok {
+		t.Errorf("chain does not verify after the retry, first bad event %d", firstBad)
+	}
+	if fake.appends != 2 {
+		t.Errorf("Append was called %d times; want 2", fake.appends)
+	}
+}
+
+func TestRecordGivesUpAfterThreeTries(t *testing.T) {
+	ctx := context.Background()
+	fake := &noChainStore{mem: NewMemoryStore(), conflicts: -1}
+	err := NewWriter(fake).Record(ctx, synthEvent(0))
+	if !errors.Is(err, ErrChainConflict) {
+		t.Fatalf("Record against a store that always conflicts = %v; want ErrChainConflict", err)
+	}
+	if fake.appends != 3 {
+		t.Errorf("Append was called %d times; want 3 (one try and two retries)", fake.appends)
+	}
+}
+
+func TestRecordReturnsOtherErrorsAtOnce(t *testing.T) {
+	ctx := context.Background()
+	fake := &failingStore{err: errors.New("SYNTH store down")}
+	if err := NewWriter(fake).Record(ctx, synthEvent(0)); !errors.Is(err, fake.err) {
+		t.Fatalf("Record = %v; want the store's error", err)
+	}
+	if fake.appends != 1 {
+		t.Errorf("Append was called %d times; want 1", fake.appends)
+	}
+}
+
+func TestRecordBatchWithoutChainStoreRetriesWithoutDuplicates(t *testing.T) {
+	ctx := context.Background()
+	fake := &noChainStore{mem: NewMemoryStore(), conflicts: 1}
+	w := NewWriter(fake)
+	batch := []Event{synthEvent(0), synthEvent(1), synthEvent(2)}
+	if err := w.RecordBatch(ctx, batch); err != nil {
+		t.Fatalf("RecordBatch after one conflict = %v; want nil", err)
+	}
+	events, _ := fake.All(ctx, "SYNTH-tenant-1")
+	if len(events) != 4 {
+		t.Fatalf("All returned %d events; want the foreign one and our 3", len(events))
+	}
+	if ok, firstBad := Verify(events); !ok {
+		t.Errorf("chain does not verify, first bad event %d", firstBad)
+	}
+}
+
+// failingStore refuses every Append with err.
+type failingStore struct {
+	err     error
+	appends int
+}
+
+func (s *failingStore) Last(context.Context, string) (Event, bool, error) { return Event{}, false, nil }
+func (s *failingStore) All(context.Context, string) ([]Event, error)      { return nil, nil }
+func (s *failingStore) Append(context.Context, Event) error {
+	s.appends++
+	return s.err
 }

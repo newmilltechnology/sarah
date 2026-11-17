@@ -55,8 +55,12 @@ var (
 	// ErrChainConflict is returned by Append when the event's PrevHash is
 	// not the hash of the tenant's last event, nor audit.GenesisPrevHash for
 	// a tenant with no events. The transaction is rolled back, so the
-	// refused event is not written.
-	ErrChainConflict = errors.New("pgstore: prev hash does not extend the tenant's audit chain")
+	// refused event is not written. It is audit.ErrChainConflict itself, so
+	// errors.Is matches from either package.
+	ErrChainConflict = audit.ErrChainConflict
+	// ErrMixedTenants is audit.ErrMixedTenants: AppendChained was given
+	// events for more than one tenant and wrote nothing.
+	ErrMixedTenants = audit.ErrMixedTenants
 )
 
 // Store is an audit.Store backed by the audit_log table.
@@ -190,40 +194,121 @@ func (s *Store) Append(ctx context.Context, e audit.Event) error {
 	}
 
 	return tenancy.WithTenant(ctx, s.pool, e.TenantID, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, lockChainSQL, e.TenantID); err != nil {
-			return fmt.Errorf("pgstore: lock audit chain: %w", err)
-		}
-		want := audit.GenesisPrevHash
-		var lastHash []byte
-		err := tx.QueryRow(ctx, lastHashSQL, tenant).Scan(&lastHash)
-		switch {
-		case err == nil:
-			last, err := hashBytesToHex(lastHash)
-			if err != nil {
-				return fmt.Errorf("pgstore: read last audit hash: %w", err)
-			}
-			want = last
-		case errors.Is(err, pgx.ErrNoRows):
-		default:
-			return fmt.Errorf("pgstore: read last audit hash: %w", err)
+		want, err := lockAndReadHead(ctx, tx, e.TenantID, tenant)
+		if err != nil {
+			return err
 		}
 		if e.PrevHash != want {
 			return ErrChainConflict
 		}
-		var actorArg any
-		if e.ActorUserID != "" {
-			actorArg = actor
+		return insertEvent(ctx, tx, tenant, actor, e, prevHash, hash)
+	})
+}
+
+// var _ audit.ChainStore keeps Store's AppendChained in step with the
+// interface.
+var _ audit.ChainStore = (*Store)(nil)
+
+// AppendChained implements audit.ChainStore. Before any query it refuses
+// mixed tenants (ErrMixedTenants) and, per event, the same bad TenantID,
+// ActorUserID and At that Append refuses; PrevHash and Hash are not checked,
+// because AppendChained sets them. Then, in one transaction under
+// tenancy.WithTenant: it takes the same pg_advisory_xact_lock as Append,
+// reads the tenant's head hash, and computes and inserts each event in
+// order. Any error rolls the whole batch back. An empty slice is a no-op.
+func (s *Store) AppendChained(ctx context.Context, events []audit.Event) error {
+	if len(events) == 0 {
+		return nil
+	}
+	tenantID := events[0].TenantID
+	for i := 1; i < len(events); i++ {
+		if events[i].TenantID != tenantID {
+			return ErrMixedTenants
 		}
-		if _, err := tx.Exec(ctx, insertEventSQL,
-			tenant, e.At.UTC(), actorArg,
-			e.Action, e.ObjectType, nilIfEmpty(e.ObjectID),
-			e.Outcome, nilIfEmpty(e.Source),
-			prevHash, hash,
-		); err != nil {
-			return fmt.Errorf("pgstore: insert audit event: %w", err)
+	}
+	tenant, ok := parseCanonicalUUID(tenantID)
+	if !ok {
+		return ErrInvalidTenantID
+	}
+	batch := make([]audit.Event, len(events))
+	copy(batch, events)
+	actors := make([][16]byte, len(batch))
+	for i := range batch {
+		if batch[i].ActorUserID != "" {
+			if actors[i], ok = parseCanonicalUUID(batch[i].ActorUserID); !ok {
+				return ErrInvalidActorUserID
+			}
+		}
+		if hasSubMicroseconds(batch[i].At) {
+			return ErrInvalidAt
+		}
+	}
+
+	return tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		prev, err := lockAndReadHead(ctx, tx, tenantID, tenant)
+		if err != nil {
+			return err
+		}
+		for i := range batch {
+			e := batch[i]
+			e.PrevHash = prev
+			e.Hash = audit.ComputeHash(e)
+			prevHash, err := hexToHashBytes(e.PrevHash)
+			if err != nil {
+				return fmt.Errorf("pgstore: chain head: %w", err)
+			}
+			hash, err := hexToHashBytes(e.Hash)
+			if err != nil {
+				return fmt.Errorf("pgstore: computed hash: %w", err)
+			}
+			if err := insertEvent(ctx, tx, tenant, actors[i], e, prevHash, hash); err != nil {
+				return err
+			}
+			prev = e.Hash
 		}
 		return nil
 	})
+}
+
+// lockAndReadHead takes the tenant's chain lock for the transaction and
+// returns the hash of its last event, or audit.GenesisPrevHash when it has
+// none.
+func lockAndReadHead(ctx context.Context, tx pgx.Tx, tenantID string, tenant [16]byte) (string, error) {
+	if _, err := tx.Exec(ctx, lockChainSQL, tenantID); err != nil {
+		return "", fmt.Errorf("pgstore: lock audit chain: %w", err)
+	}
+	var lastHash []byte
+	err := tx.QueryRow(ctx, lastHashSQL, tenant).Scan(&lastHash)
+	switch {
+	case err == nil:
+		last, err := hashBytesToHex(lastHash)
+		if err != nil {
+			return "", fmt.Errorf("pgstore: read last audit hash: %w", err)
+		}
+		return last, nil
+	case errors.Is(err, pgx.ErrNoRows):
+		return audit.GenesisPrevHash, nil
+	default:
+		return "", fmt.Errorf("pgstore: read last audit hash: %w", err)
+	}
+}
+
+// insertEvent writes one audit_log row. An empty ActorUserID is stored as
+// NULL.
+func insertEvent(ctx context.Context, tx pgx.Tx, tenant, actor [16]byte, e audit.Event, prevHash, hash []byte) error {
+	var actorArg any
+	if e.ActorUserID != "" {
+		actorArg = actor
+	}
+	if _, err := tx.Exec(ctx, insertEventSQL,
+		tenant, e.At.UTC(), actorArg,
+		e.Action, e.ObjectType, nilIfEmpty(e.ObjectID),
+		e.Outcome, nilIfEmpty(e.Source),
+		prevHash, hash,
+	); err != nil {
+		return fmt.Errorf("pgstore: insert audit event: %w", err)
+	}
+	return nil
 }
 
 // rowScanner is satisfied by pgx.Row and by *pgx.Rows while iterating.

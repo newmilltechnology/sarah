@@ -272,3 +272,55 @@ func TestStoreSatisfiesAuditStoreAndNewUsesThePool(t *testing.T) {
 		t.Errorf("All with a non-uuid tenant = %v; want ErrInvalidTenantID", err)
 	}
 }
+
+func TestAppendChainedRefusesBadEventsBeforeAnyQuery(t *testing.T) {
+	ctx := context.Background()
+	other := validEvent()
+	other.TenantID = "2a2b2c2d-3e3f-4444-8555-6a6b6c6d6e6f"
+	badTenant := validEvent()
+	badTenant.TenantID = strings.ToUpper(badTenant.TenantID)
+	badActor := validEvent()
+	badActor.ActorUserID = "SYNTH-not-a-uuid"
+	badAt := validEvent()
+	badAt.At = badAt.At.Add(time.Nanosecond)
+	cases := []struct {
+		name   string
+		events []audit.Event
+		want   error
+	}{
+		{"mixed tenants", []audit.Event{validEvent(), other}, ErrMixedTenants},
+		{"bad tenant", []audit.Event{badTenant}, ErrInvalidTenantID},
+		{"bad actor in second event", []audit.Event{validEvent(), badActor}, ErrInvalidActorUserID},
+		{"sub-microsecond At", []audit.Event{validEvent(), badAt}, ErrInvalidAt},
+	}
+	for _, c := range cases {
+		pool := &fakePool{}
+		if err := New(pool).AppendChained(ctx, c.events); !errors.Is(err, c.want) {
+			t.Errorf("%s: AppendChained = %v; want %v", c.name, err, c.want)
+		}
+		if pool.began != 0 {
+			t.Errorf("%s: AppendChained opened %d transactions; want none", c.name, pool.began)
+		}
+	}
+
+	pool := &fakePool{}
+	if err := New(pool).AppendChained(ctx, nil); err != nil || pool.began != 0 {
+		t.Errorf("AppendChained(nil) = %v with %d transactions; want a no-op", err, pool.began)
+	}
+
+	// PrevHash and Hash are set by AppendChained, so junk in them is not
+	// refused: the call reaches the pool.
+	junk := validEvent()
+	junk.PrevHash, junk.Hash = "SYNTH-junk", "SYNTH-junk"
+	pool = &fakePool{}
+	if err := New(pool).AppendChained(ctx, []audit.Event{junk}); !errors.Is(err, errNoDatabase) || pool.began != 1 {
+		t.Errorf("AppendChained with junk hashes = %v with %d transactions; want it to reach the pool", err, pool.began)
+	}
+}
+
+func TestErrChainConflictIsAuditsOwn(t *testing.T) {
+	if !errors.Is(ErrChainConflict, audit.ErrChainConflict) || !errors.Is(audit.ErrChainConflict, ErrChainConflict) {
+		t.Error("pgstore.ErrChainConflict and audit.ErrChainConflict do not match with errors.Is")
+	}
+	var _ audit.ChainStore = New(&fakePool{})
+}
