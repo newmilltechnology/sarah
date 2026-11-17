@@ -168,9 +168,10 @@ func setupPolicyDB(ctx context.Context, t *testing.T) fixture {
 	fx.tenantBad = newTestUUID(t)
 	fx.clinicianA = newTestUUID(t)
 	fx.clinicianB = newTestUUID(t)
-	fx.clientA = "SYNTH-client-a"
-	fx.clientB = "SYNTH-client-b"
-	fx.clientUnlisted = "SYNTH-client-unlisted"
+	// client_ref is a uuid since migration 0009.
+	fx.clientA = newTestUUID(t)
+	fx.clientB = newTestUUID(t)
+	fx.clientUnlisted = newTestUUID(t)
 
 	insertTenant(ctx, t, pool, fx.tenantA, "SYNTH-policy-tenant-a", true, `{"min_necessary":"lower"}`)
 	insertTenant(ctx, t, pool, fx.tenantB, "SYNTH-policy-tenant-b", false, `{}`)
@@ -346,5 +347,86 @@ func TestDecideMatchesHandBuiltPolicyOverPostgres(t *testing.T) {
 	}
 	if denied.Allowed {
 		t.Errorf("loaded policy allowed the denied case: %+v", denied)
+	}
+}
+
+// endCareTeam ends tenantID's membership of (clinicianID, clientRef).
+func endCareTeam(ctx context.Context, t *testing.T, pool *pgxpool.Pool, tenantID, clinicianID, clientRef string) {
+	t.Helper()
+	err := tenancy.WithTenant(ctx, pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx,
+			`UPDATE care_team SET ended_at = now() WHERE tenant_id = $1 AND clinician_id = $2 AND client_ref = $3 AND ended_at IS NULL`,
+			tenantID, clinicianID, clientRef)
+		if err == nil && tag.RowsAffected() != 1 {
+			t.Errorf("ending the membership changed %d rows; want 1", tag.RowsAffected())
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatalf("end synthetic care team row: %v", err)
+	}
+}
+
+func TestEndedMembershipGrantsNothingOverPostgres(t *testing.T) {
+	ctx := context.Background()
+	fx := setupPolicyDB(ctx, t)
+	src := New(fx.pool)
+
+	endCareTeam(ctx, t, fx.pool, fx.tenantA, fx.clinicianA, fx.clientA)
+
+	pAll, err := src.Policy(ctx, fx.tenantA)
+	if err != nil {
+		t.Fatalf("Policy: %v", err)
+	}
+	if pAll.CareTeam.OnCareTeam(fx.tenantA, fx.clinicianA, fx.clientA) {
+		t.Error("Policy still reports an ended membership")
+	}
+	pFor, err := src.PolicyFor(ctx, fx.tenantA, fx.clinicianA)
+	if err != nil {
+		t.Fatalf("PolicyFor: %v", err)
+	}
+	if pFor.CareTeam.OnCareTeam(fx.tenantA, fx.clinicianA, fx.clientA) {
+		t.Error("PolicyFor still reports an ended membership")
+	}
+
+	// A new active membership after the ended one counts again.
+	insertCareTeam(ctx, t, fx.pool, fx.tenantA, fx.clinicianA, fx.clientA)
+	pFor, err = src.PolicyFor(ctx, fx.tenantA, fx.clinicianA)
+	if err != nil {
+		t.Fatalf("PolicyFor after re-adding: %v", err)
+	}
+	if !pFor.CareTeam.OnCareTeam(fx.tenantA, fx.clinicianA, fx.clientA) {
+		t.Error("PolicyFor does not report the membership added again after the ended one")
+	}
+}
+
+func TestPolicyForIgnoresOtherCliniciansOverPostgres(t *testing.T) {
+	ctx := context.Background()
+	fx := setupPolicyDB(ctx, t)
+	other := newTestUUID(t)
+	insertClinician(ctx, t, fx.pool, fx.tenantA, other, "SYNTH-clinician-a2@example.invalid")
+	insertCareTeam(ctx, t, fx.pool, fx.tenantA, other, fx.clientUnlisted)
+	src := New(fx.pool)
+
+	pFor, err := src.PolicyFor(ctx, fx.tenantA, fx.clinicianA)
+	if err != nil {
+		t.Fatalf("PolicyFor: %v", err)
+	}
+	if !pFor.CareTeam.OnCareTeam(fx.tenantA, fx.clinicianA, fx.clientA) {
+		t.Error("PolicyFor does not report the clinician's own membership")
+	}
+	if pFor.CareTeam.OnCareTeam(fx.tenantA, other, fx.clientUnlisted) {
+		t.Error("PolicyFor loaded another clinician's membership")
+	}
+	if !pFor.Tenant.HIPAACovered || pFor.Tenant.ID != fx.tenantA {
+		t.Errorf("PolicyFor tenant = %+v; want tenant A's", pFor.Tenant)
+	}
+
+	pAll, err := src.Policy(ctx, fx.tenantA)
+	if err != nil {
+		t.Fatalf("Policy: %v", err)
+	}
+	if !pAll.CareTeam.OnCareTeam(fx.tenantA, other, fx.clientUnlisted) {
+		t.Error("Policy without a clinician dropped the other clinician's membership")
 	}
 }

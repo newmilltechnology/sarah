@@ -96,3 +96,25 @@ func TestInMemoryCareTeamAnswersOnlyLoadedPairsForOwnTenant(t *testing.T) {
 		}
 	}
 }
+
+func TestPolicyForRefusesBadIDsBeforeBegin(t *testing.T) {
+	ctx := context.Background()
+	for _, bad := range []string{"", "SYNTH-clinician-1", strings.ToUpper(validTenant)} {
+		pool := &fakePool{}
+		got, err := New(pool).PolicyFor(ctx, validTenant, bad)
+		if !errors.Is(err, ErrInvalidClinicianID) {
+			t.Errorf("clinician %q: error = %v; want ErrInvalidClinicianID", bad, err)
+		}
+		if pool.began != 0 || got.CareTeam != nil {
+			t.Errorf("clinician %q: began %d transactions, policy %+v; want none and zero", bad, pool.began, got)
+		}
+		pool = &fakePool{}
+		if _, err := New(pool).PolicyFor(ctx, bad, validTenant); !errors.Is(err, ErrInvalidTenantID) || pool.began != 0 {
+			t.Errorf("tenant %q: error = %v with %d transactions; want ErrInvalidTenantID before Begin", bad, err, pool.began)
+		}
+	}
+	pool := &fakePool{}
+	if _, err := New(pool).PolicyFor(ctx, validTenant, validTenant); !errors.Is(err, errNoDatabase) || pool.began != 1 {
+		t.Errorf("valid ids: error = %v with %d transactions; want the pool's error after one Begin", err, pool.began)
+	}
+}
