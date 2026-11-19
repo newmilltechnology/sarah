@@ -33,9 +33,21 @@ Every dependency, why it could not be avoided, who maintains it, and whether it 
 | github.com/godbus/dbus/v5 | v5.2.2 | Indirect: pulled in by wails/v3 (Linux desktop bus; not used on Windows) | godbus (github.com/godbus) | no |
 | github.com/mattn/go-colorable | v0.1.14 | Indirect: pulled in by wails/v3 | mattn (github.com/mattn) | no |
 | github.com/mattn/go-isatty | v0.0.20 | Indirect: pulled in by wails/v3 | mattn (github.com/mattn) | no |
+| github.com/go-webauthn/webauthn | v0.18.2 | Security-key (FIDO2) login, decision D5 (Nicky's pick, 2026-11-19); verifying WebAuthn needs CBOR and COSE parsing the standard library lacks, and login crypto is never home-written | go-webauthn (github.com/go-webauthn) | no |
+| github.com/go-webauthn/x | v0.3.1 | Indirect: pulled in by go-webauthn/webauthn | go-webauthn (github.com/go-webauthn) | no |
+| github.com/fxamacker/cbor/v2 | v2.9.4 | Indirect: pulled in by go-webauthn/webauthn to parse CBOR | fxamacker (github.com/fxamacker) | no |
+| github.com/x448/float16 | v0.8.4 | Indirect: pulled in by fxamacker/cbor | x448 (github.com/x448) | no |
+| github.com/go-viper/mapstructure/v2 | v2.5.0 | Indirect: pulled in by go-webauthn/webauthn | go-viper (github.com/go-viper) | no |
+| github.com/golang-jwt/jwt/v5 | v5.3.1 | Indirect: pulled in by go-webauthn/webauthn (FIDO metadata service, not called with attestation "none") | golang-jwt (github.com/golang-jwt) | no |
+| github.com/google/go-tpm | v0.9.8 | Indirect: pulled in by go-webauthn/webauthn (TPM attestation format, not called with attestation "none") | google (github.com/google) | no |
+| github.com/google/uuid | v1.6.0 | Indirect: pulled in by go-webauthn/webauthn | google (github.com/google) | no |
+| github.com/tinylib/msgp | v1.6.4 | Indirect: pulled in by go-webauthn/webauthn | tinylib (github.com/tinylib) | no |
+| github.com/philhofer/fwd | v1.2.0 | Indirect: pulled in by tinylib/msgp | philhofer (github.com/philhofer) | no |
+| go.yaml.in/yaml/v3 | v3.0.5 | Indirect: pulled in by go-webauthn/webauthn | to check | no |
 
 ## Notes
 
-- Go standard library is used first; the four direct modules above (pgx/v5, x/crypto, x/term, wails/v3) are the only outside Go modules allowed (repo rule in CLAUDE.md).
+- Go standard library is used first; the five direct modules above (pgx/v5, x/crypto, x/term, wails/v3, go-webauthn/webauthn) are the only outside Go modules allowed (repo rule in CLAUDE.md).
+- Versions of the go-webauthn rows are from its v0.18.2 go.mod as resolved on 2026-11-19; the lane rechecks them against this repo's go.mod after the module is added and corrects any row that differs.
 - No dependency may be added by a coder; if a task truly needs another, go.mod is edited and the reason stated to the lane.
 - Versions marked "to check" in the platform table are updated when the component version is pinned by the lane.

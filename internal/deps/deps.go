@@ -1,4 +1,4 @@
-// Package deps pins the three outside Go modules the core is allowed to use,
+// Package deps pins the outside Go modules the core is allowed to use,
 // so go.mod and go.sum hold them before any package imports them.
 // Remove an import here once a real package uses that module.
 package deps
@@ -8,4 +8,7 @@ import (
 	_ "github.com/jackc/pgx/v5/pgxpool"
 	_ "golang.org/x/crypto/argon2"
 	_ "golang.org/x/term"
+
+	_ "github.com/go-webauthn/webauthn/protocol"
+	_ "github.com/go-webauthn/webauthn/webauthn"
 )
