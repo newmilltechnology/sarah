@@ -131,7 +131,7 @@ func TestTenantTransactionIsolation(t *testing.T) {
 	err = WithTenant(ctx, pool, tenantB, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx,
 			`INSERT INTO care_team (tenant_id, clinician_id, client_ref) VALUES ($1, $2, $3)`,
-			tenantB, userB, "SYNTH-client-000001")
+			tenantB, userB, "5a5a5a5a-0000-4000-8000-000000000001") // a synthetic client id; client_ref is a uuid since migration 0009
 		return err
 	})
 	if err != nil {
@@ -191,7 +191,7 @@ func TestTenantTransactionIsolation(t *testing.T) {
 		}
 		_, err = sp.Exec(ctx,
 			`INSERT INTO care_team (tenant_id, clinician_id, client_ref) VALUES ($1, $2, $3)`,
-			tenantB, userB, "SYNTH-client-000002")
+			tenantB, userB, "5a5a5a5a-0000-4000-8000-000000000002")
 		if err == nil {
 			t.Error("insert tagged with another tenant was allowed")
 		}
