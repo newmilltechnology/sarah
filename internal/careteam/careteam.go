@@ -32,6 +32,8 @@ var (
 	// ErrEndBeforeStart is returned by End when the end time is before the
 	// membership's start.
 	ErrEndBeforeStart = errors.New("careteam: end time is before the start")
+	// ErrDuplicateID is returned by Add when a membership already has that id.
+	ErrDuplicateID = errors.New("careteam: membership id already used")
 	// ErrNoTime is returned when Add or End is given a zero time.
 	ErrNoTime = errors.New("careteam: time is zero")
 )
@@ -51,9 +53,10 @@ func (m Member) Active() bool { return m.EndedAt == nil }
 
 // Store keeps memberships. Implementations must be safe for concurrent use.
 type Store interface {
-	// Add starts a membership at at. It returns ErrAlreadyActive when an
-	// active one exists for the same three ids.
-	Add(ctx context.Context, tenantID, clinicianID, clientRef string, at time.Time) (Member, error)
+	// Add starts membership memberID at at. The caller chooses the id, so it
+	// can be audited before the membership exists. It returns
+	// ErrAlreadyActive when an active one exists for the same three ids.
+	Add(ctx context.Context, memberID, tenantID, clinicianID, clientRef string, at time.Time) (Member, error)
 	// End ends the membership memberID at at. It returns ErrNotFound when
 	// the clinic has no such membership and ErrAlreadyEnded when it has
 	// already ended.
@@ -80,8 +83,8 @@ func CheckIDs(idList ...string) error {
 
 // CheckAdd refuses the arguments of a Store's Add before anything is
 // written. Stores call it first.
-func CheckAdd(tenantID, clinicianID, clientRef string, at time.Time) error {
-	if err := CheckIDs(tenantID, clinicianID, clientRef); err != nil {
+func CheckAdd(memberID, tenantID, clinicianID, clientRef string, at time.Time) error {
+	if err := CheckIDs(memberID, tenantID, clinicianID, clientRef); err != nil {
 		return err
 	}
 	if at.IsZero() {
@@ -115,22 +118,21 @@ var _ Store = (*MemoryStore)(nil)
 func NewMemoryStore() *MemoryStore { return &MemoryStore{} }
 
 // Add implements Store.
-func (s *MemoryStore) Add(ctx context.Context, tenantID, clinicianID, clientRef string, at time.Time) (Member, error) {
-	if err := CheckAdd(tenantID, clinicianID, clientRef, at); err != nil {
-		return Member{}, err
-	}
-	id, err := ids.NewUUID()
-	if err != nil {
+func (s *MemoryStore) Add(ctx context.Context, memberID, tenantID, clinicianID, clientRef string, at time.Time) (Member, error) {
+	if err := CheckAdd(memberID, tenantID, clinicianID, clientRef, at); err != nil {
 		return Member{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, m := range s.members {
+		if m.ID == memberID {
+			return Member{}, ErrDuplicateID
+		}
 		if m.Active() && m.TenantID == tenantID && m.ClinicianID == clinicianID && m.ClientRef == clientRef {
 			return Member{}, ErrAlreadyActive
 		}
 	}
-	m := Member{ID: id, TenantID: tenantID, ClinicianID: clinicianID, ClientRef: clientRef, StartedAt: stamp(at)}
+	m := Member{ID: memberID, TenantID: tenantID, ClinicianID: clinicianID, ClientRef: clientRef, StartedAt: stamp(at)}
 	s.members = append(s.members, m)
 	return m, nil
 }

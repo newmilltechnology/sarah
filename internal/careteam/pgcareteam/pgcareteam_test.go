@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"newmill-platform/internal/careteam"
+	"newmill-platform/internal/ids"
 	"newmill-platform/internal/tenancy"
 )
 
@@ -41,14 +42,20 @@ func TestBadInputRefusedBeforeAnyQuery(t *testing.T) {
 		call func(*Store) error
 		want error
 	}{
-		{"add bad tenant", func(s *Store) error { _, err := s.Add(ctx, bad, synthClinician, synthClient, at); return err }, careteam.ErrInvalidID},
-		{"add bad clinician", func(s *Store) error { _, err := s.Add(ctx, synthTenant, "SYNTH", synthClient, at); return err }, careteam.ErrInvalidID},
+		{"add bad tenant", func(s *Store) error {
+			_, err := s.Add(ctx, newMemberID(t), bad, synthClinician, synthClient, at)
+			return err
+		}, careteam.ErrInvalidID},
+		{"add bad clinician", func(s *Store) error {
+			_, err := s.Add(ctx, newMemberID(t), synthTenant, "SYNTH", synthClient, at)
+			return err
+		}, careteam.ErrInvalidID},
 		{"add text client", func(s *Store) error {
-			_, err := s.Add(ctx, synthTenant, synthClinician, "SYNTH-client-1", at)
+			_, err := s.Add(ctx, newMemberID(t), synthTenant, synthClinician, "SYNTH-client-1", at)
 			return err
 		}, careteam.ErrInvalidID},
 		{"add zero time", func(s *Store) error {
-			_, err := s.Add(ctx, synthTenant, synthClinician, synthClient, time.Time{})
+			_, err := s.Add(ctx, newMemberID(t), synthTenant, synthClinician, synthClient, time.Time{})
 			return err
 		}, careteam.ErrNoTime},
 		{"end bad member", func(s *Store) error { return s.End(ctx, synthTenant, bad, at) }, careteam.ErrInvalidID},
@@ -71,7 +78,7 @@ func TestValidInputReachesThePool(t *testing.T) {
 	at := time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
 	pool := &fakePool{}
 	s := New(pool)
-	if _, err := s.Add(ctx, synthTenant, synthClinician, synthClient, at); !errors.Is(err, errNoDatabase) {
+	if _, err := s.Add(ctx, newMemberID(t), synthTenant, synthClinician, synthClient, at); !errors.Is(err, errNoDatabase) {
 		t.Errorf("Add = %v; want the pool's error", err)
 	}
 	if err := s.End(ctx, synthTenant, synthMember, at); !errors.Is(err, errNoDatabase) {
@@ -83,4 +90,14 @@ func TestValidInputReachesThePool(t *testing.T) {
 	if pool.began != 3 {
 		t.Errorf("valid calls opened %d transactions; want 3", pool.began)
 	}
+}
+
+// newMemberID returns a fresh synthetic membership id.
+func newMemberID(t *testing.T) string {
+	t.Helper()
+	id, err := ids.NewUUID()
+	if err != nil {
+		t.Fatalf("new uuid: %v", err)
+	}
+	return id
 }

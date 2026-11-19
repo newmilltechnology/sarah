@@ -177,14 +177,14 @@ func TestAddListEndAndAddAgainOverPostgres(t *testing.T) {
 	s := New(fx.pool)
 	at := time.Date(2026, 11, 17, 9, 0, 0, 123456000, time.UTC)
 
-	m, err := s.Add(ctx, fx.tenantA, fx.clinicianA, fx.client, at)
+	m, err := s.Add(ctx, newMemberID(t), fx.tenantA, fx.clinicianA, fx.client, at)
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 	if !ids.IsUUID(m.ID) || !m.StartedAt.Equal(at) {
 		t.Fatalf("Add returned %+v", m)
 	}
-	if _, err := s.Add(ctx, fx.tenantA, fx.clinicianA, fx.client, at); !errors.Is(err, careteam.ErrAlreadyActive) {
+	if _, err := s.Add(ctx, newMemberID(t), fx.tenantA, fx.clinicianA, fx.client, at); !errors.Is(err, careteam.ErrAlreadyActive) {
 		t.Fatalf("second active Add = %v; want ErrAlreadyActive", err)
 	}
 	list, err := s.ListActiveForClient(ctx, fx.tenantA, fx.client)
@@ -209,7 +209,7 @@ func TestAddListEndAndAddAgainOverPostgres(t *testing.T) {
 	if list, err := s.ListActiveForClient(ctx, fx.tenantA, fx.client); err != nil || len(list) != 0 {
 		t.Fatalf("ListActiveForClient after End = %+v, %v; want none", list, err)
 	}
-	again, err := s.Add(ctx, fx.tenantA, fx.clinicianA, fx.client, at.Add(3*time.Hour))
+	again, err := s.Add(ctx, newMemberID(t), fx.tenantA, fx.clinicianA, fx.client, at.Add(3*time.Hour))
 	if err != nil {
 		t.Fatalf("Add again after End: %v", err)
 	}

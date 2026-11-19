@@ -31,9 +31,9 @@ var _ careteam.Store = (*Store)(nil)
 func New(pool tenancy.Pool) *Store { return &Store{pool: pool} }
 
 const (
-	addSQL = `INSERT INTO care_team (tenant_id, clinician_id, client_ref, started_at)
-		VALUES ($1, $2, $3, $4)
-		RETURNING id::text, started_at`
+	addSQL = `INSERT INTO care_team (id, tenant_id, clinician_id, client_ref, started_at)
+		VALUES ($1, $2, $3, $4, $5)
+		RETURNING started_at`
 
 	endSQL = `UPDATE care_team SET ended_at = $3
 		WHERE tenant_id = $1 AND id = $2 AND ended_at IS NULL`
@@ -48,23 +48,27 @@ const (
 		ORDER BY started_at, id`
 
 	oneActiveIndex = "care_team_one_active"
+	primaryKey     = "care_team_pkey"
 	endedCheck     = "care_team_ended_after_start"
 )
 
 // Add implements careteam.Store. The partial unique index care_team_one_active
 // turns a second active membership into careteam.ErrAlreadyActive.
-func (s *Store) Add(ctx context.Context, tenantID, clinicianID, clientRef string, at time.Time) (careteam.Member, error) {
-	if err := careteam.CheckAdd(tenantID, clinicianID, clientRef, at); err != nil {
+func (s *Store) Add(ctx context.Context, memberID, tenantID, clinicianID, clientRef string, at time.Time) (careteam.Member, error) {
+	if err := careteam.CheckAdd(memberID, tenantID, clinicianID, clientRef, at); err != nil {
 		return careteam.Member{}, err
 	}
-	m := careteam.Member{TenantID: tenantID, ClinicianID: clinicianID, ClientRef: clientRef}
+	m := careteam.Member{ID: memberID, TenantID: tenantID, ClinicianID: clinicianID, ClientRef: clientRef}
 	err := tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		return tx.QueryRow(ctx, addSQL, tenantID, clinicianID, clientRef, at.UTC().Truncate(time.Microsecond)).
-			Scan(&m.ID, &m.StartedAt)
+		return tx.QueryRow(ctx, addSQL, memberID, tenantID, clinicianID, clientRef, at.UTC().Truncate(time.Microsecond)).
+			Scan(&m.StartedAt)
 	})
 	if err != nil {
 		if isConstraint(err, "23505", oneActiveIndex) {
 			return careteam.Member{}, careteam.ErrAlreadyActive
+		}
+		if isConstraint(err, "23505", primaryKey) {
+			return careteam.Member{}, careteam.ErrDuplicateID
 		}
 		return careteam.Member{}, fmt.Errorf("pgcareteam: add membership: %w", err)
 	}

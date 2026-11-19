@@ -7,6 +7,7 @@ import (
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
+	"newmill-platform/internal/ids"
 )
 
 // Audit actions, object type and outcomes the Service records. Ids and
@@ -28,9 +29,9 @@ var (
 	// only an enabled admin of the clinic who has passed MFA may. Nothing
 	// changes.
 	ErrForbidden = errors.New("careteam: actor may not manage the care team")
-	// ErrAudit is returned when the audit record of an Add or End could not
-	// be written. For an Add or End that the store had already applied, the
-	// change stands; the error says its record is missing.
+	// ErrAudit is returned when an audit record could not be written. Add,
+	// End and ListActiveForClient write their record first, so when it fails
+	// nothing has changed and nothing is returned.
 	ErrAudit = errors.New("careteam: audit record not written")
 )
 
@@ -80,9 +81,12 @@ func (s *Service) record(ctx context.Context, a authz.Actor, action, objectID, o
 }
 
 // Add puts clinicianID on clientRef's care team in the actor's clinic,
-// starting now. A refused actor gets ErrForbidden, audited as
-// care_team.refused with the clinician id; a store error is audited as
-// care_team.add with outcome error.
+// starting now. The change is audited before it is made (Nicky, 2026-11-19:
+// no access change without its record): care_team.add, outcome allowed, on
+// the new member id. If that record cannot be written, nothing changes and
+// the error is ErrAudit. If the store then refuses the change, a second
+// record, outcome error, follows on the same id. A refused actor gets
+// ErrForbidden, audited as care_team.refused with the clinician id.
 func (s *Service) Add(ctx context.Context, a authz.Actor, clinicianID, clientRef string) (Member, error) {
 	if !mayManage(a) {
 		if err := s.record(ctx, a, AuditRefused, clinicianID, OutcomeDenied); err != nil {
@@ -90,22 +94,29 @@ func (s *Service) Add(ctx context.Context, a authz.Actor, clinicianID, clientRef
 		}
 		return Member{}, ErrForbidden
 	}
-	m, err := s.store.Add(ctx, a.TenantID, clinicianID, clientRef, s.clock())
+	memberID, err := ids.NewUUID()
 	if err != nil {
-		if aerr := s.record(ctx, a, AuditAdd, clinicianID, OutcomeError); aerr != nil {
+		return Member{}, err
+	}
+	if err := s.record(ctx, a, AuditAdd, memberID, OutcomeAllowed); err != nil {
+		return Member{}, err
+	}
+	m, err := s.store.Add(ctx, memberID, a.TenantID, clinicianID, clientRef, s.clock())
+	if err != nil {
+		if aerr := s.record(ctx, a, AuditAdd, memberID, OutcomeError); aerr != nil {
 			return Member{}, errors.Join(err, aerr)
 		}
 		return Member{}, err
 	}
-	if err := s.record(ctx, a, AuditAdd, m.ID, OutcomeAllowed); err != nil {
-		return m, err
-	}
 	return m, nil
 }
 
-// End ends membership memberID in the actor's clinic, now. A refused actor
-// gets ErrForbidden, audited as care_team.refused with the member id; a store
-// error is audited as care_team.end with outcome error.
+// End ends membership memberID in the actor's clinic, now. Like Add, the
+// change is audited first (care_team.end, outcome allowed, on the member id);
+// if that record cannot be written, nothing changes and the error is
+// ErrAudit; if the store then refuses, a record with outcome error follows.
+// A refused actor gets ErrForbidden, audited as care_team.refused with the
+// member id.
 func (s *Service) End(ctx context.Context, a authz.Actor, memberID string) error {
 	if !mayManage(a) {
 		if err := s.record(ctx, a, AuditRefused, memberID, OutcomeDenied); err != nil {
@@ -113,13 +124,16 @@ func (s *Service) End(ctx context.Context, a authz.Actor, memberID string) error
 		}
 		return ErrForbidden
 	}
+	if err := s.record(ctx, a, AuditEnd, memberID, OutcomeAllowed); err != nil {
+		return err
+	}
 	if err := s.store.End(ctx, a.TenantID, memberID, s.clock()); err != nil {
 		if aerr := s.record(ctx, a, AuditEnd, memberID, OutcomeError); aerr != nil {
 			return errors.Join(err, aerr)
 		}
 		return err
 	}
-	return s.record(ctx, a, AuditEnd, memberID, OutcomeAllowed)
+	return nil
 }
 
 // mayView is who may see a client's care team (Nicky, 2026-11-19): an

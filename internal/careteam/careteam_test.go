@@ -8,6 +8,7 @@ import (
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
+	"newmill-platform/internal/ids"
 )
 
 // Synthetic ids only.
@@ -53,17 +54,17 @@ func events(t *testing.T, log *audit.MemoryStore) []audit.Event {
 func TestMemoryStoreAddEndList(t *testing.T) {
 	ctx := context.Background()
 	s := NewMemoryStore()
-	m, err := s.Add(ctx, synthTenant, synthClinician, synthClient, synthStart)
+	m, err := s.Add(ctx, newMemberID(t), synthTenant, synthClinician, synthClient, synthStart)
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 	if !m.Active() || m.ID == "" || !m.StartedAt.Equal(synthStart) {
 		t.Fatalf("Add returned %+v", m)
 	}
-	if _, err := s.Add(ctx, synthTenant, synthClinician, synthClient, synthStart); !errors.Is(err, ErrAlreadyActive) {
+	if _, err := s.Add(ctx, newMemberID(t), synthTenant, synthClinician, synthClient, synthStart); !errors.Is(err, ErrAlreadyActive) {
 		t.Fatalf("second active Add = %v; want ErrAlreadyActive", err)
 	}
-	if _, err := s.Add(ctx, synthTenant, synthClinic2, synthClient, synthStart); err != nil {
+	if _, err := s.Add(ctx, newMemberID(t), synthTenant, synthClinic2, synthClient, synthStart); err != nil {
 		t.Fatalf("Add for a second clinician: %v", err)
 	}
 	if err := s.End(ctx, synthTenantB, m.ID, synthStart.Add(time.Hour)); !errors.Is(err, ErrNotFound) {
@@ -85,7 +86,7 @@ func TestMemoryStoreAddEndList(t *testing.T) {
 	if len(list) != 1 || list[0].ClinicianID != synthClinic2 {
 		t.Fatalf("ListActiveForClient = %+v; want only the second clinician", list)
 	}
-	again, err := s.Add(ctx, synthTenant, synthClinician, synthClient, synthStart.Add(3*time.Hour))
+	again, err := s.Add(ctx, newMemberID(t), synthTenant, synthClinician, synthClient, synthStart.Add(3*time.Hour))
 	if err != nil {
 		t.Fatalf("Add again after End: %v", err)
 	}
@@ -98,17 +99,17 @@ func TestMemoryStoreRefusesBadIDs(t *testing.T) {
 	ctx := context.Background()
 	s := NewMemoryStore()
 	for _, bad := range []string{"", "SYNTH-not-a-uuid", "5A5A5A5A-0000-4000-8000-000000000001"} {
-		if _, err := s.Add(ctx, bad, synthClinician, synthClient, synthStart); !errors.Is(err, ErrInvalidID) {
+		if _, err := s.Add(ctx, newMemberID(t), bad, synthClinician, synthClient, synthStart); !errors.Is(err, ErrInvalidID) {
 			t.Errorf("Add tenant %q = %v; want ErrInvalidID", bad, err)
 		}
-		if _, err := s.Add(ctx, synthTenant, synthClinician, bad, synthStart); !errors.Is(err, ErrInvalidID) {
+		if _, err := s.Add(ctx, newMemberID(t), synthTenant, synthClinician, bad, synthStart); !errors.Is(err, ErrInvalidID) {
 			t.Errorf("Add client %q = %v; want ErrInvalidID", bad, err)
 		}
 		if err := s.End(ctx, synthTenant, bad, synthStart); !errors.Is(err, ErrInvalidID) {
 			t.Errorf("End member %q = %v; want ErrInvalidID", bad, err)
 		}
 	}
-	if _, err := s.Add(ctx, synthTenant, synthClinician, synthClient, time.Time{}); !errors.Is(err, ErrNoTime) {
+	if _, err := s.Add(ctx, newMemberID(t), synthTenant, synthClinician, synthClient, time.Time{}); !errors.Is(err, ErrNoTime) {
 		t.Errorf("Add with a zero time = %v; want ErrNoTime", err)
 	}
 }
@@ -151,7 +152,7 @@ func TestNonAdminRefusedAndAudited(t *testing.T) {
 	}
 	for name, actor := range refused {
 		svc, store, log := newService(t)
-		m, err := store.Add(ctx, synthTenant, synthClinic2, synthClient, synthStart)
+		m, err := store.Add(ctx, newMemberID(t), synthTenant, synthClinic2, synthClient, synthStart)
 		if err != nil {
 			t.Fatalf("%s: seed Add: %v", name, err)
 		}
@@ -196,7 +197,10 @@ func TestDoubleAddAndDoubleEndRefusedAndAudited(t *testing.T) {
 	}
 	ev := events(t, log)
 	want := []struct{ action, outcome string }{
-		{AuditAdd, OutcomeAllowed}, {AuditAdd, OutcomeError}, {AuditEnd, OutcomeAllowed}, {AuditEnd, OutcomeError},
+		// Each change is recorded before it is made; a refused change gets a
+		// second record, outcome error, on the same id.
+		{AuditAdd, OutcomeAllowed}, {AuditAdd, OutcomeAllowed}, {AuditAdd, OutcomeError},
+		{AuditEnd, OutcomeAllowed}, {AuditEnd, OutcomeAllowed}, {AuditEnd, OutcomeError},
 	}
 	if len(ev) != len(want) {
 		t.Fatalf("audit holds %d events; want %d", len(ev), len(want))
@@ -243,12 +247,25 @@ func (failingAudit) All(context.Context, string) ([]audit.Event, error) {
 
 func TestAuditFailureIsReported(t *testing.T) {
 	ctx := context.Background()
-	svc, err := NewService(NewMemoryStore(), audit.NewWriter(failingAudit{}), "SYNTH-test")
+	store := NewMemoryStore()
+	seeded, err := store.Add(ctx, newMemberID(t), synthTenant, synthClinic2, synthClient, synthStart)
+	if err != nil {
+		t.Fatalf("seed Add: %v", err)
+	}
+	svc, err := NewService(store, audit.NewWriter(failingAudit{}), "SYNTH-test")
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
 	if _, err := svc.Add(ctx, admin(), synthClinician, synthClient); !errors.Is(err, ErrAudit) {
 		t.Errorf("Add with audit down = %v; want ErrAudit", err)
+	}
+	if err := svc.End(ctx, admin(), seeded.ID); !errors.Is(err, ErrAudit) {
+		t.Errorf("End with audit down = %v; want ErrAudit", err)
+	}
+	// Nothing changed: the add never happened and the end never happened.
+	list, _ := store.ListActiveForClient(ctx, synthTenant, synthClient)
+	if len(list) != 1 || list[0].ID != seeded.ID {
+		t.Errorf("a change went through without its record: %+v", list)
 	}
 	clinician := authz.Actor{TenantID: synthTenant, UserID: synthClinician, Role: authz.RoleClinician, MFAVerified: true}
 	if _, err := svc.Add(ctx, clinician, synthClinician, synthClient); !errors.Is(err, ErrForbidden) || !errors.Is(err, ErrAudit) {
@@ -279,7 +296,7 @@ func TestWhoMayViewACareTeam(t *testing.T) {
 	}
 	for _, c := range cases {
 		svc, store, log := newService(t)
-		if _, err := store.Add(ctx, synthTenant, synthClinician, synthClient, synthStart); err != nil {
+		if _, err := store.Add(ctx, newMemberID(t), synthTenant, synthClinician, synthClient, synthStart); err != nil {
 			t.Fatalf("%s: seed Add: %v", c.name, err)
 		}
 		list, err := svc.ListActiveForClient(ctx, c.actor, synthClient)
@@ -312,7 +329,7 @@ func TestWhoMayViewACareTeam(t *testing.T) {
 func TestViewNotReturnedWhenItCannotBeAudited(t *testing.T) {
 	ctx := context.Background()
 	store := NewMemoryStore()
-	if _, err := store.Add(ctx, synthTenant, synthClinician, synthClient, synthStart); err != nil {
+	if _, err := store.Add(ctx, newMemberID(t), synthTenant, synthClinician, synthClient, synthStart); err != nil {
 		t.Fatalf("seed Add: %v", err)
 	}
 	svc, err := NewService(store, audit.NewWriter(failingAudit{}), "SYNTH-test")
@@ -323,4 +340,14 @@ func TestViewNotReturnedWhenItCannotBeAudited(t *testing.T) {
 	if !errors.Is(err, ErrAudit) || list != nil {
 		t.Fatalf("ListActiveForClient with audit down = %+v, %v; want ErrAudit and nothing", list, err)
 	}
+}
+
+// newMemberID returns a fresh synthetic membership id.
+func newMemberID(t *testing.T) string {
+	t.Helper()
+	id, err := ids.NewUUID()
+	if err != nil {
+		t.Fatalf("new uuid: %v", err)
+	}
+	return id
 }
