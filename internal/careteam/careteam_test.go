@@ -161,9 +161,6 @@ func TestNonAdminRefusedAndAudited(t *testing.T) {
 		if err := svc.End(ctx, actor, m.ID); !errors.Is(err, ErrForbidden) {
 			t.Errorf("%s: End = %v; want ErrForbidden", name, err)
 		}
-		if _, err := svc.ListActiveForClient(ctx, actor, synthClient); !errors.Is(err, ErrForbidden) {
-			t.Errorf("%s: ListActiveForClient = %v; want ErrForbidden", name, err)
-		}
 		list, _ := store.ListActiveForClient(ctx, synthTenant, synthClient)
 		if len(list) != 1 || list[0].ID != m.ID {
 			t.Errorf("%s: a refused actor changed the care team: %+v", name, list)
@@ -259,5 +256,71 @@ func TestAuditFailureIsReported(t *testing.T) {
 	}
 	if _, err := NewService(nil, audit.NewWriter(audit.NewMemoryStore()), ""); err == nil {
 		t.Error("NewService without a store succeeded")
+	}
+}
+
+func TestWhoMayViewACareTeam(t *testing.T) {
+	ctx := context.Background()
+	clinicianOn := authz.Actor{TenantID: synthTenant, UserID: synthClinician, Role: authz.RoleClinician, MFAVerified: true}
+	clinicianOff := authz.Actor{TenantID: synthTenant, UserID: synthClinic2, Role: authz.RoleClinician, MFAVerified: true}
+	frontDesk := authz.Actor{TenantID: synthTenant, UserID: synthClinic2, Role: authz.RoleFrontDesk, MFAVerified: true}
+	cases := []struct {
+		name  string
+		actor authz.Actor
+		allow bool
+	}{
+		{"admin", admin(), true},
+		{"front desk", frontDesk, true},
+		{"clinician on the team", clinicianOn, true},
+		{"clinician not on the team", clinicianOff, false},
+		{"front desk without mfa", authz.Actor{TenantID: synthTenant, UserID: synthClinic2, Role: authz.RoleFrontDesk}, false},
+		{"disabled admin", authz.Actor{TenantID: synthTenant, UserID: synthAdmin, Role: authz.RoleAdmin, MFAVerified: true, Disabled: true}, false},
+		{"unknown role", authz.Actor{TenantID: synthTenant, UserID: synthAdmin, Role: "SYNTH-role", MFAVerified: true}, false},
+	}
+	for _, c := range cases {
+		svc, store, log := newService(t)
+		if _, err := store.Add(ctx, synthTenant, synthClinician, synthClient, synthStart); err != nil {
+			t.Fatalf("%s: seed Add: %v", c.name, err)
+		}
+		list, err := svc.ListActiveForClient(ctx, c.actor, synthClient)
+		ev := events(t, log)
+		if len(ev) != 1 {
+			t.Fatalf("%s: audit holds %d events; want 1 for the view", c.name, len(ev))
+		}
+		e := ev[0]
+		if e.ObjectType != ObjectType || e.ObjectID != synthClient || e.ActorUserID != c.actor.UserID {
+			t.Errorf("%s: view audited as %+v", c.name, e)
+		}
+		if c.allow {
+			if err != nil || len(list) != 1 {
+				t.Errorf("%s: ListActiveForClient = %+v, %v; want the one membership", c.name, list, err)
+			}
+			if e.Action != AuditView || e.Outcome != OutcomeAllowed {
+				t.Errorf("%s: audited %s/%s; want %s/%s", c.name, e.Action, e.Outcome, AuditView, OutcomeAllowed)
+			}
+		} else {
+			if !errors.Is(err, ErrForbidden) || list != nil {
+				t.Errorf("%s: ListActiveForClient = %+v, %v; want ErrForbidden and nothing", c.name, list, err)
+			}
+			if e.Action != AuditRefused || e.Outcome != OutcomeDenied {
+				t.Errorf("%s: audited %s/%s; want %s/%s", c.name, e.Action, e.Outcome, AuditRefused, OutcomeDenied)
+			}
+		}
+	}
+}
+
+func TestViewNotReturnedWhenItCannotBeAudited(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemoryStore()
+	if _, err := store.Add(ctx, synthTenant, synthClinician, synthClient, synthStart); err != nil {
+		t.Fatalf("seed Add: %v", err)
+	}
+	svc, err := NewService(store, audit.NewWriter(failingAudit{}), "SYNTH-test")
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	list, err := svc.ListActiveForClient(ctx, admin(), synthClient)
+	if !errors.Is(err, ErrAudit) || list != nil {
+		t.Fatalf("ListActiveForClient with audit down = %+v, %v; want ErrAudit and nothing", list, err)
 	}
 }

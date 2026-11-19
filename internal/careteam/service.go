@@ -14,6 +14,7 @@ import (
 const (
 	AuditAdd     = "care_team.add"
 	AuditEnd     = "care_team.end"
+	AuditView    = "care_team.view"
 	AuditRefused = "care_team.refused"
 	ObjectType   = "care_team"
 
@@ -121,12 +122,59 @@ func (s *Service) End(ctx context.Context, a authz.Actor, memberID string) error
 	return s.record(ctx, a, AuditEnd, memberID, OutcomeAllowed)
 }
 
+// mayView is who may see a client's care team (Nicky, 2026-11-19): an
+// enabled admin, front desk or clinician of the clinic who has passed MFA. A
+// clinician may see it only while on that client's team; ListActiveForClient
+// checks that against the list itself.
+func mayView(a authz.Actor) bool {
+	if a.Disabled || !a.MFAVerified || a.UserID == "" || a.TenantID == "" {
+		return false
+	}
+	switch a.Role {
+	case authz.RoleAdmin, authz.RoleFrontDesk, authz.RoleClinician:
+		return true
+	}
+	return false
+}
+
 // ListActiveForClient returns clientRef's active memberships in the actor's
-// clinic. The same rule as Add and End applies: anyone else gets
-// ErrForbidden and sees nothing. Reads are not audited here.
+// clinic. Admins and front desk may see any client's team; a clinician only
+// a team they are on; all after MFA. Every view is audited: care_team.view
+// (allowed, or error when the store fails) or care_team.refused, with the
+// client id as ObjectID. A refused actor gets ErrForbidden and sees nothing.
+// When the view cannot be audited, nothing is returned.
 func (s *Service) ListActiveForClient(ctx context.Context, a authz.Actor, clientRef string) ([]Member, error) {
-	if !mayManage(a) {
+	refuse := func() ([]Member, error) {
+		if err := s.record(ctx, a, AuditRefused, clientRef, OutcomeDenied); err != nil {
+			return nil, errors.Join(ErrForbidden, err)
+		}
 		return nil, ErrForbidden
 	}
-	return s.store.ListActiveForClient(ctx, a.TenantID, clientRef)
+	if !mayView(a) {
+		return refuse()
+	}
+	list, err := s.store.ListActiveForClient(ctx, a.TenantID, clientRef)
+	if err != nil {
+		if aerr := s.record(ctx, a, AuditView, clientRef, OutcomeError); aerr != nil {
+			return nil, errors.Join(err, aerr)
+		}
+		return nil, err
+	}
+	if a.Role == authz.RoleClinician && !hasClinician(list, a.UserID) {
+		return refuse()
+	}
+	if err := s.record(ctx, a, AuditView, clientRef, OutcomeAllowed); err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// hasClinician reports whether clinicianID holds one of the memberships.
+func hasClinician(list []Member, clinicianID string) bool {
+	for _, m := range list {
+		if m.ClinicianID == clinicianID {
+			return true
+		}
+	}
+	return false
 }
