@@ -1,0 +1,353 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"newmill-platform/client/coreclient"
+)
+
+const (
+	fakeClinic    = "6c6c6c6c-0000-4000-8000-000000000001"
+	fakeAdmin     = "6c6c6c6c-0000-4000-8000-0000000000a1"
+	fakeClinician = "6c6c6c6c-0000-4000-8000-0000000000c1"
+	fakeClient    = "6c6c6c6c-0000-4000-8000-0000000000d1"
+	fakeType      = "6c6c6c6c-0000-4000-8000-0000000000e1"
+)
+
+// fakeAPI answers like the server for one synthetic clinic.
+type fakeAPI struct {
+	role      string
+	mfaOK     bool
+	keyOK     bool
+	failWith  error
+	calls     []string
+	notes     []coreclient.Note
+	booked    []time.Time
+	keyFinish json.RawMessage
+}
+
+func (f *fakeAPI) log(s string) { f.calls = append(f.calls, s) }
+
+func (f *fakeAPI) Login(ctx context.Context, tenantID, email, password string) (bool, error) {
+	f.log("login")
+	if password != "SYNTH-right" {
+		return false, &coreclient.APIError{Status: 401, Code: "unauthenticated"}
+	}
+	return true, nil
+}
+func (f *fakeAPI) VerifyMFA(ctx context.Context, code string) error {
+	f.log("mfa")
+	if code != "123456" {
+		return &coreclient.APIError{Status: 401}
+	}
+	f.mfaOK = true
+	return nil
+}
+func (f *fakeAPI) KeyMFABegin(ctx context.Context) (json.RawMessage, error) {
+	f.log("keybegin")
+	return json.RawMessage(`{"publicKey":{"challenge":"AAAA"}}`), nil
+}
+func (f *fakeAPI) KeyMFAFinish(ctx context.Context, a json.RawMessage) error {
+	f.log("keyfinish")
+	f.keyFinish = a
+	if !f.keyOK {
+		return &coreclient.APIError{Status: 401}
+	}
+	f.mfaOK = true
+	return nil
+}
+func (f *fakeAPI) Me(ctx context.Context) (coreclient.Me, error) {
+	if !f.mfaOK {
+		return coreclient.Me{}, &coreclient.APIError{Status: 401}
+	}
+	id := fakeAdmin
+	if f.role == "clinician" {
+		id = fakeClinician
+	}
+	return coreclient.Me{UserID: id, TenantID: fakeClinic, Role: f.role, DisplayName: "SYNTH " + f.role}, nil
+}
+func (f *fakeAPI) Logout(ctx context.Context) error { f.log("logout"); return nil }
+func (f *fakeAPI) Staff(ctx context.Context) ([]coreclient.Staff, error) {
+	return []coreclient.Staff{{ID: fakeAdmin, DisplayName: "SYNTH Admin", Role: "admin"}, {ID: fakeClinician, DisplayName: "SYNTH Clinician", Role: "clinician"}}, nil
+}
+func (f *fakeAPI) Clients(ctx context.Context) ([]coreclient.ClientSummary, error) {
+	if f.failWith != nil {
+		return nil, f.failWith
+	}
+	return []coreclient.ClientSummary{{ID: fakeClient, DisplayName: "SYNTH <Alder>", Status: "active"}}, nil
+}
+func (f *fakeAPI) GetClient(ctx context.Context, id string) (coreclient.ClientRecord, error) {
+	return coreclient.ClientRecord{ID: id, LegalName: "SYNTH Alder", Status: "active", Synthetic: true}, nil
+}
+func (f *fakeAPI) CreateClient(ctx context.Context, rec coreclient.ClientRecord) (string, error) {
+	f.log("create:" + rec.LegalName)
+	return fakeClient, nil
+}
+func (f *fakeAPI) UpdateClient(ctx context.Context, rec coreclient.ClientRecord) error {
+	f.log("update:" + rec.City)
+	return nil
+}
+func (f *fakeAPI) SetClientStatus(ctx context.Context, id, status string) error {
+	f.log("status:" + status)
+	return nil
+}
+func (f *fakeAPI) Notes(ctx context.Context, clientID string) ([]coreclient.Note, error) {
+	return f.notes, nil
+}
+func (f *fakeAPI) WriteNote(ctx context.Context, clientID, kind, amends, day, body string) (string, error) {
+	f.log("note:" + kind + ":" + amends)
+	f.notes = append(f.notes, coreclient.Note{ID: "n" + kind, Kind: kind, AmendsNoteID: amends, SessionDate: day, Body: body, AuthorUserID: fakeClinician, CreatedAt: time.Now()})
+	return "n", nil
+}
+func (f *fakeAPI) CareTeam(ctx context.Context, clientID string) ([]coreclient.Member, error) {
+	return []coreclient.Member{{ID: "m1", ClinicianID: fakeClinician, ClientID: clientID, Pending: true}}, nil
+}
+func (f *fakeAPI) AddToCareTeam(ctx context.Context, clientID, clinicianID string) (string, error) {
+	f.log("team:" + clinicianID)
+	return "m2", nil
+}
+func (f *fakeAPI) EndCareTeam(ctx context.Context, memberID string) error {
+	f.log("end:" + memberID)
+	return nil
+}
+func (f *fakeAPI) PendingCareTeam(ctx context.Context) ([]coreclient.Member, error) {
+	return []coreclient.Member{{ID: "m1"}}, nil
+}
+func (f *fakeAPI) ScheduleRange(ctx context.Context, clinicianID string, from, to time.Time) (coreclient.Schedule, error) {
+	f.log("range:" + clinicianID)
+	start := time.Date(2026, 11, 23, 15, 0, 0, 0, time.UTC)
+	return coreclient.Schedule{Appointments: []coreclient.Appointment{{ID: "a1", ClinicianID: fakeClinician, ClientID: fakeClient,
+		TypeID: fakeType, Start: start, End: start.Add(50 * time.Minute), Status: "booked"}}}, nil
+}
+func (f *fakeAPI) Book(ctx context.Context, clinicianID, clientID, typeID string, start, end time.Time) (coreclient.Appointment, error) {
+	f.booked = append(f.booked, start, end)
+	return coreclient.Appointment{}, nil
+}
+func (f *fakeAPI) Move(ctx context.Context, id string, start, end time.Time) (coreclient.Appointment, error) {
+	f.log("move:" + id)
+	return coreclient.Appointment{}, nil
+}
+func (f *fakeAPI) Cancel(ctx context.Context, id string) (coreclient.Appointment, error) {
+	f.log("cancel:" + id)
+	return coreclient.Appointment{}, &coreclient.APIError{Status: 409}
+}
+func (f *fakeAPI) MarkAttendance(ctx context.Context, id string, attended bool) (coreclient.Appointment, error) {
+	return coreclient.Appointment{}, nil
+}
+func (f *fakeAPI) AppointmentTypes(ctx context.Context) ([]coreclient.AppointmentType, error) {
+	return []coreclient.AppointmentType{{ID: fakeType, Name: "SYNTH Session", Minutes: 50}}, nil
+}
+func (f *fakeAPI) KeyRegisterBegin(ctx context.Context) (json.RawMessage, error) {
+	return json.RawMessage(`{"publicKey":{"challenge":"AAAA"}}`), nil
+}
+func (f *fakeAPI) KeyRegisterFinish(ctx context.Context, name string, c json.RawMessage) (string, error) {
+	f.log("addkey:" + name)
+	return "k1", nil
+}
+func (f *fakeAPI) Keys(ctx context.Context) ([]coreclient.KeyInfo, error) {
+	return []coreclient.KeyInfo{{ID: "k1", Name: "SYNTH blue key", CreatedAt: time.Now()}}, nil
+}
+func (f *fakeAPI) RemoveKey(ctx context.Context, id string) error { f.log("rmkey:" + id); return nil }
+
+func send(h http.Handler, method, path string, form url.Values) *httptest.ResponseRecorder {
+	var r *http.Request
+	if form != nil {
+		r = httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	} else {
+		r = httptest.NewRequest(method, path, nil)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+func sendJSON(h http.Handler, path, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+func signedIn(t *testing.T, role string) (*liveHandler, *fakeAPI) {
+	t.Helper()
+	f := &fakeAPI{role: role}
+	h := newLiveHandler(f, time.UTC)
+	h.clock = func() time.Time { return time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC) }
+	if rec := send(h, http.MethodPost, "/signin", url.Values{"clinic": {fakeClinic}, "email": {"synth@example.test"}, "password": {"SYNTH-right"}}); rec.Header().Get("Location") != "/signin/second" {
+		t.Fatalf("password step went to %q", rec.Header().Get("Location"))
+	}
+	if rec := send(h, http.MethodPost, "/signin/code", url.Values{"code": {"123456"}}); rec.Header().Get("Location") != "/" {
+		t.Fatalf("code step went to %q: %s", rec.Header().Get("Location"), rec.Body.String())
+	}
+	return h, f
+}
+
+func TestSignInWithCode(t *testing.T) {
+	f := &fakeAPI{role: "admin"}
+	h := newLiveHandler(f, time.UTC)
+	if rec := send(h, http.MethodGet, "/", nil); rec.Header().Get("Location") != "/signin" {
+		t.Fatal("a signed-out window showed a page")
+	}
+	rec := send(h, http.MethodPost, "/signin", url.Values{"clinic": {fakeClinic}, "email": {"synth@example.test"}, "password": {"SYNTH-wrong"}})
+	if !strings.Contains(rec.Body.String(), "Sign-in failed") || strings.Contains(rec.Body.String(), "SYNTH-wrong") {
+		t.Fatal("a wrong password did not fail cleanly")
+	}
+	send(h, http.MethodPost, "/signin", url.Values{"clinic": {fakeClinic}, "email": {"synth@example.test"}, "password": {"SYNTH-right"}})
+	rec = send(h, http.MethodGet, "/signin/second", nil)
+	if !strings.Contains(rec.Body.String(), "Use security key") || !strings.Contains(rec.Body.String(), "6-digit code") {
+		t.Fatal("the second step does not offer both the key and the code")
+	}
+	rec = send(h, http.MethodPost, "/signin/code", url.Values{"code": {"000000"}})
+	if !strings.Contains(rec.Body.String(), "did not work") {
+		t.Fatal("a wrong code was not refused")
+	}
+	if rec := send(h, http.MethodPost, "/signin/code", url.Values{"code": {"123456"}}); rec.Header().Get("Location") != "/" {
+		t.Fatal("the right code did not sign in")
+	}
+	rec = send(h, http.MethodGet, "/", nil)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "SYNTH &lt;Alder&gt;") || !strings.Contains(rec.Body.String(), "waiting for the audit log") {
+		t.Fatalf("clients page = %d %s", rec.Code, rec.Body.String())
+	}
+	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self'") || strings.Contains(csp, "unsafe") {
+		t.Fatalf("CSP = %q", csp)
+	}
+	send(h, http.MethodPost, "/signout", url.Values{})
+	if rec := send(h, http.MethodGet, "/", nil); rec.Header().Get("Location") != "/signin" {
+		t.Fatal("sign out did not sign out")
+	}
+}
+
+func TestSignInWithKey(t *testing.T) {
+	f := &fakeAPI{role: "clinician"}
+	h := newLiveHandler(f, time.UTC)
+	if rec := sendJSON(h, "/signin/key/begin", "{}"); rec.Header().Get("Location") != "/signin" {
+		t.Fatal("key begin before the password step was not refused")
+	}
+	send(h, http.MethodPost, "/signin", url.Values{"clinic": {fakeClinic}, "email": {"synth@example.test"}, "password": {"SYNTH-right"}})
+	rec := sendJSON(h, "/signin/key/begin", "{}")
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "challenge") {
+		t.Fatalf("key begin = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := sendJSON(h, "/signin/key/finish", `{"id":"x"}`); rec.Code != 401 {
+		t.Fatalf("a refused key = %d", rec.Code)
+	}
+	if rec := sendJSON(h, "/signin/key/finish", `not json`); rec.Code != 400 {
+		t.Fatalf("a broken answer = %d", rec.Code)
+	}
+	f.keyOK = true
+	rec = sendJSON(h, "/signin/key/finish", `{"id":"x","response":{}}`)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"next":"/"`) || string(f.keyFinish) != `{"id":"x","response":{}}` {
+		t.Fatalf("key finish = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := send(h, http.MethodGet, "/", nil); rec.Code != 200 {
+		t.Fatal("the key did not sign in")
+	}
+}
+
+func TestChartNotesAndCareTeam(t *testing.T) {
+	h, f := signedIn(t, "clinician")
+	f.notes = []coreclient.Note{{ID: "n0", Kind: "session", SessionDate: "2026-11-20", Body: "SYNTH <b>note</b>", AuthorUserID: fakeClinician}}
+	rec := send(h, http.MethodGet, "/clients/"+fakeClient, nil)
+	body := rec.Body.String()
+	if rec.Code != 200 || !strings.Contains(body, "SYNTH &lt;b&gt;note&lt;/b&gt;") || !strings.Contains(body, "Save note") || !strings.Contains(body, "Add addendum") {
+		t.Fatalf("chart = %d %s", rec.Code, body)
+	}
+	if strings.Contains(body, "Add to care team") {
+		t.Fatal("a clinician was offered the care-team controls")
+	}
+	rec = send(h, http.MethodPost, "/clients/"+fakeClient+"/notes", url.Values{"session_date": {"2026-11-23"}, "body": {"SYNTH new note"}})
+	if !strings.HasPrefix(rec.Header().Get("Location"), "/clients/"+fakeClient) {
+		t.Fatalf("note save went to %q", rec.Header().Get("Location"))
+	}
+	send(h, http.MethodPost, "/clients/"+fakeClient+"/notes", url.Values{"amends": {"n0"}, "session_date": {"2026-11-20"}, "body": {"SYNTH fix"}})
+	if rec := send(h, http.MethodPost, "/clients/"+fakeClient+"/notes", url.Values{"body": {"  "}}); !strings.Contains(rec.Body.String(), "Write the note first") {
+		t.Fatal("an empty note was sent")
+	}
+	want := []string{"note:session:", "note:addendum:n0"}
+	got := strings.Join(f.calls, ",")
+	for _, w := range want {
+		if !strings.Contains(got, w) {
+			t.Errorf("calls %s lack %s", got, w)
+		}
+	}
+
+	ha, fa := signedIn(t, "admin")
+	body = send(ha, http.MethodGet, "/clients/"+fakeClient, nil).Body.String()
+	if !strings.Contains(body, "Add to care team") || strings.Contains(body, "Save note") {
+		t.Fatal("the admin's chart controls are wrong")
+	}
+	send(ha, http.MethodPost, "/clients/"+fakeClient+"/care-team", url.Values{"clinician_id": {fakeClinician}})
+	send(ha, http.MethodPost, "/clients/"+fakeClient+"/care-team/end", url.Values{"member_id": {"m1"}})
+	send(ha, http.MethodPost, "/clients/"+fakeClient+"/edit", url.Values{"legal_name": {"SYNTH Alder"}, "city": {"SYNTH City"}})
+	send(ha, http.MethodPost, "/clients/"+fakeClient+"/status", url.Values{"status": {"discharged"}})
+	send(ha, http.MethodPost, "/clients/new", url.Values{"legal_name": {"SYNTH New"}})
+	got = strings.Join(fa.calls, ",")
+	for _, w := range []string{"team:" + fakeClinician, "end:m1", "update:SYNTH City", "status:discharged", "create:SYNTH New"} {
+		if !strings.Contains(got, w) {
+			t.Errorf("calls %s lack %s", got, w)
+		}
+	}
+}
+
+func TestSchedule(t *testing.T) {
+	h, f := signedIn(t, "clinician")
+	rec := send(h, http.MethodGet, "/schedule?day=2026-11-23", nil)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "15:00 to 15:50") || !strings.Contains(rec.Body.String(), "SYNTH Session") {
+		t.Fatalf("schedule = %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(strings.Join(f.calls, ","), "range:"+fakeClinician) {
+		t.Fatal("a clinician's schedule did not default to their own")
+	}
+	send(h, http.MethodPost, "/appointments/book", url.Values{"day": {"2026-11-23"}, "client_id": {fakeClient}, "clinician_id": {fakeClinician},
+		"type_id": {fakeType}, "date": {"2026-11-24"}, "time": {"10:30"}})
+	if len(f.booked) != 2 || !f.booked[0].Equal(time.Date(2026, 11, 24, 10, 30, 0, 0, time.UTC)) || f.booked[1].Sub(f.booked[0]) != 50*time.Minute {
+		t.Fatalf("booked = %v", f.booked)
+	}
+	rec = send(h, http.MethodPost, "/appointments/a1/cancel", url.Values{"day": {"2026-11-23"}})
+	if loc := rec.Header().Get("Location"); !strings.Contains(loc, "error=") {
+		t.Fatalf("a refused cancel went to %q", loc)
+	}
+	rec = send(h, http.MethodPost, "/appointments/a1/move", url.Values{"day": {"2026-11-23"}, "date": {"2026-11-25"}, "time": {"09:00"}, "minutes": {"50"}})
+	if loc := rec.Header().Get("Location"); !strings.Contains(loc, "notice=Moved") {
+		t.Fatalf("move went to %q", loc)
+	}
+}
+
+func TestKeysPageAndSessionLoss(t *testing.T) {
+	h, f := signedIn(t, "admin")
+	if body := send(h, http.MethodGet, "/keys", nil).Body.String(); !strings.Contains(body, "SYNTH blue key") || !strings.Contains(body, "never") {
+		t.Fatalf("keys page = %s", body)
+	}
+	if rec := sendJSON(h, "/keys/finish", `{"name":"SYNTH red","credential":{"id":"x"}}`); rec.Code != 200 {
+		t.Fatalf("add key = %d", rec.Code)
+	}
+	send(h, http.MethodPost, "/keys/remove", url.Values{"id": {"k1"}})
+	if got := strings.Join(f.calls, ","); !strings.Contains(got, "addkey:SYNTH red") || !strings.Contains(got, "rmkey:k1") {
+		t.Fatalf("calls = %s", got)
+	}
+	// A cross-site post is refused before anything runs.
+	r := httptest.NewRequest(http.MethodPost, "/keys/remove", strings.NewReader("id=k1"))
+	r.Header.Set("Sec-Fetch-Site", "cross-site")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("cross-site post = %d", w.Code)
+	}
+	// The server ending the session sends the window back to sign-in.
+	f.failWith = &coreclient.APIError{Status: 401}
+	if rec := send(h, http.MethodGet, "/", nil); !strings.Contains(rec.Body.String(), "Sign in again") {
+		t.Fatal("a lost session did not go back to sign-in")
+	}
+	if rec := send(h, http.MethodGet, "/schedule", nil); rec.Header().Get("Location") != "/signin" {
+		t.Fatal("the window stayed signed in after the session ended")
+	}
+}

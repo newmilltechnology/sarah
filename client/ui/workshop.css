@@ -409,3 +409,120 @@ form.signout button {
     color: var(--nm-cream);
   }
 }
+
+/* Live window: forms, notes, the second sign-in step (finish line, 2026-11-20). */
+div.signin {
+  width: 340px;
+  margin: auto;
+}
+
+div.signin input,
+form.record input,
+form.record select,
+form.record textarea,
+form.inline input,
+form.inline select,
+#key-name {
+  font: inherit;
+  padding: 6px 9px;
+  border: 1px solid var(--nm-line);
+  border-radius: 7px;
+  background: var(--nm-black);
+  color: var(--nm-cream);
+}
+
+form.record label {
+  display: block;
+  margin: 8px 0;
+  color: var(--nm-muted);
+}
+
+form.record label input,
+form.record label select,
+form.record label textarea {
+  display: block;
+  width: 100%;
+  margin-top: 3px;
+  color: var(--nm-cream);
+}
+
+form.record label.check input {
+  display: inline;
+  width: auto;
+}
+
+form.inline {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  margin: 4px 6px 4px 0;
+}
+
+main button,
+div.signin button,
+a.button {
+  font: inherit;
+  font-weight: 600;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--nm-brass);
+  color: var(--nm-black);
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-block;
+}
+
+div.signin button {
+  width: 100%;
+  margin-top: 14px;
+}
+
+p.notice {
+  padding: 8px 12px;
+  border-radius: 7px;
+  background: var(--nm-brass-tint);
+  color: var(--nm-cream);
+}
+
+ul.list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 8px;
+}
+
+ul.list li {
+  padding: 5px 0;
+  border-bottom: 1px solid var(--nm-line);
+}
+
+section.panel.wide {
+  flex-basis: 100%;
+}
+
+article.note {
+  border-top: 1px solid var(--nm-line);
+  padding: 10px 0;
+}
+
+article.note header,
+div.addendum header {
+  color: var(--nm-muted);
+  font-size: 12px;
+}
+
+article.note p.body,
+div.addendum p.body {
+  white-space: pre-wrap;
+  margin: 6px 0;
+}
+
+div.addendum {
+  margin-left: 18px;
+  padding-left: 10px;
+  border-left: 2px solid var(--nm-brass-tint);
+}
+
+span.pill.pending {
+  background: var(--nm-brass-tint);
+}

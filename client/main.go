@@ -11,12 +11,9 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"newmill-platform/client/coreclient"
-	"newmill-platform/internal/modules/clientrecord/clientfixtures"
 )
 
 func main() {
-	recs := clientfixtures.Generate(1, 25, "SYNTH-tenant-preview")
-
 	serverURL := os.Getenv("NEWMILL_SERVER_URL")
 	if serverURL == "" {
 		serverURL = "https://127.0.0.1:8443"
@@ -47,7 +44,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	h := newSignedHandler(recs, cc)
+	h := newLiveHandler(cc, time.Local)
 
 	app := application.New(application.Options{
 		Name: "Bedstone",
@@ -57,7 +54,7 @@ func main() {
 		},
 	})
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  "Bedstone - preview (synthetic data)",
+		Title:  "Bedstone (synthetic data)",
 		Width:  1100,
 		Height: 720,
 		URL:    "/",

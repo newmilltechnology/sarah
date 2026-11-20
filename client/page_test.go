@@ -115,8 +115,10 @@ func TestWorkshopCSS(t *testing.T) {
 			}
 		}
 	}
+	// "white-space" is a layout property, not the colour.
+	cssText := strings.ReplaceAll(body, "white-space", "")
 	for _, bad := range []string{"url(", "@import", "white", "#B38B3A"} {
-		if strings.Contains(body, bad) {
+		if strings.Contains(cssText, bad) {
 			t.Fatalf("stylesheet contains forbidden %q", bad)
 		}
 	}
