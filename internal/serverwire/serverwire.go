@@ -24,6 +24,7 @@ import (
 	"newmill-platform/internal/modules/clientrecord/clientsvc"
 	"newmill-platform/internal/modules/clientrecord/notes"
 	"newmill-platform/internal/modules/clientrecord/notes/notespg"
+	"newmill-platform/internal/modules/payments"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/modules/scheduling/schedpg"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
@@ -125,6 +126,7 @@ func Deps(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger) (server.Deps
 func ModuleSettings() [][]settings.Def {
 	return [][]settings.Def{
 		reminders.Settings(),
+		payments.Settings(),
 		claims.Settings(),
 	}
 }
