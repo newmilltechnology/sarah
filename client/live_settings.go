@@ -121,6 +121,7 @@ type settingsView struct {
 	HIPAA     bool
 	Switches  []switchRow
 	SwitchErr string
+	Modules   []moduleGroup
 }
 
 func (h *liveHandler) settingsPage(w http.ResponseWriter, r *http.Request, errMsg, notice string) {
@@ -144,6 +145,11 @@ func (h *liveHandler) settingsPage(w http.ResponseWriter, r *http.Request, errMs
 			for _, info := range switchInfos {
 				v.Switches = append(v.Switches, switchRow{switchInfo: info, On: st.Switches[info.Name] != "lower", Locked: locked[info.Name]})
 			}
+		}
+	}
+	if v.IsAdmin {
+		if list, err := h.api.ModuleSettings(ctx); err == nil {
+			v.Modules = groupModules(list)
 		}
 	}
 	if notice == "" {
@@ -170,6 +176,27 @@ func (h *liveHandler) settingsAction(w http.ResponseWriter, r *http.Request, act
 		h.mu.Unlock()
 		saveTheme(path, t)
 		redirect(w, "/settings?notice="+url.QueryEscape("Colour scheme saved."))
+	case "module":
+		value := r.FormValue("value")
+		if r.FormValue("kind") == "bool" {
+			value = "false"
+			if r.FormValue("value") == "true" {
+				value = "true"
+			}
+		}
+		if err := h.api.SetModuleSetting(r.Context(), r.FormValue("key"), value); err != nil {
+			if h.signedOutOn(err) {
+				redirect(w, "/signin")
+				return
+			}
+			msg := friendly(err)
+			if api, ok := err.(*coreclient.APIError); ok && api.Status == http.StatusForbidden {
+				msg = "That setting is locked for this clinic."
+			}
+			h.settingsPage(w, r, msg, "")
+			return
+		}
+		redirect(w, "/settings?notice="+url.QueryEscape("Setting saved."))
 	case "switch":
 		level := "full"
 		if r.FormValue("on") != "yes" {
@@ -340,3 +367,21 @@ func (h *liveHandler) enroll(w http.ResponseWriter, r *http.Request) {
 }
 
 var _ = context.Background
+
+// moduleGroup is one module's settings on the Settings page.
+type moduleGroup struct {
+	Module string
+	Rows   []coreclient.ModuleSetting
+}
+
+// groupModules groups settings by module, in the server's key order.
+func groupModules(list []coreclient.ModuleSetting) []moduleGroup {
+	var out []moduleGroup
+	for _, s := range list {
+		if len(out) == 0 || out[len(out)-1].Module != s.Module {
+			out = append(out, moduleGroup{Module: s.Module})
+		}
+		out[len(out)-1].Rows = append(out[len(out)-1].Rows, s)
+	}
+	return out
+}

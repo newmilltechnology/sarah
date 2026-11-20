@@ -490,3 +490,29 @@ func (c *Client) SwitchSettings(ctx context.Context) (SwitchState, error) {
 	var out SwitchState
 	return out, c.call(ctx, http.MethodGet, "/v1/admin/switches", nil, nil, &out)
 }
+
+// ModuleSetting is one setting a module declared, with the clinic's value.
+type ModuleSetting struct {
+	Key     string   `json:"key"`
+	Module  string   `json:"module"`
+	Label   string   `json:"label"`
+	Help    string   `json:"help"`
+	Kind    string   `json:"kind"`
+	Value   string   `json:"value"`
+	Default string   `json:"default"`
+	Choices []string `json:"choices"`
+	Min     int      `json:"min"`
+	Max     int      `json:"max"`
+	Locked  bool     `json:"locked"`
+}
+
+// ModuleSettings lists every module setting (admin).
+func (c *Client) ModuleSettings(ctx context.Context) ([]ModuleSetting, error) {
+	var out []ModuleSetting
+	return out, c.call(ctx, http.MethodGet, "/v1/admin/settings", nil, nil, &out)
+}
+
+// SetModuleSetting changes one module setting (admin).
+func (c *Client) SetModuleSetting(ctx context.Context, key, value string) error {
+	return c.call(ctx, http.MethodPost, "/v1/admin/settings", map[string]string{"key": key, "value": value}, nil, nil)
+}

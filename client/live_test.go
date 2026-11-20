@@ -624,3 +624,29 @@ func TestStaffPageAndEnrollment(t *testing.T) {
 		t.Fatalf("finish = %s", body)
 	}
 }
+
+func (f *fakeAPI) ModuleSettings(ctx context.Context) ([]coreclient.ModuleSetting, error) {
+	return []coreclient.ModuleSetting{
+		{Key: "notes.cosign_required", Module: "notes", Label: "SYNTH co-sign", Kind: "bool", Value: "false"},
+		{Key: "notes.style", Module: "notes", Label: "SYNTH style", Kind: "choice", Value: "soap", Choices: []string{"soap", "dap"}},
+		{Key: "claims.payer", Module: "claims", Label: "SYNTH payer", Kind: "text", Value: "x", Locked: true},
+	}, nil
+}
+func (f *fakeAPI) SetModuleSetting(ctx context.Context, key, value string) error {
+	f.log("module:" + key + "=" + value)
+	return nil
+}
+
+func TestModuleSettingsSection(t *testing.T) {
+	h, f := signedIn(t, "admin")
+	body := send(h, http.MethodGet, "/settings", nil).Body.String()
+	for _, want := range []string{"<h2>notes</h2>", "<h2>claims</h2>", "SYNTH co-sign", `<option value="dap">dap</option>`, "locked</span> x"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("settings lacks %q", want)
+		}
+	}
+	send(h, http.MethodPost, "/settings/module", url.Values{"key": {"notes.cosign_required"}, "kind": {"bool"}, "value": {"true"}})
+	if !strings.Contains(strings.Join(f.calls, ","), "module:notes.cosign_required=true") {
+		t.Fatalf("calls = %v", f.calls)
+	}
+}

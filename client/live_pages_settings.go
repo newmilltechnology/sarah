@@ -31,6 +31,23 @@ func init() {
   </table>
   {{end}}
 </section>
+{{range $d.Modules}}<section class="panel settings-block">
+  <h2>{{.Module}}</h2>
+  <table class="switches">
+    <tbody>
+    {{range .Rows}}<tr>
+      <td><b>{{.Label}}</b>{{if .Help}}<br><span class="hint">{{.Help}}</span>{{end}}</td>
+      <td>{{if .Locked}}<span class="pill archived">locked</span> {{.Value}}{{else}}<form class="inline" method="post" action="/settings/module">
+        <input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="kind" value="{{.Kind}}">
+        {{if eq .Kind "bool"}}<select name="value"><option value="true"{{if eq .Value "true"}} selected{{end}}>on</option><option value="false"{{if eq .Value "false"}} selected{{end}}>off</option></select>
+        {{else if eq .Kind "choice"}}{{$v := .Value}}<select name="value">{{range .Choices}}<option value="{{.}}"{{if eq . $v}} selected{{end}}>{{.}}</option>{{end}}</select>
+        {{else if eq .Kind "int"}}<input type="number" name="value" value="{{.Value}}" min="{{.Min}}" max="{{.Max}}">
+        {{else}}<input name="value" value="{{.Value}}" maxlength="500">{{end}}
+        <button type="submit" class="quiet">Save</button></form>{{end}}</td>
+    </tr>{{end}}
+    </tbody>
+  </table>
+</section>{{end}}
 <section class="panel settings-block">
   <h2>Backup</h2>
   <p><a href="/backup">Backup</a>: the nightly encrypted copy, its folder, and Back up now.</p>

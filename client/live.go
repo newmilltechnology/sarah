@@ -72,6 +72,8 @@ type liveAPI interface {
 	StaffAction(ctx context.Context, id, action string) (*coreclient.SetupCode, error)
 	SetSwitch(ctx context.Context, name, level string) error
 	SwitchSettings(ctx context.Context) (coreclient.SwitchState, error)
+	ModuleSettings(ctx context.Context) ([]coreclient.ModuleSetting, error)
+	SetModuleSetting(ctx context.Context, key, value string) error
 	Backup(ctx context.Context) (coreclient.BackupStatus, error)
 	BackupNow(ctx context.Context) (coreclient.BackupStatus, error)
 	SetBackupFolder(ctx context.Context, dir string) (coreclient.BackupStatus, error)
