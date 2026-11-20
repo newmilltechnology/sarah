@@ -88,7 +88,7 @@ func setup(ctx context.Context, t *testing.T) (owner, app *pgxpool.Pool, fsys fu
 	}
 	t.Cleanup(app.Close)
 	return owner, app, func() error {
-		for i := 0; i < 6; i++ {
+		for i := 0; i < 8; i++ {
 			if _, err := migrate.Down(ctx, owner, merged); err != nil {
 				return err
 			}
@@ -156,6 +156,28 @@ func TestPropertyTablesLive(t *testing.T) {
 		VALUES ($1, $2, $3, $4, 'plumbing', 'urgent', 'SYNTH leak', 'open', true)`, uuid(t), a, unit, res)
 	mustOK("document", `INSERT INTO property_documents (id, tenant_id, owner_type, owner_id, title, kind, content_type, size_bytes, sha256, content_enc, synthetic)
 		VALUES ($1, $2, 'lease', $3, 'SYNTH lease', 'lease', 'application/pdf', 3, repeat('ab', 32), '\x00'::bytea, true)`, uuid(t), a, lease)
+	// Request flow v2.
+	vendor, vendorB := uuid(t), uuid(t)
+	mustOK("vendor", `INSERT INTO property_vendors (id, tenant_id, name, trade, synthetic) VALUES ($1, $2, 'SYNTH Pipes Co', 'plumbing', true)`, vendor, a)
+	if err := exec(ctx, app, b, `INSERT INTO property_vendors (id, tenant_id, name, trade, synthetic) VALUES ($1, $2, 'SYNTH B Co', 'other', true)`, vendorB, b); err != nil {
+		t.Fatalf("vendor b: %v", err)
+	}
+	mustOK("pending request", `INSERT INTO property_requests (id, tenant_id, unit_id, category, priority, summary, status, synthetic)
+		VALUES ($1, $2, $3, 'plumbing', 'normal', 'SYNTH drip', 'pending', true)`, uuid(t), a, unit)
+	mustFail("pending with a vendor", a, `INSERT INTO property_requests (id, tenant_id, unit_id, category, priority, summary, status, assignee_vendor_id, synthetic)
+		VALUES ($1, $2, $3, 'plumbing', 'normal', 'SYNTH drip', 'pending', $4, true)`, uuid(t), a, unit, vendor)
+	mustFail("pending emergency", a, `INSERT INTO property_requests (id, tenant_id, unit_id, category, priority, summary, status, emergency, synthetic)
+		VALUES ($1, $2, $3, 'plumbing', 'urgent', 'SYNTH flood', 'pending', true, true)`, uuid(t), a, unit)
+	mustOK("open with a vendor", `INSERT INTO property_requests (id, tenant_id, unit_id, category, priority, summary, status, assignee_vendor_id, synthetic)
+		VALUES ($1, $2, $3, 'plumbing', 'normal', 'SYNTH drip', 'open', $4, true)`, uuid(t), a, unit, vendor)
+	mustFail("another tenant's vendor", a, `INSERT INTO property_requests (id, tenant_id, unit_id, category, priority, summary, status, assignee_vendor_id, synthetic)
+		VALUES ($1, $2, $3, 'plumbing', 'normal', 'SYNTH drip', 'open', $4, true)`, uuid(t), a, unit, vendorB)
+	mustFail("declined without a reason", a, `INSERT INTO property_requests (id, tenant_id, unit_id, category, priority, summary, status, closed_at, synthetic)
+		VALUES ($1, $2, $3, 'plumbing', 'low', 'SYNTH drip', 'declined', now(), true)`, uuid(t), a, unit)
+	mustOK("declined with a reason", `INSERT INTO property_requests (id, tenant_id, unit_id, category, priority, summary, status, closed_at, decline_reason, synthetic)
+		VALUES ($1, $2, $3, 'plumbing', 'low', 'SYNTH drip', 'declined', now(), 'SYNTH resident responsibility', true)`, uuid(t), a, unit)
+	mustFail("declined not closed", a, `INSERT INTO property_requests (id, tenant_id, unit_id, category, priority, summary, status, decline_reason, synthetic)
+		VALUES ($1, $2, $3, 'plumbing', 'low', 'SYNTH drip', 'declined', 'SYNTH no', true)`, uuid(t), a, unit)
 	// newmill_app may not delete, nor change the append-only tables.
 	mustFail("delete property", a, `DELETE FROM properties WHERE id = $1`, prop)
 	mustFail("update lease residents", a, `UPDATE property_lease_residents SET position = 1`)

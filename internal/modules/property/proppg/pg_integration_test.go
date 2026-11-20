@@ -284,6 +284,51 @@ func TestStoreLive(t *testing.T) {
 		t.Fatalf("all requests %+v", rs)
 	}
 
+	// Request flow v2: vendors, assignees checked against the tenant.
+	vendor := property.Vendor{ID: newID(t), TenantID: a, Name: "SYNTH Pipes Co", Trade: property.Plumbing, Synthetic: true, CreatedAt: synthNow}
+	want(t, "vendor", s.InsertVendor(ctx, vendor, e.userA), nil)
+	vendorB := property.Vendor{ID: newID(t), TenantID: b, Name: "SYNTH B Co", Trade: property.OtherCategory, Synthetic: true, CreatedAt: synthNow}
+	want(t, "vendor b", s.InsertVendor(ctx, vendorB, ""), nil)
+	vendor.Archived = true
+	want(t, "archive vendor", s.UpdateVendor(ctx, vendor), nil)
+	if got, err := s.GetVendor(ctx, a, vendor.ID); err != nil || !got.Archived {
+		t.Fatalf("vendor %+v %v", got, err)
+	}
+	if vs, _ := s.ListVendors(ctx, a); len(vs) != 1 {
+		t.Fatalf("vendors %d", len(vs))
+	}
+	if ok, err := s.StaffAssignable(ctx, a, e.userA); err != nil || !ok {
+		t.Fatalf("admin assignable %v %v", ok, err)
+	}
+	if ok, _ := s.StaffAssignable(ctx, b, e.userA); ok {
+		t.Fatal("another tenant's user assignable")
+	}
+	pend := property.Request{ID: newID(t), TenantID: a, UnitID: unitID, Category: property.Plumbing, Priority: property.Normal,
+		Summary: "SYNTH drip", Status: property.Pending, Synthetic: true, CreatedAt: synthNow, UpdatedAt: synthNow}
+	want(t, "pending request", s.InsertRequest(ctx, pend, e.userA), nil)
+	appr := pend
+	appr.Status, appr.AssigneeVendorID = property.Open, vendorB.ID
+	want(t, "assign other tenant's vendor", s.UpdateRequest(ctx, appr, property.Pending), propsvc.ErrNotFound)
+	appr.AssigneeVendorID = vendor.ID
+	want(t, "approve to vendor", s.UpdateRequest(ctx, appr, property.Pending), nil)
+	re := appr
+	re.AssigneeVendorID, re.AssigneeUserID = "", e.userA
+	want(t, "reassign to staff", s.UpdateRequest(ctx, re, property.Open), nil)
+	if got, err := s.GetRequest(ctx, a, re.ID); err != nil || got.AssigneeUserID != e.userA || got.AssigneeVendorID != "" {
+		t.Fatalf("reassigned %+v %v", got, err)
+	}
+	dec := property.Request{ID: newID(t), TenantID: a, UnitID: unitID, Category: property.Pest, Priority: property.Low,
+		Summary: "SYNTH ants", Status: property.Pending, Synthetic: true, CreatedAt: synthNow, UpdatedAt: synthNow}
+	want(t, "pending request 2", s.InsertRequest(ctx, dec, e.userA), nil)
+	dec.Status, dec.DeclineReason, dec.ClosedAt = property.Declined, "SYNTH resident to handle", &at
+	want(t, "decline", s.UpdateRequest(ctx, dec, property.Pending), nil)
+	if got, _ := s.GetRequest(ctx, a, dec.ID); got.DeclineReason != dec.DeclineReason {
+		t.Fatalf("decline reason %q", got.DeclineReason)
+	}
+	em := property.Request{ID: newID(t), TenantID: a, UnitID: unitID, Category: property.Plumbing, Priority: property.Urgent,
+		Summary: "SYNTH flood", Status: property.Open, Emergency: true, AssigneeUserID: newID(t), Synthetic: true, CreatedAt: synthNow, UpdatedAt: synthNow}
+	want(t, "unknown staff", s.InsertRequest(ctx, em, e.userA), propsvc.ErrNotFound)
+
 	// Documents: sealed at rest, opened and checked on read.
 	content := []byte("SYNTH lease text\n")
 	doc := synthDocument(a, l1, newID(t), content)

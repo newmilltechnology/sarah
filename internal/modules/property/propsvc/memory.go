@@ -23,6 +23,8 @@ type MemoryStore struct {
 	payments   map[string]property.Payment
 	refundKeys map[string]bool
 	requests   map[string]property.Request
+	vendors    map[string]property.Vendor
+	staff      map[string]string // user id -> tenant id, for StaffAssignable
 	documents  map[string]property.Document
 	content    map[string][]byte
 	seq        int64
@@ -38,6 +40,7 @@ func NewMemoryStore() *MemoryStore {
 		residents: map[string]property.Resident{}, leases: map[string]property.Lease{},
 		charges: map[string]property.Charge{}, payments: map[string]property.Payment{},
 		refundKeys: map[string]bool{}, requests: map[string]property.Request{},
+		vendors: map[string]property.Vendor{}, staff: map[string]string{},
 		documents: map[string]property.Document{}, content: map[string][]byte{}, order: map[string]int64{},
 	}
 }
@@ -524,6 +527,9 @@ func (m *MemoryStore) InsertRequest(ctx context.Context, r property.Request, by 
 			return ErrNotFound
 		}
 	}
+	if !m.assigneeOK(r) {
+		return ErrNotFound
+	}
 	if _, ok := m.requests[r.ID]; ok {
 		return ErrDuplicate
 	}
@@ -557,8 +563,12 @@ func (m *MemoryStore) UpdateRequest(ctx context.Context, r property.Request, fro
 	if old.Status != from {
 		return ErrConflict
 	}
+	if !m.assigneeOK(r) {
+		return ErrNotFound
+	}
 	old.Status, old.Priority, old.ScheduledFor, old.ClosedAt, old.Details, old.UpdatedAt =
 		r.Status, r.Priority, r.ScheduledFor, r.ClosedAt, r.Details, r.UpdatedAt
+	old.AssigneeUserID, old.AssigneeVendorID, old.DeclineReason = r.AssigneeUserID, r.AssigneeVendorID, r.DeclineReason
 	m.requests[r.ID] = old
 	return nil
 }
@@ -614,4 +624,94 @@ func (m *MemoryStore) ListDocuments(ctx context.Context, tenantID string, owner 
 		}
 	}
 	return byOrder(m, out, func(d property.Document) string { return d.ID }, true), nil
+}
+
+// assigneeOK reports whether r's assignee, if any, is the tenant's. The
+// caller holds m.mu.
+func (m *MemoryStore) assigneeOK(r property.Request) bool {
+	if r.AssigneeUserID != "" && m.staff[r.AssigneeUserID] != r.TenantID {
+		return false
+	}
+	if r.AssigneeVendorID != "" {
+		if v, ok := m.vendors[r.AssigneeVendorID]; !ok || v.TenantID != r.TenantID {
+			return false
+		}
+	}
+	return true
+}
+
+// AddStaff marks userID as a maintenance tech (or admin) of tenantID, for
+// StaffAssignable. The core's users stand behind it in production.
+func (m *MemoryStore) AddStaff(tenantID, userID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.staff[userID] = tenantID
+}
+
+// StaffAssignable implements Store.
+func (m *MemoryStore) StaffAssignable(ctx context.Context, tenantID, userID string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.staff[userID] == tenantID && tenantID != "", nil
+}
+
+// InsertVendor implements Store.
+func (m *MemoryStore) InsertVendor(ctx context.Context, v property.Vendor, by string) error {
+	if err := v.Validate(); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.vendors[v.ID]; ok {
+		return ErrDuplicate
+	}
+	m.vendors[v.ID] = v
+	m.mark(v.ID)
+	return nil
+}
+
+// UpdateVendor implements Store.
+func (m *MemoryStore) UpdateVendor(ctx context.Context, v property.Vendor) error {
+	if err := v.Validate(); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	old, ok := m.vendors[v.ID]
+	if !ok || old.TenantID != v.TenantID {
+		return ErrNotFound
+	}
+	v.CreatedAt, v.Synthetic = old.CreatedAt, old.Synthetic
+	m.vendors[v.ID] = v
+	return nil
+}
+
+// GetVendor implements Store.
+func (m *MemoryStore) GetVendor(ctx context.Context, tenantID, id string) (property.Vendor, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	v, ok := m.vendors[id]
+	if !ok || v.TenantID != tenantID {
+		return property.Vendor{}, ErrNotFound
+	}
+	return v, nil
+}
+
+// ListVendors implements Store, by name.
+func (m *MemoryStore) ListVendors(ctx context.Context, tenantID string) ([]property.Vendor, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []property.Vendor
+	for _, v := range m.vendors {
+		if v.TenantID == tenantID {
+			out = append(out, v)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, nil
 }

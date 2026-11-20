@@ -24,6 +24,7 @@ const (
 	ObjectPayment  = "property_payment"
 	ObjectRequest  = "property_request"
 	ObjectDocument = "property_document"
+	ObjectVendor   = "property_vendor"
 )
 
 // Audit actions. Ids only: no name, address, amount, token or text ever
@@ -51,6 +52,12 @@ const (
 	ActionDocumentAdd    = "property.document_add"
 	ActionDocumentRead   = "property.document_read"
 	ActionRentPost       = "property.rent_post"
+	ActionRequestApprove = "property.request_approve"
+	ActionRequestDecline = "property.request_decline"
+	ActionRequestAssign  = "property.request_assign"
+	ActionVendorCreate   = "property.vendor_create"
+	ActionVendorUpdate   = "property.vendor_update"
+	ActionVendorRead     = "property.vendor_read"
 )
 
 // Audit outcomes.

@@ -480,6 +480,8 @@ func (h *liveHandler) signedIn(w http.ResponseWriter, r *http.Request) {
 		h.keyAction(w, r, strings.TrimPrefix(path, "/keys/"))
 	case path == "/portal" || strings.HasPrefix(path, "/portal/"):
 		h.portalRoutes(w, r)
+	case path == "/property" || strings.HasPrefix(path, "/property/"):
+		h.propertyRoutes(w, r)
 	case strings.HasPrefix(path, "/visit/"):
 		h.visitRoutes(w, r)
 	default:

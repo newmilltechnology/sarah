@@ -12,6 +12,7 @@ const (
 	paymentPrefix  = "property.payment."
 	requestPrefix  = "property.request."
 	documentPrefix = "property.document."
+	vendorPrefix   = "property.vendor."
 	settingsPrefix = "property.settings."
 )
 
@@ -31,7 +32,9 @@ var (
 	paymentFields = []string{"id", "tenant_id", "lease_id", "resident_id", "amount", "method", "status",
 		"processor_ref", "idempotency_key", "refunded", "synthetic", "created_at", "updated_at"}
 	requestFields = []string{"id", "tenant_id", "unit_id", "resident_id", "category", "priority", "summary",
-		"details", "status", "scheduled_for", "closed_at", "synthetic", "created_at", "updated_at"}
+		"details", "status", "scheduled_for", "closed_at", "emergency", "assignee_user_id", "assignee_vendor_id",
+		"decline_reason", "synthetic", "created_at", "updated_at"}
+	vendorFields   = []string{"id", "tenant_id", "name", "trade", "phone", "email", "archived", "synthetic", "created_at"}
 	documentFields = []string{"id", "tenant_id", "owner_type", "owner_id", "title", "kind", "content_type",
 		"size", "sha256", "synthetic", "created_at"}
 	settingsFields = []string{"enabled", "rent_due_day", "grace_days", "late_fee", "reminder_days_before",
@@ -61,6 +64,7 @@ func allFields() []classedField {
 		{paymentPrefix, paymentFields, phiguard.P1},
 		{requestPrefix, requestFields, phiguard.P1},
 		{documentPrefix, documentFields, phiguard.P1},
+		{vendorPrefix, vendorFields, phiguard.P0},
 		{settingsPrefix, settingsFields, phiguard.P0},
 	} {
 		for _, f := range g.fields {

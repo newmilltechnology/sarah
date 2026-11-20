@@ -46,7 +46,9 @@ type RequestStatus string
 
 // The statuses of a request.
 const (
-	Open       RequestStatus = "open"
+	Pending    RequestStatus = "pending"  // waiting for the administrator's approval
+	Declined   RequestStatus = "declined" // refused, with a reason the resident sees
+	Open       RequestStatus = "open"     // approved, not yet scheduled
 	Scheduled  RequestStatus = "scheduled"
 	InProgress RequestStatus = "in_progress"
 	Done       RequestStatus = "done"
@@ -55,19 +57,20 @@ const (
 
 func (s RequestStatus) valid() bool {
 	switch s {
-	case Open, Scheduled, InProgress, Done, Cancelled:
+	case Pending, Declined, Open, Scheduled, InProgress, Done, Cancelled:
 		return true
 	}
 	return false
 }
 
 // Closed reports whether s is final.
-func (s RequestStatus) Closed() bool { return s == Done || s == Cancelled }
+func (s RequestStatus) Closed() bool { return s == Done || s == Cancelled || s == Declined }
 
 // ErrInvalidRequestTransition is the single error RequestTransition returns.
 var ErrInvalidRequestTransition = errors.New("property: invalid request status transition")
 
 var requestMoves = map[RequestStatus]map[RequestStatus]bool{
+	Pending:    {Open: true, Declined: true, Cancelled: true},
 	Open:       {Scheduled: true, InProgress: true, Done: true, Cancelled: true},
 	Scheduled:  {Open: true, InProgress: true, Done: true, Cancelled: true},
 	InProgress: {Scheduled: true, Done: true},
@@ -75,11 +78,12 @@ var requestMoves = map[RequestStatus]map[RequestStatus]bool{
 
 // RequestTransition allows:
 //
+//	pending     -> open (approved), declined, cancelled
 //	open        -> scheduled, in_progress, done, cancelled
 //	scheduled   -> open, in_progress, done, cancelled
 //	in_progress -> scheduled, done
 //
-// Done and cancelled are final.
+// Declined, done and cancelled are final.
 func RequestTransition(from, to RequestStatus) error {
 	if !requestMoves[from][to] {
 		return ErrInvalidRequestTransition
@@ -101,10 +105,20 @@ type Request struct {
 	Details      string // up to 2,000 characters, may be empty
 	Status       RequestStatus
 	ScheduledFor *time.Time // set with scheduled
-	ClosedAt     *time.Time // set with done or cancelled
-	Synthetic    bool
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	ClosedAt     *time.Time // set with declined, done or cancelled
+	// Emergency requests skip approval: they start open.
+	Emergency bool
+	// The one assigned to do the work: a staff user (a maintenance tech or
+	// the administrator) or an approved vendor, never both. Empty while
+	// pending.
+	AssigneeUserID   string // uuid
+	AssigneeVendorID string // uuid
+	// DeclineReason is set exactly when declined, 1 to 500 characters; the
+	// resident sees it.
+	DeclineReason string
+	Synthetic     bool
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 // Validate checks r. Its error names the field, never its value.
@@ -128,6 +142,18 @@ func (r Request) Validate() error {
 		return fieldErr("details")
 	case !r.Status.valid():
 		return fieldErr("status")
+	case r.AssigneeUserID != "" && !ids.IsUUID(r.AssigneeUserID):
+		return fieldErr("assignee_user_id")
+	case r.AssigneeVendorID != "" && !ids.IsUUID(r.AssigneeVendorID):
+		return fieldErr("assignee_vendor_id")
+	case r.AssigneeUserID != "" && r.AssigneeVendorID != "":
+		return fieldErr("assignee")
+	case r.Status == Pending && (r.AssigneeUserID != "" || r.AssigneeVendorID != "" || r.Emergency):
+		return fieldErr("status")
+	case (r.Status == Declined) != (r.DeclineReason != ""):
+		return fieldErr("decline_reason")
+	case r.DeclineReason != "" && !text(r.DeclineReason, 1, 500):
+		return fieldErr("decline_reason")
 	case (r.Status == Scheduled) != (r.ScheduledFor != nil):
 		return fieldErr("scheduled_for")
 	case r.Status.Closed() != (r.ClosedAt != nil):
@@ -139,3 +165,6 @@ func (r Request) Validate() error {
 	}
 	return nil
 }
+
+// Assigned reports whether someone is assigned to do the work.
+func (r Request) Assigned() bool { return r.AssigneeUserID != "" || r.AssigneeVendorID != "" }

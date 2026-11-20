@@ -376,6 +376,7 @@ func TestFieldTablesMatchStructs(t *testing.T) {
 		{reflect.TypeOf(Payment{}), paymentFields},
 		{reflect.TypeOf(Request{}), requestFields},
 		{reflect.TypeOf(Document{}), documentFields},
+		{reflect.TypeOf(Vendor{}), vendorFields},
 		{reflect.TypeOf(Config{}), settingsFields},
 	} {
 		if tc.typ.NumField() != len(tc.fields) {
@@ -407,7 +408,7 @@ func TestRegisterFieldsAndManifest(t *testing.T) {
 	for _, n := range FieldNames() {
 		c, ok := phiguard.ClassOf(n)
 		want := phiguard.P1
-		for _, p0 := range []string{propertyPrefix, unitPrefix, settingsPrefix} {
+		for _, p0 := range []string{propertyPrefix, unitPrefix, settingsPrefix, vendorPrefix} {
 			if strings.HasPrefix(n, p0) {
 				want = phiguard.P0
 			}

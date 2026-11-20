@@ -80,11 +80,22 @@ type Store interface {
 	InsertRequest(ctx context.Context, r property.Request, by string) error
 	GetRequest(ctx context.Context, tenantID, id string) (property.Request, error)
 	// UpdateRequest saves status, priority, scheduled_for, closed_at,
-	// details and updated_at, only while the stored status is still from.
-	// ErrConflict when it has moved on.
+	// details, the assignee, decline_reason and updated_at, only while the
+	// stored status is still from. ErrConflict when it has moved on;
+	// ErrNotFound for an assignee that is not one of the tenant's.
 	UpdateRequest(ctx context.Context, r property.Request, from property.RequestStatus) error
 	// ListRequests returns requests newest first; open only when openOnly.
 	ListRequests(ctx context.Context, tenantID string, openOnly bool) ([]property.Request, error)
+
+	InsertVendor(ctx context.Context, v property.Vendor, by string) error
+	// UpdateVendor saves name, trade, contact details and archived.
+	UpdateVendor(ctx context.Context, v property.Vendor) error
+	GetVendor(ctx context.Context, tenantID, id string) (property.Vendor, error)
+	// ListVendors returns the tenant's vendors by name.
+	ListVendors(ctx context.Context, tenantID string) ([]property.Vendor, error)
+	// StaffAssignable reports whether userID is an enabled user of the
+	// tenant who may be assigned repairs: a maintenance tech or an admin.
+	StaffAssignable(ctx context.Context, tenantID, userID string) (bool, error)
 
 	// InsertDocument saves a document and its bytes; the store seals the
 	// bytes before they reach the database.

@@ -376,6 +376,20 @@ func TestMaintenanceRequests(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenRequest: %v", err)
 	}
+	if r.Status != property.Pending {
+		t.Fatalf("new request is %s, want pending", r.Status)
+	}
+	if _, err := f.svc.MoveRequest(ctx, desk, r.ID, RequestMove{To: property.Open}); code(err) != phiguard.ErrInvalid {
+		t.Errorf("approved by a move: %v", err)
+	}
+	f.store.AddStaff(synthTenant, synthDesk)
+	if _, err := f.svc.ApproveRequest(ctx, desk, r.ID, Assignee{UserID: synthDesk}); code(err) != phiguard.ErrForbidden {
+		t.Errorf("front desk approved: %v", err)
+	}
+	r, err = f.svc.ApproveRequest(ctx, admin, r.ID, Assignee{UserID: synthDesk})
+	if err != nil || r.Status != property.Open || r.AssigneeUserID != synthDesk {
+		t.Fatalf("approve: %+v %v", r, err)
+	}
 	if _, err := f.svc.MoveRequest(ctx, desk, r.ID, RequestMove{To: property.Scheduled}); code(err) != phiguard.ErrInvalid {
 		t.Errorf("scheduled without a time: %v", err)
 	}

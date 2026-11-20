@@ -43,7 +43,7 @@ func TestVersionsInRangeAndPaired(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FromFS: %v", err)
 	}
-	want := []string{"properties_units", "residents", "leases", "rent_ledger", "maintenance", "documents"}
+	want := []string{"properties_units", "residents", "leases", "rent_ledger", "maintenance", "documents", "vendors", "request_flow"}
 	if len(migs) != len(want) {
 		t.Fatalf("%d migrations, want %d", len(migs), len(want))
 	}
@@ -90,8 +90,8 @@ func TestEveryTableIsTenantIsolated(t *testing.T) {
 			}
 		}
 	}
-	if tables != 10 {
-		t.Errorf("%d tables, want 10", tables)
+	if tables != 11 {
+		t.Errorf("%d tables, want 11", tables)
 	}
 }
 
@@ -135,7 +135,7 @@ func TestMergesWithCore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FromFS: %v", err)
 	}
-	if last := migs[len(migs)-1]; last.Version != 10006 {
+	if last := migs[len(migs)-1]; last.Version != 10008 {
 		t.Errorf("last merged version %d", last.Version)
 	}
 }
