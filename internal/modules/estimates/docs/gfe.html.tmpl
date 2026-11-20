@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Good Faith Estimate</title>
+<style>{{css}}</style>
+</head>
+<body>
+<h1>Good Faith Estimate</h1>
+<div class="clinic">
+<p><strong>{{.Clinic.LegalName}}</strong></p>
+{{range .Clinic.AddressLines}}<p>{{.}}</p>
+{{end}}{{if .Clinic.Phone}}<p>Phone: {{.Clinic.Phone}}</p>
+{{end}}<p>NPI: {{.Clinic.NPI}} &middot; TIN: {{.Clinic.TIN}}</p>
+</div>
+
+<h2>Patient</h2>
+<p>Name: {{.ClientName}}</p>
+<p>Date of birth: {{date .ClientDOB}}</p>
+
+<h2>Primary service</h2>
+<p>{{.PrimaryService}}</p>
+{{with .ScheduledOn}}<p>Scheduled for {{date .}}</p>
+{{end}}{{with .Recurring}}<p>This estimate covers {{.Count}} sessions, one every {{every .Every}}, from {{date .From}} to {{date .To}}.</p>
+{{end}}
+<h2>Diagnosis codes</h2>
+{{if .Diagnoses}}<p>{{join .Diagnoses ", "}}</p>{{else}}<p>None listed</p>{{end}}
+
+<h2>Estimated charges</h2>
+{{range .Groups}}<h3>{{.Provider.Name}}{{if .Licence}}, {{.Licence}}{{end}}</h3>
+<p>NPI: {{.Provider.NPI}} &middot; Location: {{join $.Clinic.AddressLines ", "}}</p>
+<table>
+<thead><tr><th>Service code</th><th>Modifiers</th><th>Description</th><th>Diagnosis codes</th><th class="n">Units</th><th class="n">Price per unit</th><th class="n">Estimated charge</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr><td>{{.Code}}</td><td>{{.Modifiers}}</td><td>{{.Label}}</td><td>{{.Diagnoses}}</td><td class="n">{{.Units}}</td><td class="n">{{money .UnitCents}}</td><td class="n">{{money .TotalCents}}</td></tr>
+{{end}}<tr class="total"><td colspan="6">Subtotal</td><td class="n">{{money .TotalCents}}</td></tr>
+</tbody>
+</table>
+{{end}}<table>
+<tbody><tr class="total"><td>Total estimated charges</td><td class="n">{{money .TotalCents}}</td></tr></tbody>
+</table>
+
+<h2>Items or services scheduled separately</h2>
+<div class="disclaimers">
+<p>{{.Separate}}</p>
+<p>None at this time.</p>
+</div>
+
+<h2>Disclaimers</h2>
+<div class="disclaimers">
+<p>{{.Other}}</p>
+<p>{{.Estimate}}</p>
+<p>{{.Dispute}}</p>
+<p>{{.Contract}}</p>
+<p>{{.Keep}}</p>
+</div>
+
+<footer>
+<p>Issued {{date .IssuedOn}} &middot; Estimate {{short .ID}}</p>
+</footer>
+</body>
+</html>

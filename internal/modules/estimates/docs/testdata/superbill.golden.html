@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Superbill</title>
+<style>@page { margin: 0.6in; }
+body { background: #fff; color: #000; font: 11pt/1.4 "Segoe UI", Arial, Helvetica, sans-serif; margin: 0; }
+h1 { font-size: 18pt; margin: 0 0 4pt; }
+h2 { font-size: 12pt; margin: 14pt 0 4pt; border-bottom: 1px solid #000; padding-bottom: 2pt; }
+h3 { font-size: 11pt; margin: 10pt 0 2pt; }
+p { margin: 4pt 0; }
+.clinic { margin-bottom: 8pt; }
+.clinic p { margin: 0; }
+table { border-collapse: collapse; width: 100%; margin: 4pt 0; }
+th, td { border: 1px solid #000; padding: 3pt 5pt; text-align: left; vertical-align: top; }
+th { font-weight: 600; }
+td.n, th.n { text-align: right; white-space: nowrap; }
+tr { page-break-inside: avoid; }
+.total td { font-weight: 600; }
+.disclaimers p { margin: 6pt 0; }
+footer { margin-top: 16pt; font-size: 9pt; }
+</style>
+</head>
+<body>
+<h1>Superbill (statement for insurance reimbursement)</h1>
+<div class="clinic">
+<p><strong>SYNTH Counseling LLC</strong></p>
+<p>1 SYNTH Way</p>
+<p>Suite 2</p>
+<p>Testville, ST 00000</p>
+<p>Phone: 555-0100</p>
+<p>NPI: 1000000004 &middot; TIN: 00-0000001</p>
+</div>
+
+<h2>Patient</h2>
+<p>Name: SYNTH Avery Quill</p>
+<p>Date of birth: April 2, 1990</p>
+<p>Address: 9 SYNTH Lane, Testville, ST 00000</p>
+
+<h2>Period</h2>
+<p>December 1, 2026 to December 31, 2026</p>
+
+<h2>Diagnosis codes</h2>
+<table>
+<thead><tr><th class="n">#</th><th>ICD-10-CM</th></tr></thead>
+<tbody>
+<tr><td class="n">1</td><td>F41.1</td></tr>
+</tbody>
+</table>
+
+<h2>Services</h2>
+<table>
+<thead><tr><th>Date of service</th><th>Place of service</th><th>Service code</th><th>Modifiers</th><th>Description</th><th>Diagnosis pointers</th><th class="n">Units</th><th class="n">Charge</th><th class="n">Paid</th><th>Rendering provider</th></tr></thead>
+<tbody>
+<tr><td>December 1, 2026</td><td>10</td><td>90837</td><td>95</td><td>Individual therapy, 53&#43; minutes</td><td>1</td><td class="n">1</td><td class="n">$150.00</td><td class="n">$150.00</td><td>SYNTH Robin Ash, NPI 1234567893</td></tr>
+<tr><td>December 8, 2026</td><td>10</td><td>90837</td><td>95</td><td>Individual therapy, 53&#43; minutes</td><td>1</td><td class="n">1</td><td class="n">$150.00</td><td class="n">$50.00</td><td>SYNTH Robin Ash, NPI 1234567893</td></tr>
+<tr><td>December 15, 2026</td><td>10</td><td>90837</td><td>95</td><td>Individual therapy, 53&#43; minutes</td><td>1</td><td class="n">1</td><td class="n">$150.00</td><td class="n">$150.00</td><td>SYNTH Jordan Birch, NPI 1999999992</td></tr>
+</tbody>
+</table>
+<table>
+<tbody>
+<tr class="total"><td>Total charges</td><td class="n">$450.00</td></tr>
+<tr class="total"><td>Total paid</td><td class="n">$350.00</td></tr>
+<tr class="total"><td>Balance</td><td class="n">$100.00</td></tr>
+</tbody>
+</table>
+
+<p>This statement is provided so you may request reimbursement from your health plan. Payment was made directly to the provider.</p>
+
+<footer>
+<p>Issued January 2, 2027 &middot; Statement 5f0c2d3e</p>
+</footer>
+</body>
+</html>

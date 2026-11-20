@@ -24,6 +24,7 @@ import (
 	"newmill-platform/internal/modules/clientrecord/clientsvc"
 	"newmill-platform/internal/modules/clientrecord/notes"
 	"newmill-platform/internal/modules/clientrecord/notes/notespg"
+	"newmill-platform/internal/modules/estimates"
 	"newmill-platform/internal/modules/payments"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/modules/scheduling/schedpg"
@@ -130,8 +131,16 @@ func ModuleSettings() [][]settings.Def {
 		payments.Settings(),
 		claims.Settings(),
 		telehealth.Settings(),
+		estimates.Settings(),
 	}
 }
 
 // The scheduling catalog gives a system job each clinician's time zone.
 var _ schedsvc.Zones = (*catalogpg.Store)(nil)
+
+// Jobs is every module's periodic background job. A module adds its own
+// line here; it may use the concrete services in deps.Data (for example
+// deps.Data.Clients, deps.Data.Schedule) and build its own stores over pool.
+func Jobs(pool *pgxpool.Pool, deps server.Deps) []server.Job {
+	return []server.Job{}
+}
