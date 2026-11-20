@@ -4,6 +4,7 @@ dev/certs/
 dev/seed-credentials.txt
 bin/
 build/
+!internal/build/
 node_modules/
 *.key
 *.pem
