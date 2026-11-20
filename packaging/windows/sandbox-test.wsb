@@ -1,0 +1,15 @@
+<!-- Opens a clean, throwaway Windows Sandbox with the built installer in a
+     read-only folder on its desktop. Everything inside is erased when the
+     Sandbox closes. Networking stays on so WebView2 can install if missing.
+     Synthetic data only. -->
+<Configuration>
+  <MappedFolders>
+    <MappedFolder>
+      <HostFolder>C:\Master\Repos\newmill-platform\packaging\windows\out</HostFolder>
+      <SandboxFolder>C:\Users\WDAGUtilityAccount\Desktop\Bedstone installer</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+  <vGPU>Enable</vGPU>
+  <MemoryInMB>4096</MemoryInMB>
+</Configuration>
