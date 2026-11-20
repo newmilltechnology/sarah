@@ -21,7 +21,11 @@
 // internal/settings (the module's per-clinic setting declarations).
 package claims
 
-import "time"
+import (
+	"time"
+
+	"newmill-platform/internal/ids"
+)
 
 // Frequency is the claim frequency: an original claim, a replacement of an
 // earlier one, or a void of an earlier one.
@@ -144,4 +148,22 @@ func (c Claim) Clone() Claim {
 		c.Lines = lines
 	}
 	return c
+}
+
+// PatientControlNumber returns the claim's patient control number for CLM01:
+// the first 20 hexadecimal digits of the claim id without its hyphens. CLM01
+// holds at most 20 characters, and the payer echoes it back in CLP01 of the
+// 835 and TRN02 of the 277CA, where it finds the claim again. It returns ""
+// for an id that is not a lower-case uuid.
+func PatientControlNumber(claimID string) string {
+	if !ids.IsUUID(claimID) {
+		return ""
+	}
+	out := make([]byte, 0, 20)
+	for i := 0; i < len(claimID) && len(out) < 20; i++ {
+		if claimID[i] != '-' {
+			out = append(out, claimID[i])
+		}
+	}
+	return string(out)
 }

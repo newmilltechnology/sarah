@@ -256,3 +256,12 @@ func TestTotal(t *testing.T) {
 		t.Fatalf("Total = %d", c.Total())
 	}
 }
+
+func TestPatientControlNumber(t *testing.T) {
+	if got := PatientControlNumber("5e000000-0000-4000-8000-0000000000a1"); got != "5e000000000040008000" {
+		t.Errorf("PatientControlNumber = %q", got)
+	}
+	if PatientControlNumber("SYNTH") != "" || PatientControlNumber("5E000000-0000-4000-8000-0000000000A1") != "" {
+		t.Error("bad id gave a control number")
+	}
+}
