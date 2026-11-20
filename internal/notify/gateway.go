@@ -145,6 +145,11 @@ func (g *Gateway) deliver(ctx context.Context, req Request) (Outcome, string) {
 	if err != nil {
 		return OutcomeFailed, ""
 	}
+	// Lower may name the clinician; without a name it falls back to the
+	// Full text rather than refusing the reminder.
+	if level == switches.Lower && req.Vars[VarClinicianName] == "" {
+		level = switches.Full
+	}
 	vars := make(map[string]string, len(req.Vars))
 	for k, v := range req.Vars {
 		if level == switches.Full && k == VarClinicianName {
