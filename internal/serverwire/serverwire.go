@@ -274,7 +274,11 @@ var _ schedsvc.Zones = (*catalogpg.Store)(nil)
 // line here; it may use the concrete services in deps.Data (for example
 // deps.Data.Clients, deps.Data.Schedule) and build its own stores over pool.
 func Jobs(pool *pgxpool.Pool, deps server.Deps) []server.Job {
-	return []server.Job{
+	jobs := []server.Job{
 		reminderjob.Job(pool, deps),
 	}
+	if deps.Data.Files != nil {
+		jobs = append(jobs, uploadSweep(deps.Data.Files))
+	}
+	return jobs
 }

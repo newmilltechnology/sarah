@@ -95,6 +95,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /v1/admin/switches", s.handleSwitchesPost)
 	s.keyRoutes(mux)
 	s.dataRoutes(mux)
+	s.uploadRoutes(mux)
 	s.backupRoutes(mux)
 	s.staffRoutes(mux)
 	s.moduleSettingsRoutes(mux)
