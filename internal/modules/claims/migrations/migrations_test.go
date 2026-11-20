@@ -1,0 +1,144 @@
+package migrations
+
+import (
+	"io/fs"
+	"regexp"
+	"strings"
+	"testing"
+
+	"newmill-platform/internal/migrate"
+	coremigrations "newmill-platform/server/migrations"
+)
+
+// The version range this module owns: 9001-9999, reserved for claims.
+const (
+	minVersion = int64(9001)
+	maxVersion = int64(9999)
+)
+
+var (
+	createTableRE = regexp.MustCompile(`(?i)\bCREATE TABLE (\w+)`)
+	grantRE       = regexp.MustCompile(`(?is)\bGRANT\s+(.+?)\s+ON\s+(\w+)\s+TO\s+newmill_app;`)
+	insertDataRE  = regexp.MustCompile(`(?i)\bINSERT\s+INTO\b`)
+	quotedLitRE   = regexp.MustCompile(`'([^']*)'`)
+	emailLitRE    = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+`)
+)
+
+func files(t *testing.T) map[string]string {
+	t.Helper()
+	entries, err := fs.ReadDir(FS, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".sql") {
+			continue
+		}
+		b, err := fs.ReadFile(FS, e.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[e.Name()] = string(b)
+	}
+	return out
+}
+
+func TestVersionsInRangeWithDowns(t *testing.T) {
+	migs, err := migrate.FromFS(FS)
+	if err != nil {
+		t.Fatalf("FromFS: %v", err)
+	}
+	if len(migs) != 5 {
+		t.Fatalf("%d migrations, want 5", len(migs))
+	}
+	for _, m := range migs {
+		if m.Version < minVersion || m.Version > maxVersion {
+			t.Errorf("version %d outside 9001-9999", m.Version)
+		}
+	}
+	f := files(t)
+	for name := range f {
+		if strings.HasSuffix(name, ".up.sql") {
+			if _, ok := f[strings.TrimSuffix(name, ".up.sql")+".down.sql"]; !ok {
+				t.Errorf("%s has no down", name)
+			}
+		}
+	}
+}
+
+func TestMergesAfterCore(t *testing.T) {
+	merged, err := migrate.Merge(coremigrations.FS, FS)
+	if err != nil {
+		t.Fatalf("Merge: %v", err)
+	}
+	migs, err := migrate.FromFS(merged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if migs[len(migs)-1].Version != 9005 {
+		t.Fatalf("last merged version = %d", migs[len(migs)-1].Version)
+	}
+}
+
+func TestEveryTableIsTenantScoped(t *testing.T) {
+	for name, sql := range files(t) {
+		if !strings.HasSuffix(name, ".up.sql") {
+			continue
+		}
+		for _, m := range createTableRE.FindAllStringSubmatch(sql, -1) {
+			table := m[1]
+			for _, want := range []string{
+				"ALTER TABLE " + table + " ENABLE ROW LEVEL SECURITY;",
+				"ALTER TABLE " + table + " FORCE ROW LEVEL SECURITY;",
+				"CREATE POLICY tenant_isolation ON " + table + " FOR ALL",
+			} {
+				if !strings.Contains(sql, want) {
+					t.Errorf("%s: %s lacks %q", name, table, want)
+				}
+			}
+			if !regexp.MustCompile(`(?s)CREATE TABLE ` + table + ` \(.*?tenant_id uuid NOT NULL REFERENCES tenants \(id\)`).MatchString(sql) {
+				t.Errorf("%s: %s has no tenant_id", name, table)
+			}
+		}
+	}
+}
+
+func TestGrantsNeverDeleteExceptDraftLines(t *testing.T) {
+	seen := 0
+	for name, sql := range files(t) {
+		if !strings.HasSuffix(name, ".up.sql") {
+			continue
+		}
+		for _, g := range grantRE.FindAllStringSubmatch(sql, -1) {
+			seen++
+			privs, table := strings.ToUpper(g[1]), g[2]
+			if strings.Contains(privs, "TRUNCATE") || strings.Contains(privs, "ALL") {
+				t.Errorf("%s: %s grants %s", name, table, privs)
+			}
+			if strings.Contains(privs, "DELETE") && table != "claim_lines" {
+				t.Errorf("%s: %s grants DELETE", name, table)
+			}
+			if (table == "claim_remittances" || table == "claim_submissions") && strings.Contains(privs, "UPDATE") {
+				t.Errorf("%s: %s is insert-only but grants UPDATE", name, table)
+			}
+		}
+	}
+	if seen != 6 {
+		t.Errorf("%d grants, want 6", seen)
+	}
+}
+
+func TestNoDataInMigrations(t *testing.T) {
+	for name, sql := range files(t) {
+		if insertDataRE.MatchString(sql) {
+			t.Errorf("%s inserts data", name)
+		}
+		code := regexp.MustCompile(`--[^\n]*`).ReplaceAllString(sql, "")
+		for _, m := range quotedLitRE.FindAllStringSubmatch(code, -1) {
+			if strings.Contains(strings.ToUpper(m[1]), "SYNTH") || emailLitRE.MatchString(m[1]) {
+				t.Errorf("%s holds a data literal", name)
+			}
+		}
+	}
+}
