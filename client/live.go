@@ -97,6 +97,13 @@ type liveHandler struct {
 	// The lock (Nicky, 2026-11-20: a stale page must not stay on screen).
 	lastActive time.Time // last thing the user did
 	signedInAt time.Time
+
+	// The clinic and email of the last completed sign-in, offered on the
+	// sign-in page until rememberUntil (Nicky, 2026-11-20: for the 10-hour
+	// window). In memory only: never the password, never on disk.
+	pending       signinView
+	remembered    signinView
+	rememberUntil time.Time
 }
 
 // secondFailLimit mirrors the server's limit: five failed second steps end
@@ -301,7 +308,7 @@ func (h *liveHandler) signin(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("locked") == "1" {
 			msg = lockedMessage
 		}
-		h.render(w, r, "signin", pageView{Title: "Sign in", Error: msg, Data: signinView{Clinic: h.clinic}})
+		h.render(w, r, "signin", pageView{Title: "Sign in", Error: msg, Data: h.prefill()})
 		return
 	}
 	if err := r.ParseForm(); err != nil {
@@ -328,6 +335,7 @@ func (h *liveHandler) signin(w http.ResponseWriter, r *http.Request) {
 	h.setPhase(liveSecondFactor, coreclient.Me{})
 	h.mu.Lock()
 	h.fails = 0
+	h.pending = signinView{Clinic: clinic, Email: email}
 	h.mu.Unlock()
 	redirect(w, "/signin/second")
 }
@@ -341,6 +349,7 @@ func (h *liveHandler) finishSignin(ctx context.Context) error {
 	now := h.clock()
 	h.mu.Lock()
 	h.lastActive, h.signedInAt = now, now
+	h.remembered, h.rememberUntil = h.pending, now.Add(lockLife)
 	h.mu.Unlock()
 	return nil
 }
@@ -364,7 +373,7 @@ func (h *liveHandler) second(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := h.api.VerifyMFA(ctx, code); err != nil {
 			if h.secondFailed() {
-				h.render(w, r, "signin", pageView{Title: "Sign in", Error: endedMsg, Data: signinView{Clinic: h.clinic}})
+				h.render(w, r, "signin", pageView{Title: "Sign in", Error: endedMsg, Data: h.prefill()})
 				return
 			}
 			h.render(w, r, "second", pageView{Title: "Second step", Error: "That code did not work. Check it is the current one from the right entry in your app."})
@@ -451,7 +460,7 @@ func (h *liveHandler) signedIn(w http.ResponseWriter, r *http.Request) {
 // session is gone.
 func (h *liveHandler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	if h.signedOutOn(err) {
-		h.render(w, r, "signin", pageView{Title: "Sign in", Error: friendly(err), Data: signinView{}})
+		h.render(w, r, "signin", pageView{Title: "Sign in", Error: friendly(err), Data: h.prefill()})
 		return
 	}
 	_, me := h.state()
@@ -975,8 +984,8 @@ const endedMsg = "Too many tries: that sign-in has ended. Sign in again with you
 // lockIdle with no activity, or lockLife after sign-in. Locking signs out
 // and clears the page; no click is needed (session.js polls /session/state).
 const (
-	lockIdle = 14 * time.Minute // the server's idle limit is 15 minutes
-	lockLife = 12*time.Hour - 5*time.Minute
+	lockIdle = 14 * time.Minute             // the server's idle limit is 15 minutes
+	lockLife = 10*time.Hour - 5*time.Minute // the server's sign-in limit is 10 hours (Nicky, 2026-11-20)
 )
 
 // lockedReason reports why a signed-in window must lock now, or "".
@@ -1030,3 +1039,15 @@ func (h *liveHandler) sessionState(w http.ResponseWriter, r *http.Request) {
 
 // lockedMessage is shown on the sign-in page after a lock.
 const lockedMessage = "Signed out to protect client information: no activity for a while, or the sign-in reached its limit. Sign in again."
+
+// prefill is what the sign-in page offers: the last completed sign-in's
+// clinic and email within its window, else the installed clinic only.
+func (h *liveHandler) prefill() signinView {
+	now := h.clock()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.remembered.Email != "" && now.Before(h.rememberUntil) {
+		return h.remembered
+	}
+	return signinView{Clinic: h.clinic}
+}

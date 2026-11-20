@@ -1,6 +1,6 @@
 // Locks the Bedstone window by itself (Nicky, 2026-11-20): every few
 // seconds it asks the window whether the sign-in has ended (no activity
-// for 14 minutes, the sign-in's 12-hour limit, or the server ending it).
+// for 14 minutes, the sign-in's 10-hour limit, or the server ending it).
 // When it has, the page is wiped at once and the sign-in page loads: no
 // client information stays on screen, and no click is needed. Keys,
 // clicks and scrolling tell the window, at most once a minute, that

@@ -7,7 +7,7 @@ import (
 
 const (
 	DefaultIdleTimeout      = 15 * time.Minute
-	DefaultAbsoluteLifetime = 12 * time.Hour
+	DefaultAbsoluteLifetime = 10 * time.Hour // Nicky, 2026-11-20
 )
 
 type Manager struct {

@@ -483,3 +483,32 @@ func TestSignInLifetimeLocks(t *testing.T) {
 		t.Fatalf("did not lock at the sign-in's limit: %s", body)
 	}
 }
+
+// After a completed sign-in the sign-in page offers its clinic and email
+// (never the password) for the sign-in's 10-hour window, through locks
+// and sign-outs; a password step alone remembers nothing.
+func TestSignInPageRemembersClinicAndEmail(t *testing.T) {
+	f := &fakeAPI{role: "admin"}
+	h := newLiveHandler(f, time.UTC)
+	now := time.Date(2026, 11, 23, 8, 0, 0, 0, time.UTC)
+	h.clock = func() time.Time { return now }
+	send(h, http.MethodPost, "/signin", url.Values{"clinic": {fakeClinic}, "email": {"synth.remember@example.test"}, "password": {"SYNTH-right"}})
+	send(h, http.MethodPost, "/signout", url.Values{})
+	if body := send(h, http.MethodGet, "/signin", nil).Body.String(); strings.Contains(body, "synth.remember@example.test") {
+		t.Fatal("an unfinished sign-in was remembered")
+	}
+	send(h, http.MethodPost, "/signin", url.Values{"clinic": {fakeClinic}, "email": {"synth.remember@example.test"}, "password": {"SYNTH-right"}})
+	send(h, http.MethodPost, "/signin/code", url.Values{"code": {"123456"}})
+	send(h, http.MethodPost, "/signout", url.Values{})
+	body := send(h, http.MethodGet, "/signin", nil).Body.String()
+	if !strings.Contains(body, `value="synth.remember@example.test"`) || !strings.Contains(body, `value="`+fakeClinic+`"`) || strings.Contains(body, "SYNTH-right") {
+		t.Fatalf("sign-in page after sign-out: %s", body)
+	}
+	now = now.Add(lockLife)
+	if body := send(h, http.MethodGet, "/signin", nil).Body.String(); strings.Contains(body, "synth.remember@example.test") {
+		t.Fatal("the email was offered after the window ended")
+	}
+	if lockLife != 10*time.Hour-5*time.Minute {
+		t.Fatalf("lockLife = %v", lockLife)
+	}
+}
