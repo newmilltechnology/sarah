@@ -3,6 +3,7 @@ package portal
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"newmill-platform/internal/audit"
@@ -684,4 +685,21 @@ func (s *Service) AddForm(ctx context.Context, a authz.Actor, f Form) (Form, err
 		return Form{}, ret
 	}
 	return f, nil
+}
+
+// EnsureForm adds f to the actor's clinic unless the clinic already has a
+// form with its name and version, which it then returns unchanged. It is
+// AddForm made safe to repeat, for seeding.
+func (s *Service) EnsureForm(ctx context.Context, a authz.Actor, f Form) (Form, error) {
+	forms, err := s.Forms(ctx, a)
+	if err != nil {
+		return Form{}, err
+	}
+	name := strings.TrimSpace(f.Name)
+	for _, have := range forms {
+		if have.Name == name && have.Version == f.Version {
+			return have, nil
+		}
+	}
+	return s.AddForm(ctx, a, f)
 }

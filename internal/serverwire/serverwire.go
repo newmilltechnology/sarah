@@ -3,6 +3,7 @@
 package serverwire
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/audit/pgstore"
+	"newmill-platform/internal/authz"
 	"newmill-platform/internal/authz/pgpolicy"
 	"newmill-platform/internal/careteam"
 	"newmill-platform/internal/careteam/pgcareteam"
@@ -25,6 +27,7 @@ import (
 	"newmill-platform/internal/modules/clientrecord/notes"
 	"newmill-platform/internal/modules/clientrecord/notes/notespg"
 	"newmill-platform/internal/modules/portal"
+	"newmill-platform/internal/modules/portal/portalfixtures"
 	"newmill-platform/internal/modules/portal/portalpg"
 	"newmill-platform/internal/modules/portal/portalwire"
 	"newmill-platform/internal/modules/scheduling/availpg"
@@ -191,4 +194,35 @@ func Portal(pool *pgxpool.Pool, fieldKey []byte, publicBaseURL string, locks set
 		routes = append(routes, server.ModuleRoute{Pattern: r.Pattern, Handler: r.Handler})
 	}
 	return routes, built.Public, nil
+}
+
+// PortalSampleForm puts the synthetic "SYNTH Sample intake" form in the
+// clinic of a, an admin, through the portal's service (audited), once:
+// running it again changes nothing.
+func PortalSampleForm(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, a authz.Actor) error {
+	registry := settings.NewRegistry()
+	for _, defs := range ModuleSettings() {
+		if err := registry.Register(defs...); err != nil {
+			return errors.New("module settings")
+		}
+	}
+	store, err := portalpg.New(pool, fieldKey)
+	if err != nil {
+		return errors.New("portal store")
+	}
+	clientStore, err := clientpg.New(pool)
+	if err != nil {
+		return errors.New("client store")
+	}
+	svc, err := portal.NewService(portal.Config{
+		Store: store, BirthDates: portalwire.BirthDates{Clients: clientStore}, Gate: portal.RoleGate{},
+		Writer: audit.NewWriter(pgstore.New(pool)), Settings: &settings.Settings{Registry: registry, Store: pgsettings.New(pool)},
+	})
+	if err != nil {
+		return errors.New("portal service")
+	}
+	if _, err := svc.EnsureForm(ctx, a, portalfixtures.SampleForm(a.TenantID, time.Now())); err != nil {
+		return errors.New("sample form")
+	}
+	return nil
 }

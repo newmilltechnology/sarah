@@ -150,3 +150,38 @@ func TestServiceWithRoleGate(t *testing.T) {
 		t.Fatalf("forms: %v %d", err, len(forms))
 	}
 }
+
+func TestEnsureFormIsIdempotent(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	svc, err := portal.NewService(portal.Config{Store: e.store, BirthDates: portalfixtures.BirthDates{},
+		Gate: portal.RoleGate{}, Writer: e.writer(), Clock: e.clock.Now, Settings: e.set})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := authz.Actor{TenantID: e.tenant, UserID: portalfixtures.NewID(), Role: authz.RoleAdmin, MFAVerified: true}
+	// newEnv already put the sample form in the clinic: nothing is added.
+	got, err := svc.EnsureForm(ctx, admin, portalfixtures.SampleForm(e.tenant, e.clock.Now()))
+	if err != nil || got.ID != e.form.ID {
+		t.Fatalf("existing form not returned: %v", err)
+	}
+	other := portalfixtures.NewID()
+	oa := authz.Actor{TenantID: other, UserID: portalfixtures.NewID(), Role: authz.RoleAdmin, MFAVerified: true}
+	first, err := svc.EnsureForm(ctx, oa, portalfixtures.SampleForm(other, e.clock.Now()))
+	if err != nil || !first.Synthetic || first.Name != portalfixtures.SampleFormName {
+		t.Fatalf("first: %v", err)
+	}
+	again, err := svc.EnsureForm(ctx, oa, portalfixtures.SampleForm(other, e.clock.Now()))
+	if err != nil || again.ID != first.ID {
+		t.Fatal("second run added another form")
+	}
+	if forms, _ := svc.Forms(ctx, oa); len(forms) != 1 {
+		t.Fatalf("%d forms", len(forms))
+	}
+	desk := authz.Actor{TenantID: other, UserID: portalfixtures.NewID(), Role: authz.RoleFrontDesk, MFAVerified: true}
+	f := portalfixtures.SampleForm(other, e.clock.Now())
+	f.Version = 9
+	if _, err := svc.EnsureForm(ctx, desk, f); err != portal.ErrForbidden {
+		t.Fatalf("front desk: %v", err)
+	}
+}
