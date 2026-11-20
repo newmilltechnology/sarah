@@ -112,6 +112,16 @@ type Store interface {
 	// who.VendorID when set, else to who.UserID, oldest first.
 	ListAssigned(ctx context.Context, tenantID string, who Assignee) ([]property.Request, error)
 
+	// InsertMedia saves a new, unattached media row; ErrNotFound when the
+	// request is not the tenant's.
+	InsertMedia(ctx context.Context, m property.Media) error
+	GetMedia(ctx context.Context, tenantID, id string) (property.Media, error)
+	// AttachMedia records a complete file on an unattached row; ErrConflict
+	// when the row is already attached.
+	AttachMedia(ctx context.Context, m property.Media) error
+	// ListMedia returns a request's media, oldest first.
+	ListMedia(ctx context.Context, tenantID, requestID string) ([]property.Media, error)
+
 	// InsertDocument saves a document and its bytes; the store seals the
 	// bytes before they reach the database.
 	InsertDocument(ctx context.Context, d property.Document, content []byte, by string) error

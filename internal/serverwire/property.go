@@ -17,26 +17,28 @@ import (
 	"newmill-platform/internal/modules/property/propsvc"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/settings"
+	"newmill-platform/internal/uploads"
 )
 
 // Property builds the property module's staff routes over pool, for
-// server.Deps.Data.Modules. set is the server's settings, so the build's
+// server.Deps.Data.Modules, and its upload kinds (request photos and
+// videos), for server.Deps.Data.Uploads. set is the server's settings, so the build's
 // locks apply. No card processor is chosen yet: card payments stay off
 // whatever the business's setting says, and the processor refuses.
-func Property(pool *pgxpool.Pool, fieldKey []byte, set *settings.Settings) ([]server.ModuleRoute, error) {
+func Property(pool *pgxpool.Pool, fieldKey []byte, set *settings.Settings) ([]server.ModuleRoute, []uploads.Kind, error) {
 	if pool == nil || set == nil {
-		return nil, errors.New("property: pool and settings are required")
+		return nil, nil, errors.New("property: pool and settings are required")
 	}
 	store, err := proppg.New(pool, fieldKey)
 	if err != nil {
-		return nil, errors.New("property store")
+		return nil, nil, errors.New("property store")
 	}
 	svc, err := propsvc.NewService(store, pgpolicy.New(pool), audit.NewWriter(pgstore.New(pool)),
 		noProcessor{}, propertyConfig{set: set}, time.Now)
 	if err != nil {
-		return nil, errors.New("property service")
+		return nil, nil, errors.New("property service")
 	}
-	return propertyRoutes(propapi.Routes(svc)), nil
+	return propertyRoutes(propapi.Routes(svc)), svc.UploadKinds(), nil
 }
 
 func propertyRoutes(rs []propapi.Route) []server.ModuleRoute {

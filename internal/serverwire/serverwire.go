@@ -127,11 +127,12 @@ func Deps(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger) (server.Deps
 	if err != nil {
 		return server.Deps{}, err
 	}
-	propertyRoutes, err := Property(pool, fieldKey, set)
+	propertyRoutes, propertyKinds, err := Property(pool, fieldKey, set)
 	if err != nil {
 		return server.Deps{}, err
 	}
 	data.Modules = append(data.Modules, propertyRoutes...)
+	data.Uploads = append(data.Uploads, propertyKinds...)
 	return server.Deps{
 		Users:        userStore,
 		Sessions:     session.NewManager(pgsession.New(pool), time.Now),

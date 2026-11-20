@@ -88,7 +88,7 @@ func setup(ctx context.Context, t *testing.T) (owner, app *pgxpool.Pool, fsys fu
 	}
 	t.Cleanup(app.Close)
 	return owner, app, func() error {
-		for i := 0; i < 9; i++ {
+		for i := 0; i < 10; i++ {
 			if _, err := migrate.Down(ctx, owner, merged); err != nil {
 				return err
 			}

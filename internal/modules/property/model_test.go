@@ -377,6 +377,7 @@ func TestFieldTablesMatchStructs(t *testing.T) {
 		{reflect.TypeOf(Request{}), requestFields},
 		{reflect.TypeOf(Document{}), documentFields},
 		{reflect.TypeOf(Vendor{}), vendorFields},
+		{reflect.TypeOf(Media{}), mediaFields},
 		{reflect.TypeOf(Config{}), settingsFields},
 	} {
 		if tc.typ.NumField() != len(tc.fields) {

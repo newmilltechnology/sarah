@@ -13,6 +13,7 @@ const (
 	requestPrefix  = "property.request."
 	documentPrefix = "property.document."
 	vendorPrefix   = "property.vendor."
+	mediaPrefix    = "property.media."
 	settingsPrefix = "property.settings."
 )
 
@@ -34,6 +35,7 @@ var (
 	requestFields = []string{"id", "tenant_id", "unit_id", "resident_id", "category", "priority", "summary",
 		"details", "status", "scheduled_for", "closed_at", "emergency", "assignee_user_id", "assignee_vendor_id",
 		"decline_reason", "synthetic", "created_at", "updated_at"}
+	mediaFields    = []string{"id", "tenant_id", "request_id", "kind", "phase", "location", "upload_id", "sha256", "size", "content_type", "received_at", "created_by", "synthetic", "created_at"}
 	vendorFields   = []string{"id", "tenant_id", "name", "trade", "phone", "email", "archived", "synthetic", "created_at"}
 	documentFields = []string{"id", "tenant_id", "owner_type", "owner_id", "title", "kind", "content_type",
 		"size", "sha256", "synthetic", "created_at"}
@@ -65,6 +67,7 @@ func allFields() []classedField {
 		{requestPrefix, requestFields, phiguard.P1},
 		{documentPrefix, documentFields, phiguard.P1},
 		{vendorPrefix, vendorFields, phiguard.P0},
+		{mediaPrefix, mediaFields, phiguard.P1},
 		{settingsPrefix, settingsFields, phiguard.P0},
 	} {
 		for _, f := range g.fields {

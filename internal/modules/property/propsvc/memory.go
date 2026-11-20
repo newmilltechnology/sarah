@@ -27,6 +27,7 @@ type MemoryStore struct {
 	staff      map[string]string // user id -> tenant id, for StaffAssignable
 	vendorUser map[string]string // vendor-role user id -> tenant id
 	members    map[string]string // vendor-role user id -> vendor id, current links
+	media      map[string]property.Media
 	documents  map[string]property.Document
 	content    map[string][]byte
 	seq        int64
@@ -43,7 +44,7 @@ func NewMemoryStore() *MemoryStore {
 		charges: map[string]property.Charge{}, payments: map[string]property.Payment{},
 		refundKeys: map[string]bool{}, requests: map[string]property.Request{},
 		vendors: map[string]property.Vendor{}, staff: map[string]string{},
-		vendorUser: map[string]string{}, members: map[string]string{},
+		vendorUser: map[string]string{}, members: map[string]string{}, media: map[string]property.Media{},
 		documents: map[string]property.Document{}, content: map[string][]byte{}, order: map[string]int64{},
 	}
 }
@@ -791,4 +792,73 @@ func (m *MemoryStore) ListAssigned(ctx context.Context, tenantID string, who Ass
 		}
 	}
 	return byOrder(m, out, func(r property.Request) string { return r.ID }, false), nil
+}
+
+// InsertMedia implements Store.
+func (m *MemoryStore) InsertMedia(ctx context.Context, x property.Media) error {
+	if err := x.Validate(); err != nil {
+		return err
+	}
+	if x.Attached() {
+		return ErrConflict
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r, ok := m.requests[x.RequestID]; !ok || r.TenantID != x.TenantID {
+		return ErrNotFound
+	}
+	if _, ok := m.media[x.ID]; ok {
+		return ErrDuplicate
+	}
+	m.media[x.ID] = x
+	m.mark(x.ID)
+	return nil
+}
+
+// GetMedia implements Store.
+func (m *MemoryStore) GetMedia(ctx context.Context, tenantID, id string) (property.Media, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	x, ok := m.media[id]
+	if !ok || x.TenantID != tenantID {
+		return property.Media{}, ErrNotFound
+	}
+	return x, nil
+}
+
+// AttachMedia implements Store.
+func (m *MemoryStore) AttachMedia(ctx context.Context, x property.Media) error {
+	if err := x.Validate(); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	old, ok := m.media[x.ID]
+	if !ok || old.TenantID != x.TenantID {
+		return ErrNotFound
+	}
+	if old.Attached() || !x.Attached() {
+		return ErrConflict
+	}
+	for _, o := range m.media {
+		if o.UploadID == x.UploadID {
+			return ErrDuplicate
+		}
+	}
+	old.UploadID, old.SHA256, old.Size, old.ContentType, old.ReceivedAt = x.UploadID, x.SHA256, x.Size, x.ContentType, x.ReceivedAt
+	m.media[x.ID] = old
+	return nil
+}
+
+// ListMedia implements Store.
+func (m *MemoryStore) ListMedia(ctx context.Context, tenantID, requestID string) ([]property.Media, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []property.Media
+	for _, x := range m.media {
+		if x.TenantID == tenantID && x.RequestID == requestID {
+			out = append(out, x)
+		}
+	}
+	return byOrder(m, out, func(x property.Media) string { return x.ID }, false), nil
 }
