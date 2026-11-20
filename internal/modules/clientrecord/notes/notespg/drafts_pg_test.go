@@ -151,6 +151,7 @@ func TestDraftsOverPostgres(t *testing.T) {
 	// An addendum draft names a signed note only.
 	add := d
 	add.ID, add.Kind, add.AmendsNoteID, add.Format, add.Body = newID(t), notes.KindAddendum, d.ID, notes.FormatFree, "SYNTH addendum draft"
+	add.CreatedAt = d.CreatedAt.Add(3 * time.Hour) // an addendum is written after its note; equal times would order by random id
 	if err := s.Insert(ctx, add); err != nil {
 		t.Errorf("addendum draft to a signed note: %v", err)
 	}
