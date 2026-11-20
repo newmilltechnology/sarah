@@ -173,3 +173,38 @@ func TestStaffEvents(t *testing.T) {
 		t.Fatalf("missing visit: %d", rec.Code)
 	}
 }
+
+func TestStaffFindsTheOpenVisitByAppointment(t *testing.T) {
+	r := newRig(t)
+	s := r.staff(t)
+	a := clinicianActor()
+	id := r.opened.Visit.ID
+	rec := staffDo(s, a, "GET", "/v1/telehealth/visits?appointment_id="+apptID, "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"id":"`+id+`"`) {
+		t.Fatalf("find: %d %s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "clientLink") {
+		t.Fatal("find returned the client's link again")
+	}
+	off := authz.Actor{TenantID: tenantA, UserID: outsider, Role: authz.RoleClinician, MFAVerified: true}
+	for _, c := range []struct {
+		who  authz.Actor
+		appt string
+		want int
+	}{
+		{off, apptID, http.StatusNotFound},
+		{a, "7777aaaa-7777-4777-8777-000000000000", http.StatusNotFound},
+		{a, "not-a-uuid", http.StatusBadRequest},
+		{a, "", http.StatusBadRequest},
+	} {
+		if rec := staffDo(s, c.who, "GET", "/v1/telehealth/visits?appointment_id="+c.appt, ""); rec.Code != c.want {
+			t.Fatalf("find %q as %s: %d, want %d", c.appt, c.who.UserID, rec.Code, c.want)
+		}
+	}
+	if rec := staffDo(s, a, "POST", "/v1/telehealth/visits/"+id+"/end", ""); rec.Code != http.StatusOK {
+		t.Fatalf("end: %d", rec.Code)
+	}
+	if rec := staffDo(s, a, "GET", "/v1/telehealth/visits?appointment_id="+apptID, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("find after the end: %d", rec.Code)
+	}
+}

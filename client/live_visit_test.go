@@ -23,15 +23,16 @@ const (
 // visit calls run on the relay's goroutine too, so they keep their own lock.
 type visitFake struct {
 	*fakeAPI
-	mu      sync.Mutex
-	status  string
-	opened  int
-	signals []string
-	streams int
-	stream  *io.PipeWriter
-	ctxs    []context.Context
-	openErr error
-	meCalls int
+	mu        sync.Mutex
+	status    string
+	opened    int
+	signals   []string
+	streams   int
+	stream    *io.PipeWriter
+	eventsErr error
+	ctxs      []context.Context
+	openErr   error
+	meCalls   int
 }
 
 func newVisitFake(role string) *visitFake {
@@ -60,6 +61,14 @@ func (v *visitFake) GetVisit(ctx context.Context, id string) (coreclient.Visit, 
 	}
 	return v.visit(), nil
 }
+func (v *visitFake) FindVisit(ctx context.Context, appt string) (coreclient.Visit, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if appt != "a1" || v.opened == 0 || finalVisit(v.status) {
+		return coreclient.Visit{}, &coreclient.APIError{Status: 404, Code: "not_found"}
+	}
+	return v.visit(), nil
+}
 func (v *visitFake) AdmitVisit(ctx context.Context, id string) (coreclient.Visit, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -84,6 +93,10 @@ func (v *visitFake) VisitSignal(ctx context.Context, id string, msg json.RawMess
 func (v *visitFake) VisitEvents(ctx context.Context, id string) (io.ReadCloser, error) {
 	pr, pw := io.Pipe()
 	v.mu.Lock()
+	if v.eventsErr != nil {
+		defer v.mu.Unlock()
+		return nil, v.eventsErr
+	}
 	v.streams++
 	v.stream = pw
 	v.ctxs = append(v.ctxs, ctx)
@@ -177,7 +190,7 @@ func TestVisitOffWithoutTheRoutes(t *testing.T) {
 		t.Fatalf("server 404: %s", rec.Body.String())
 	}
 	v.openErr = &coreclient.APIError{Status: 409, Code: "conflict"}
-	if rec := send(h2, http.MethodPost, "/visit/open", url.Values{"appointment_id": {"a1"}}); !strings.Contains(rec.Body.String(), "could not open") {
+	if rec := send(h2, http.MethodPost, "/visit/open", url.Values{"appointment_id": {"a1"}}); !strings.Contains(rec.Body.String(), visitNotYet) {
 		t.Fatalf("server 409: %s", rec.Body.String())
 	}
 }
@@ -192,8 +205,8 @@ func TestOpenShowsTheLinkOnceAndComesBack(t *testing.T) {
 	if !strings.Contains(body, `stun:127.0.0.1:3478`) {
 		t.Fatal("the relay servers did not reach the page")
 	}
-	// Again for the same appointment: back to the same visit, no new one,
-	// and no link.
+	// Again for the same appointment, as after a restart: the server finds
+	// the same visit, no new one is opened, and the link is not shown.
 	rec = send(h, http.MethodPost, "/visit/open", url.Values{"appointment_id": {"a1"}})
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/visit/"+fakeVisit {
 		t.Fatalf("second open = %d %q", rec.Code, rec.Header().Get("Location"))
@@ -351,5 +364,28 @@ func TestRelayReadsAgainAfterADrop(t *testing.T) {
 	})
 	if p := poll(t, h); p.Lost {
 		t.Fatalf("one drop lost the visit: %+v", p)
+	}
+}
+
+// A stream that breaks during a call leaves the last status at in_progress;
+// that must not hold the lock off.
+func TestBrokenCallStillLocks(t *testing.T) {
+	h, v, now := signedInVisit(t, "clinician")
+	send(h, http.MethodPost, "/visit/open", url.Values{"appointment_id": {"a1"}})
+	v.say(t, "event: status\ndata: {\"status\":\"in_progress\"}\n\n")
+	eventually(t, func() bool { return poll(t, h).Status == "in_progress" })
+	v.mu.Lock()
+	v.eventsErr = &coreclient.APIError{Status: 401, Code: "unauthenticated"}
+	first := v.stream
+	v.mu.Unlock()
+	_ = first.Close()
+	eventually(t, func() bool { return poll(t, h).Lost })
+	*now = now.Add(10 * time.Minute)
+	if p := poll(t, h); p.Status != "in_progress" || !p.Lost {
+		t.Fatalf("poll = %+v", p)
+	}
+	*now = now.Add(4 * time.Minute)
+	if loc := send(h, http.MethodGet, "/schedule", nil).Header().Get("Location"); loc != "/signin?locked=1" {
+		t.Fatalf("a broken call kept the window open: %q", loc)
 	}
 }

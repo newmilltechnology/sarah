@@ -36,6 +36,14 @@ func (c *Client) GetVisit(ctx context.Context, id string) (Visit, error) {
 	return out, c.call(ctx, http.MethodGet, "/v1/telehealth/visits/"+url.PathEscape(id), nil, nil, &out)
 }
 
+// FindVisit returns the appointment's open visit, without the client's
+// link; the server answers 404 when there is none, or when it is not the
+// caller's.
+func (c *Client) FindVisit(ctx context.Context, appointmentID string) (Visit, error) {
+	var out Visit
+	return out, c.call(ctx, http.MethodGet, "/v1/telehealth/visits?appointment_id="+url.QueryEscape(appointmentID), nil, nil, &out)
+}
+
 // AdmitVisit lets the waiting client in.
 func (c *Client) AdmitVisit(ctx context.Context, id string) (Visit, error) {
 	var out Visit

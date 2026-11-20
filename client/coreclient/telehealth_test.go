@@ -23,6 +23,14 @@ func teleServer(seen *[]string) http.Handler {
 		*seen = append(*seen, r.Method+" "+r.URL.Path+" "+string(b))
 		w.Header().Set("Content-Type", "application/json")
 		base := "/v1/telehealth/visits/" + teleVisitID
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/telehealth/visits" {
+			if r.URL.Query().Get("appointment_id") != "a b" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = io.WriteString(w, `{"id":"`+teleVisitID+`","status":"waiting","iceServers":[]}`)
+			return
+		}
 		switch r.Method + " " + r.URL.Path {
 		case "POST /v1/telehealth/visits":
 			w.WriteHeader(http.StatusCreated)
@@ -64,6 +72,13 @@ func TestTelehealthCalls(t *testing.T) {
 		if v, err := f(ctx, teleVisitID); err != nil || v.Status != "in_progress" {
 			t.Fatalf("visit call: %v", err)
 		}
+	}
+	if v, err := c.FindVisit(ctx, "a b"); err != nil || v.ID != teleVisitID || v.Status != "waiting" {
+		t.Fatalf("find: %+v %v", v, err)
+	}
+	var nf *APIError
+	if _, err := c.FindVisit(ctx, "other"); !errors.As(err, &nf) || nf.Status != http.StatusNotFound {
+		t.Fatalf("find other: %v", err)
 	}
 	big := `{"type":"offer","data":{"sdp":"` + strings.Repeat("a", 20000) + `"}}`
 	if err := c.VisitSignal(ctx, teleVisitID, []byte(big)); err != nil {

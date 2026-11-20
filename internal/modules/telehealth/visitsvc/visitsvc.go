@@ -401,3 +401,28 @@ func (s *Service) End(ctx context.Context, a authz.Actor, visitID string) (teleh
 func (s *Service) Visit(ctx context.Context, a authz.Actor, visitID string) (telehealth.Visit, error) {
 	return s.visit(ctx, a, visitID)
 }
+
+// LiveVisitFor returns the appointment's open visit (scheduled, waiting or
+// in progress), so its clinician can find it again, for example after the
+// app restarts. Only the appointment's own clinician gets it; anyone else,
+// and an appointment with no open visit, reads as not found. The client's
+// link is never returned again.
+func (s *Service) LiveVisitFor(ctx context.Context, a authz.Actor, apptID string) (telehealth.Visit, error) {
+	if !ids.IsUUID(apptID) || !ids.IsUUID(a.TenantID) {
+		return telehealth.Visit{}, ErrInvalid
+	}
+	if _, err := s.staff(ctx, a, apptID); err != nil {
+		if err == ErrForbidden {
+			return telehealth.Visit{}, ErrNotFound
+		}
+		return telehealth.Visit{}, err
+	}
+	v, live, err := s.store.LiveVisit(ctx, a.TenantID, apptID)
+	if err != nil {
+		return telehealth.Visit{}, ErrInternal
+	}
+	if !live {
+		return telehealth.Visit{}, s.guard.NotFound(ctx, a.TenantID, a, authz.Object{TenantID: a.TenantID, Type: ObjectType, ID: apptID})
+	}
+	return v, nil
+}

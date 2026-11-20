@@ -26,6 +26,7 @@ type StaffRoute struct {
 type VisitService interface {
 	Open(ctx context.Context, a authz.Actor, apptID string) (visitsvc.Opened, error)
 	Visit(ctx context.Context, a authz.Actor, visitID string) (telehealth.Visit, error)
+	LiveVisitFor(ctx context.Context, a authz.Actor, apptID string) (telehealth.Visit, error)
 	Admit(ctx context.Context, a authz.Actor, visitID string) (telehealth.Visit, error)
 	End(ctx context.Context, a authz.Actor, visitID string) (telehealth.Visit, error)
 }
@@ -58,6 +59,7 @@ func NewStaff(svc VisitService, visits Visits, hub *Hub, publicBaseURL string, i
 func (s *Staff) Routes() []StaffRoute {
 	return []StaffRoute{
 		{"POST /v1/telehealth/visits", s.open},
+		{"GET /v1/telehealth/visits", s.find},
 		{"GET /v1/telehealth/visits/{id}", s.get},
 		{"POST /v1/telehealth/visits/{id}/admit", s.admit},
 		{"POST /v1/telehealth/visits/{id}/end", s.end},
@@ -122,6 +124,16 @@ func (s *Staff) open(w http.ResponseWriter, r *http.Request, a authz.Actor) {
 
 func (s *Staff) get(w http.ResponseWriter, r *http.Request, a authz.Actor) {
 	v, err := s.svc.Visit(r.Context(), a, r.PathValue("id"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.view(v))
+}
+
+// find returns the open visit of ?appointment_id=, for its own clinician.
+func (s *Staff) find(w http.ResponseWriter, r *http.Request, a authz.Actor) {
+	v, err := s.svc.LiveVisitFor(r.Context(), a, r.URL.Query().Get("appointment_id"))
 	if err != nil {
 		fail(w, err)
 		return

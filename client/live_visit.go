@@ -34,6 +34,7 @@ var visitCSS []byte
 type visitAPI interface {
 	OpenVisit(ctx context.Context, appointmentID string) (coreclient.Visit, error)
 	GetVisit(ctx context.Context, id string) (coreclient.Visit, error)
+	FindVisit(ctx context.Context, appointmentID string) (coreclient.Visit, error)
 	AdmitVisit(ctx context.Context, id string) (coreclient.Visit, error)
 	EndVisit(ctx context.Context, id string) (coreclient.Visit, error)
 	VisitSignal(ctx context.Context, id string, msg json.RawMessage) error
@@ -58,7 +59,7 @@ const (
 // Messages the visit page shows instead of the server's words.
 const (
 	visitOff      = "Video visits are off on this server."
-	visitNotNow   = "The video visit could not open. Either it is already open in another window or on another computer, or it is too early: visits open shortly before the appointment starts."
+	visitNotYet   = "This video visit cannot open yet: visits open shortly before the appointment starts."
 	visitNotYours = "Only the appointment's own clinician can hold its video visit."
 )
 
@@ -86,18 +87,16 @@ type visitRelay struct {
 	done     bool
 }
 
-// visitRelays are a window's open visits, by visit and by appointment, so
-// the clinician can leave the page and come back to the same visit.
+// visitRelays are the window's open visits.
 type visitRelays struct {
-	mu     sync.Mutex
-	byID   map[string]*visitRelay
-	byAppt map[string]string
+	mu   sync.Mutex
+	byID map[string]*visitRelay
 }
 
 var relayRegistry sync.Map // *liveHandler -> *visitRelays
 
 func (h *liveHandler) visits() *visitRelays {
-	v, _ := relayRegistry.LoadOrStore(h, &visitRelays{byID: map[string]*visitRelay{}, byAppt: map[string]string{}})
+	v, _ := relayRegistry.LoadOrStore(h, &visitRelays{byID: map[string]*visitRelay{}})
 	return v.(*visitRelays)
 }
 
@@ -204,8 +203,8 @@ type visitView struct {
 	ICE    string // the relay servers, as JSON for the page's script
 }
 
-// visitOpen opens the visit of an appointment, or goes back to the one
-// this window already holds.
+// visitOpen goes back to the appointment's open visit, from this window or
+// another, or opens one.
 func (h *liveHandler) visitOpen(w http.ResponseWriter, r *http.Request, api visitAPI) {
 	if err := r.ParseForm(); err != nil {
 		writePlain(w, http.StatusBadRequest, "bad request\n")
@@ -216,23 +215,17 @@ func (h *liveHandler) visitOpen(w http.ResponseWriter, r *http.Request, api visi
 		writePlain(w, http.StatusBadRequest, "bad request\n")
 		return
 	}
-	rs := h.visits()
-	rs.mu.Lock()
-	held := rs.byAppt[appt]
-	rs.mu.Unlock()
-	if held != "" {
-		if v, err := api.GetVisit(r.Context(), held); err == nil && !finalVisit(v.Status) {
-			redirect(w, "/visit/"+held)
-			return
-		}
+	if v, err := api.FindVisit(r.Context(), appt); err == nil && visitID(v.ID) && !finalVisit(v.Status) {
+		redirect(w, "/visit/"+v.ID)
+		return
 	}
 	v, err := api.OpenVisit(r.Context(), appt)
 	if err != nil {
 		var ae *coreclient.APIError
 		if errors.As(err, &ae) && ae.Status == http.StatusConflict {
-			// The server answers 409 both for a visit already open and
-			// for one opened too early, so the page names both.
-			h.visitMessage(w, r, visitNotNow)
+			// No open visit was found above, so the server is saying it
+			// is too early.
+			h.visitMessage(w, r, visitNotYet)
 			return
 		}
 		h.visitFailed(w, r, err)
@@ -242,9 +235,6 @@ func (h *liveHandler) visitOpen(w http.ResponseWriter, r *http.Request, api visi
 		h.fail(w, r, errors.New("visit id"))
 		return
 	}
-	rs.mu.Lock()
-	rs.byAppt[appt] = v.ID
-	rs.mu.Unlock()
 	h.startRelay(api, v.ID)
 	_, me := h.state()
 	h.render(w, r, "visit", pageView{Title: "Video visit", Me: me, Nav: "schedule",

@@ -371,3 +371,42 @@ func TestMemoryStoreRefusesNonSynthetic(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestLiveVisitFor(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	if _, err := r.svc.LiveVisitFor(ctx, actor(tenantA, clinician), apptID); code(err) != phiguard.ErrNotFound {
+		t.Fatalf("no visit yet: %v", err)
+	}
+	o := r.open(t)
+	v, err := r.svc.LiveVisitFor(ctx, actor(tenantA, clinician), apptID)
+	if err != nil || v.ID != o.Visit.ID {
+		t.Fatalf("got %+v, %v", v, err)
+	}
+	before := len(r.actions(t))
+	for _, c := range []struct {
+		name string
+		a    authz.Actor
+		id   string
+		want phiguard.Code
+	}{
+		{"not its clinician", actor(tenantA, other), apptID, phiguard.ErrNotFound},
+		{"off care team", actor(tenantA, offTeam), apptID, phiguard.ErrNotFound},
+		{"other tenant", actor(tenantB, clinician), apptID, phiguard.ErrNotFound},
+		{"missing", actor(tenantA, clinician), missingID, phiguard.ErrNotFound},
+		{"bad id", actor(tenantA, clinician), "nope", phiguard.ErrInvalid},
+	} {
+		if _, err := r.svc.LiveVisitFor(ctx, c.a, c.id); code(err) != c.want {
+			t.Fatalf("%s: code %q, want %q", c.name, code(err), c.want)
+		}
+	}
+	if len(r.actions(t)) == before {
+		t.Fatal("refused lookups left no audit trail")
+	}
+	if _, err := r.svc.End(ctx, actor(tenantA, clinician), o.Visit.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.LiveVisitFor(ctx, actor(tenantA, clinician), apptID); code(err) != phiguard.ErrNotFound {
+		t.Fatalf("after the end: %v", err)
+	}
+}
