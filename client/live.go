@@ -469,6 +469,8 @@ func (h *liveHandler) signedIn(w http.ResponseWriter, r *http.Request) {
 		h.staffAction(w, r, strings.TrimPrefix(path, "/staff/"))
 	case path == "/backup":
 		h.backupPage(w, r)
+	case path == "/estimates" || strings.HasPrefix(path, "/estimates/"):
+		h.estimatesRoutes(w, r)
 	case path == "/keys":
 		h.keysPage(w, r, "", "")
 	case strings.HasPrefix(path, "/keys/") && r.Method == http.MethodPost:

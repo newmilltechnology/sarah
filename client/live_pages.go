@@ -18,6 +18,7 @@ const liveLayout = `{{define "layout"}}<!DOCTYPE html>
   <div class="product">Bedstone</div>
   <a class="nav{{if eq .Nav "clients"}} on{{end}}" href="/">Clients</a>
   <a class="nav{{if eq .Nav "schedule"}} on{{end}}" href="/schedule">Schedule</a>
+  <a class="nav{{if eq .Nav "estimates"}} on{{end}}" href="/estimates">Estimates</a>
   <a class="nav{{if eq .Nav "portal"}} on{{end}}" href="/portal">Portal</a>
   {{if eq .Me.Role "admin"}}<a class="nav{{if eq .Nav "staff"}} on{{end}}" href="/staff">Staff</a>{{end}}
   <a class="nav{{if or (eq .Nav "settings") (eq .Nav "keys") (eq .Nav "backup")}} on{{end}}" href="/settings">Settings</a>
