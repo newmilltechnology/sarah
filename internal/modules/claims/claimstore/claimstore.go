@@ -66,6 +66,9 @@ type Store interface {
 	InsertRemittance(ctx context.Context, r claims.Remittance) error
 	// ListRemittances returns a claim's remittances, oldest first.
 	ListRemittances(ctx context.Context, tenantID, claimID string) ([]claims.Remittance, error)
+
+	// Inbox is the durable clearinghouse inbox (inbox.go).
+	Inbox
 }
 
 // ValidateRemittance checks what a store requires of a remittance before it
@@ -113,6 +116,8 @@ type MemoryStore struct {
 	submissions map[submissionKey]string
 	remits      map[key][]claims.Remittance
 	remitIDs    map[string]bool
+	inbox       map[inboxKey][]*inboxRow
+	cursors     map[inboxKey]time.Time
 }
 
 // NewMemoryStore returns an empty MemoryStore.

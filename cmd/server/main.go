@@ -111,6 +111,15 @@ func run(ctx context.Context, opts options) error {
 		deps.Backup = bm
 		go server.NightlyBackup(ctx, deps, m[envClinicID])
 	}
+	portalSrv, err := portalListener(m, pool, &deps, cfg.FieldKey)
+	if err != nil {
+		return errors.New("portal")
+	}
+	if portalSrv != nil {
+		go servePortal(ctx, portalSrv, opts.Certs)
+		fmt.Printf("portal listening on %s\n", portalSrv.Addr)
+	}
+	server.RunJobs(ctx, deps, serverwire.Jobs(pool, deps), m[envClinicID])
 
 	srv := &http.Server{
 		Addr:              opts.Addr,

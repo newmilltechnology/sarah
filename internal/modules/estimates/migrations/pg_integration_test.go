@@ -241,7 +241,7 @@ const (
 	insertGFELine = `INSERT INTO gfe_line (tenant_id, gfe_id, position, code, label, units, charge_cents, place_of_service, diag_pointers, synthetic)
 		VALUES ($1, $2, $3, '90837', 'Individual therapy, 53+ minutes', 12, 15000, '11', ARRAY[1], true)`
 	issueGFE = `UPDATE gfe SET status = 'issued', issued_at = now(), delivery = 'paper',
-		doc_sha256 = repeat('a', 64), updated_at = now() WHERE id = $1`
+		doc_sha256 = repeat('a', 64), doc_html = '<p>SYNTH</p>', updated_at = now() WHERE id = $1`
 )
 
 func TestEstimatesRowsConstraintsAndGrants(t *testing.T) {
@@ -337,8 +337,8 @@ func TestEstimatesRowsConstraintsAndGrants(t *testing.T) {
 		// Superbill: written once, paid no more than charged.
 		sbID := newTestUUID(t)
 		if err := try(ctx, tx,
-			`INSERT INTO superbill (id, tenant_id, client_ref, client_name, client_dob, client_address, period_from, period_to, diagnoses, issued_at, doc_sha256, synthetic)
-			 VALUES ($1, $2, $3, 'SYNTH Avery Quill', '1990-04-02', '1 SYNTH Lane', '2026-12-01', '2026-12-31', ARRAY['F41.1'], now(), repeat('b', 64), true)`,
+			`INSERT INTO superbill (id, tenant_id, client_ref, client_name, client_dob, client_address, period_from, period_to, diagnoses, issued_at, doc_sha256, doc_html, synthetic)
+			 VALUES ($1, $2, $3, 'SYNTH Avery Quill', '1990-04-02', '1 SYNTH Lane', '2026-12-01', '2026-12-31', ARRAY['F41.1'], now(), repeat('b', 64), '<p>SYNTH</p>', true)`,
 			sbID, tenantA, client); err != nil {
 			t.Fatalf("insert superbill: %v", err)
 		}

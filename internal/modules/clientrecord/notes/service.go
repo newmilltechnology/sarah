@@ -49,6 +49,7 @@ type Service struct {
 	policies Policies
 	writer   *audit.Writer
 	clock    func() time.Time
+	rules    RuleSource
 }
 
 // NewService returns a Service; every argument is required.
@@ -109,6 +110,19 @@ func (s *Service) Write(ctx context.Context, a authz.Actor, clientID, kind, amen
 		}
 		return Note{}, ErrForbidden
 	}
+	rules, err := s.rulesFor(ctx, a.TenantID)
+	if err != nil {
+		_ = s.record(ctx, a, AuditWrite, ObjectNote, noteID, OutcomeError)
+		return Note{}, ErrInternal
+	}
+	if !rules.allows(FormatFree) || rules.RequireAppointment {
+		_ = s.record(ctx, a, AuditWrite, ObjectNote, noteID, OutcomeDenied)
+		return Note{}, ErrBadNote
+	}
+	if kind == KindAddendum && !s.amendsSigned(ctx, a.TenantID, clientID, amendsNoteID) {
+		_ = s.record(ctx, a, AuditWrite, ObjectNote, noteID, OutcomeDenied)
+		return Note{}, ErrBadNote
+	}
 	n, err := Check(Note{
 		ID: noteID, TenantID: a.TenantID, ClientID: clientID, AuthorUserID: a.UserID,
 		Kind: kind, AmendsNoteID: amendsNoteID, SessionDate: sessionDate, Body: body,
@@ -155,5 +169,12 @@ func (s *Service) List(ctx context.Context, a authz.Actor, clientID string) ([]N
 	if err := s.record(ctx, a, AuditRead, ObjectClient, clientID, OutcomeAllowed); err != nil {
 		return nil, err
 	}
-	return list, nil
+	out := list[:0:0]
+	for _, n := range list {
+		if n.Status == StatusDraft && n.AuthorUserID != a.UserID {
+			continue
+		}
+		out = append(out, n)
+	}
+	return out, nil
 }

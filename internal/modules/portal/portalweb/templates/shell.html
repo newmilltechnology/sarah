@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>{{.Title}}</title>
+<link rel="stylesheet" href="/portal/static/portal.css">
+{{- range .Scripts}}
+<script src="{{.}}" defer></script>
+{{- end}}
+</head>
+<body>
+<main class="page">
+{{.Main}}
+</main>
+</body>
+</html>

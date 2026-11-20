@@ -30,7 +30,7 @@ func TestFieldClasses(t *testing.T) {
 		}
 		want := phiguard.P1
 		switch {
-		case strings.HasSuffix(n, ".diagnoses") || strings.HasSuffix(n, ".diag_pointers"):
+		case strings.HasSuffix(n, ".diagnoses") || strings.HasSuffix(n, ".diag_pointers") || strings.HasSuffix(n, ".doc_html"):
 			want = phiguard.P2
 		case n == "estimates.billing_identity.tin":
 			want = phiguard.P1

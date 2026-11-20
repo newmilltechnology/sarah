@@ -13,13 +13,12 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"newmill-platform/internal/allmigrations"
 	"newmill-platform/internal/ids"
 	"newmill-platform/internal/migrate"
-	clientmigrations "newmill-platform/internal/modules/clientrecord/migrations"
 	"newmill-platform/internal/modules/clientrecord/notes"
 	"newmill-platform/internal/tenancy"
 	"newmill-platform/internal/testdb"
-	coremigrations "newmill-platform/server/migrations"
 )
 
 type fakePool struct{ began int }
@@ -70,7 +69,11 @@ func TestBadInputRefusedBeforeAnyQuery(t *testing.T) {
 	}
 }
 
-func TestNotesOverPostgres(t *testing.T) {
+// liveDB migrates a clean test database with every module's migrations and
+// seeds two clinics, a clinician and a client in the first. It skips without
+// NEWMILL_TEST_DB_DSN.
+func liveDB(t *testing.T) (pool *pgxpool.Pool, tenant, other, author, client string) {
+	t.Helper()
 	ctx := context.Background()
 	dsn := os.Getenv("NEWMILL_TEST_DB_DSN")
 	if dsn == "" {
@@ -96,14 +99,14 @@ func TestNotesOverPostgres(t *testing.T) {
 		t.Fatalf("reset: %v", err)
 	}
 	t.Cleanup(func() { _ = testdb.Reset(context.WithoutCancel(ctx), pool) })
-	merged, err := migrate.Merge(coremigrations.FS, clientmigrations.FS)
+	merged, err := allmigrations.FS()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := migrate.Up(ctx, pool, merged); err != nil {
 		t.Fatalf("migrate.Up: %v", err)
 	}
-	tenant, other, author, client := newID(t), newID(t), newID(t), newID(t)
+	tenant, other, author, client = newID(t), newID(t), newID(t), newID(t)
 	for _, tn := range []string{tenant, other} {
 		if err := tenancy.WithTenant(ctx, pool, tn, func(ctx context.Context, tx pgx.Tx) error {
 			_, err := tx.Exec(ctx, `INSERT INTO tenants (id, name, switches, synthetic) VALUES ($1, 'SYNTH-notes', '{}'::jsonb, true)`, tn)
@@ -122,7 +125,12 @@ func TestNotesOverPostgres(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	return pool, tenant, other, author, client
+}
 
+func TestNotesOverPostgres(t *testing.T) {
+	ctx := context.Background()
+	pool, tenant, other, author, client := liveDB(t)
 	s, err := New(pool, key(t))
 	if err != nil {
 		t.Fatal(err)

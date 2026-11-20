@@ -1,0 +1,22 @@
+/* The portal's plain clinic-facing style. System fonts only; no outside
+   fonts, images or scripts. */
+:root { color-scheme: light dark; --fg: #1d1d1f; --bg: #fafaf8; --muted: #5b5b60; --line: #d4d4d0; --accent: #2f5d50; --error: #a3261b; }
+@media (prefers-color-scheme: dark) { :root { --fg: #ececea; --bg: #18181a; --muted: #a7a7ab; --line: #3a3a3e; --accent: #8fc2b0; --error: #ff8a7a; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.page { max-width: 40rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 1rem; }
+p { margin: 0 0 1rem; }
+.muted { color: var(--muted); }
+form { margin: 1.5rem 0; }
+.field { margin: 0 0 1.25rem; border: 0; padding: 0; }
+.field > label, .field > legend { display: block; font-weight: 600; margin-bottom: .35rem; }
+.req { color: var(--muted); font-weight: 400; }
+input[type=text], input[type=date], input[type=email], textarea, select { width: 100%; font: inherit; padding: .55rem .6rem; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; }
+textarea { min-height: 7rem; resize: vertical; }
+.choice { display: block; margin: .25rem 0; font-weight: 400; }
+.error { color: var(--error); font-weight: 600; }
+.notice { border-left: 4px solid var(--error); padding: .5rem .75rem; margin: 0 0 1rem; }
+button { font: inherit; font-weight: 600; padding: .65rem 1.4rem; border: 0; border-radius: 6px; background: var(--accent); color: var(--bg); cursor: pointer; }
+.slots { list-style: none; padding: 0; }
+.slots li { margin: .25rem 0; }
