@@ -39,8 +39,9 @@ const (
 	loginsFile = "synthetic-logins.txt"
 	windowFile = "window.json"
 
-	// ServerAddr is where the installed server listens.
-	ServerAddr = "127.0.0.1:8443"
+	// ServerAddr is where the installed server listens: not 8443, which a
+	// development server on the same machine uses.
+	ServerAddr = "127.0.0.1:47443"
 
 	// EnvOwnerDSN, EnvClinicID and EnvCerts are the keys bedstone.env adds
 	// to the server's own.

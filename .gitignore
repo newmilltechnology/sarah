@@ -8,3 +8,5 @@ node_modules/
 *.key
 *.pem
 dev/seed-clinic-credentials.txt
+packaging/windows/stage/
+packaging/windows/out/
