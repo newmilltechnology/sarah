@@ -23,6 +23,7 @@ import (
 	"newmill-platform/internal/modules/clientrecord/clientsvc"
 	"newmill-platform/internal/modules/clientrecord/notes"
 	"newmill-platform/internal/modules/clientrecord/notes/notespg"
+	"newmill-platform/internal/modules/payments"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/modules/scheduling/schedpg"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
@@ -121,5 +122,7 @@ func Deps(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger) (server.Deps
 // ModuleSettings is every module's settings declarations. A module adds its
 // own line here: modules.<name>.Settings().
 func ModuleSettings() [][]settings.Def {
-	return [][]settings.Def{}
+	return [][]settings.Def{
+		payments.Settings(),
+	}
 }
