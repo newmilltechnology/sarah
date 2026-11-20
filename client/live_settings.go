@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"html/template"
 	"net/http"
 	"net/url"
 	"os"
@@ -298,7 +299,7 @@ type enrollView struct {
 	Secret        string
 	SecretGroups  string
 	URI           string
-	QR            string // an SVG, when a QR drawer is built in
+	QR            template.HTML // an SVG of URI (drawQR); empty if it did not fit
 	Done          bool
 }
 
@@ -314,9 +315,9 @@ func groupSecret(s string) string {
 	return b.String()
 }
 
-// qrSVG draws a QR code for the setup link; nil until a QR drawer is
-// approved and built in.
-var qrSVG func(text string) string
+// qrSVG draws a QR code for the setup link (drawQR, in qr.go); nil leaves
+// the typed key alone.
+var qrSVG func(text string) template.HTML
 
 func (h *liveHandler) enroll(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
