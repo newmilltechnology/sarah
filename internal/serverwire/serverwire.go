@@ -26,6 +26,7 @@ import (
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/modules/scheduling/schedpg"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
+	"newmill-platform/internal/notify/reminders"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/settings"
 	"newmill-platform/internal/settings/pgsettings"
@@ -121,5 +122,7 @@ func Deps(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger) (server.Deps
 // ModuleSettings is every module's settings declarations. A module adds its
 // own line here: modules.<name>.Settings().
 func ModuleSettings() [][]settings.Def {
-	return [][]settings.Def{}
+	return [][]settings.Def{
+		reminders.Settings(),
+	}
 }
