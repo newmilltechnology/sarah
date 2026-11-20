@@ -20,6 +20,7 @@ import (
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/phiguard"
+	"newmill-platform/internal/uploads"
 )
 
 // The data routes: the client record, its clinical notes, the care team and
@@ -48,6 +49,11 @@ type DataDeps struct {
 	// check as the routes above; each handler gets the caller as an
 	// authz.Actor and decides and audits for itself.
 	Modules []ModuleRoute
+	// Files runs the upload path (internal/uploads); nil, or no Uploads,
+	// mounts no upload route.
+	Files *uploads.Service
+	// Uploads are the kinds of file modules take through Files.
+	Uploads []uploads.Kind
 }
 
 // ModuleRoute is one route a module mounts: a net/http pattern under

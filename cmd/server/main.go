@@ -111,6 +111,15 @@ func run(ctx context.Context, opts options) error {
 		return errors.New("NEWMILL_BUILD must be clinic or property")
 	}
 	deps.Build = profile
+	// Uploads keep their sealed chunks in the data folder; without one, no
+	// module takes files.
+	if dir := m[envDataDir]; dir != "" {
+		files, err := serverwire.Files(pool, cfg.FieldKey, filepath.Join(dir, "uploads"))
+		if err != nil {
+			return errors.New("uploads")
+		}
+		deps.Data.Files = files
+	}
 	deps.LockedSettings = lockedSettings(m["NEWMILL_LOCKED_SETTINGS"])
 	deps.Settings.Locks = deps.LockedSettings
 	if bm, ok := backupManager(m); ok {
