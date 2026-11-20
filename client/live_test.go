@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -510,5 +511,116 @@ func TestSignInPageRemembersClinicAndEmail(t *testing.T) {
 	}
 	if lockLife != 10*time.Hour-5*time.Minute {
 		t.Fatalf("lockLife = %v", lockLife)
+	}
+}
+
+func (f *fakeAPI) StartEnrollment(ctx context.Context, tenantID, email, setupCode string) (coreclient.EnrollStart, error) {
+	f.log("enrollstart:" + email)
+	if setupCode != "GOOD-CODE-0000" {
+		return coreclient.EnrollStart{}, &coreclient.APIError{Status: 401}
+	}
+	return coreclient.EnrollStart{Ticket: "SYNTHTICKET", Secret: "ABCDEFGHIJKLMNOP", OTPAuthURI: "otpauth://totp/Bedstone:x?secret=ABCDEFGHIJKLMNOP"}, nil
+}
+func (f *fakeAPI) FinishEnrollment(ctx context.Context, ticket, code, password string) error {
+	f.log("enrollfinish:" + ticket + ":" + code)
+	if code != "123456" {
+		return &coreclient.APIError{Status: 401}
+	}
+	return nil
+}
+func (f *fakeAPI) StaffList(ctx context.Context) ([]coreclient.StaffMember, error) {
+	return []coreclient.StaffMember{{ID: fakeAdmin, DisplayName: "SYNTH Admin", Email: "a@x.test", Role: "admin", Status: "active"},
+		{ID: fakeClinician, DisplayName: "SYNTH Clinician", Email: "c@x.test", Role: "clinician", Status: "active", Keys: 1}}, nil
+}
+func (f *fakeAPI) AddStaff(ctx context.Context, name, email, role string) (coreclient.SetupCode, error) {
+	f.log("addstaff:" + name + ":" + role)
+	return coreclient.SetupCode{ID: "n1", SetupCode: "ABCD-EFGH-JKMN", ExpiresAt: time.Now().Add(72 * time.Hour)}, nil
+}
+func (f *fakeAPI) StaffAction(ctx context.Context, id, action string) (*coreclient.SetupCode, error) {
+	f.log("staff:" + id + ":" + action)
+	if action == "reset" || action == "invite" {
+		return &coreclient.SetupCode{SetupCode: "WXYZ-WXYZ-WXYZ", ExpiresAt: time.Now()}, nil
+	}
+	return nil, nil
+}
+func (f *fakeAPI) SetSwitch(ctx context.Context, name, level string) error {
+	f.log("switch:" + name + ":" + level)
+	if name == "min_necessary" {
+		return &coreclient.APIError{Status: 403}
+	}
+	return nil
+}
+func (f *fakeAPI) SwitchSettings(ctx context.Context) (coreclient.SwitchState, error) {
+	return coreclient.SwitchState{Switches: map[string]string{"mfa": "full", "audit_reads": "lower", "min_necessary": "full"}, Locked: []string{"min_necessary"}}, nil
+}
+
+func TestSettingsPage(t *testing.T) {
+	h, f := signedIn(t, "admin")
+	h.prefs = filepath.Join(t.TempDir(), "prefs.json")
+	body := send(h, http.MethodGet, "/settings", nil).Body.String()
+	for _, want := range []string{"Second sign-in step (2FA)", "Follow Windows", `href="/keys"`, `href="/backup"`, "locked", "Turn off"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("settings lacks %q", want)
+		}
+	}
+	send(h, http.MethodPost, "/settings/switch", url.Values{"name": {"mfa"}, "on": {"no"}})
+	rec := send(h, http.MethodPost, "/settings/switch", url.Values{"name": {"min_necessary"}, "on": {"no"}})
+	if !strings.Contains(rec.Body.String(), "locked for this clinic") {
+		t.Fatal("a refused switch did not say why")
+	}
+	if !strings.Contains(strings.Join(f.calls, ","), "switch:mfa:lower") {
+		t.Fatalf("calls = %v", f.calls)
+	}
+	send(h, http.MethodPost, "/settings/theme", url.Values{"theme": {"light"}})
+	if loadTheme(h.prefs) != "light" {
+		t.Fatal("the theme was not saved")
+	}
+	css := send(h, http.MethodGet, "/ui/workshop.css", nil).Body.String()
+	if strings.Contains(css, "prefers-color-scheme: light") || !strings.Contains(css, "@media all") {
+		t.Fatal("the light theme was not applied to the stylesheet")
+	}
+	hc, _ := signedIn(t, "clinician")
+	if body := send(hc, http.MethodGet, "/settings", nil).Body.String(); strings.Contains(body, "Clinic security") {
+		t.Fatal("a clinician sees the clinic switches")
+	}
+}
+
+func TestStaffPageAndEnrollment(t *testing.T) {
+	h, f := signedIn(t, "admin")
+	body := send(h, http.MethodGet, "/staff", nil).Body.String()
+	if !strings.Contains(body, "SYNTH Clinician") || !strings.Contains(body, "Reset phone or key") {
+		t.Fatalf("staff page = %s", body)
+	}
+	body = send(h, http.MethodPost, "/staff/add", url.Values{"display_name": {"SYNTH Newbie"}, "email": {"n@x.test"}, "role": {"front_desk"}}).Body.String()
+	if !strings.Contains(body, "ABCD-EFGH-JKMN") || !strings.Contains(body, "never shown again") {
+		t.Fatal("the setup code was not shown once")
+	}
+	body = send(h, http.MethodPost, "/staff/"+fakeClinician+"/reset", url.Values{"name": {"SYNTH Clinician"}}).Body.String()
+	if !strings.Contains(body, "WXYZ-WXYZ-WXYZ") {
+		t.Fatal("reset did not show the new code")
+	}
+	hc, _ := signedIn(t, "clinician")
+	if rec := send(hc, http.MethodGet, "/staff", nil); rec.Code != http.StatusNotFound {
+		t.Fatal("a clinician reached the staff page")
+	}
+	_ = f
+
+	// Enrollment, signed out.
+	ho := newLiveHandler(&fakeAPI{role: "clinician"}, time.UTC)
+	if body := send(ho, http.MethodGet, "/signin", nil).Body.String(); !strings.Contains(body, `href="/enroll"`) {
+		t.Fatal("sign-in does not offer setup")
+	}
+	if body := send(ho, http.MethodPost, "/enroll", url.Values{"clinic": {fakeClinic}, "email": {"n@x.test"}, "setup_code": {"BAD"}}).Body.String(); !strings.Contains(body, "did not work") {
+		t.Fatal("a bad setup code was accepted")
+	}
+	body = send(ho, http.MethodPost, "/enroll", url.Values{"clinic": {fakeClinic}, "email": {"n@x.test"}, "setup_code": {"GOOD-CODE-0000"}}).Body.String()
+	if !strings.Contains(body, "ABCD EFGH IJKL MNOP") || !strings.Contains(body, `name="ticket" value="SYNTHTICKET"`) {
+		t.Fatalf("step two = %s", body)
+	}
+	if body := send(ho, http.MethodPost, "/enroll", url.Values{"ticket": {"SYNTHTICKET"}, "secret": {"ABCDEFGHIJKLMNOP"}, "code": {"123456"}, "password": {"SYNTH-long-enough"}, "password2": {"SYNTH-different!!"}}).Body.String(); !strings.Contains(body, "not the same") {
+		t.Fatal("mismatched passwords were sent")
+	}
+	if body := send(ho, http.MethodPost, "/enroll", url.Values{"ticket": {"SYNTHTICKET"}, "secret": {"ABCDEFGHIJKLMNOP"}, "code": {"123456"}, "password": {"SYNTH-long-enough"}, "password2": {"SYNTH-long-enough"}}).Body.String(); !strings.Contains(body, "set up. Sign in") {
+		t.Fatalf("finish = %s", body)
 	}
 }

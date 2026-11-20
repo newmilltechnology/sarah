@@ -381,3 +381,112 @@ func (c *Client) SetBackupFolder(ctx context.Context, dir string) (BackupStatus,
 	var out BackupStatus
 	return out, c.call(ctx, http.MethodPost, "/v1/admin/backup/folder", map[string]string{"dir": dir}, nil, &out)
 }
+
+// --- staff sign-up and staff management.
+
+// EnrollStart is the answer to a setup code: the new authenticator secret,
+// as text and as the link a QR code carries. The secret is shown once.
+type EnrollStart struct {
+	Ticket     string `json:"ticket"`
+	OTPAuthURI string `json:"otpauth_uri"`
+	Secret     string `json:"secret"`
+}
+
+// StartEnrollment trades a setup code for a new authenticator secret. It
+// needs no session.
+func (c *Client) StartEnrollment(ctx context.Context, tenantID, email, setupCode string) (EnrollStart, error) {
+	var out EnrollStart
+	return out, c.callOpen(ctx, http.MethodPost, "/v1/enroll/start",
+		map[string]string{"tenant_id": tenantID, "email": email, "setup_code": setupCode}, &out)
+}
+
+// FinishEnrollment confirms the secret with one code and sets the password.
+func (c *Client) FinishEnrollment(ctx context.Context, ticket, code, password string) error {
+	return c.callOpen(ctx, http.MethodPost, "/v1/enroll/finish",
+		map[string]string{"ticket": ticket, "code": code, "password": password}, nil)
+}
+
+// callOpen is call without a session token.
+func (c *Client) callOpen(ctx context.Context, method, route string, in, out any) error {
+	b, err := json.Marshal(in)
+	if err != nil {
+		return errors.New("coreclient: encode request")
+	}
+	resp, err := c.do(ctx, method, route, b, false)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxDataResponseBytes+1))
+	if err != nil || len(data) > maxDataResponseBytes {
+		return errors.New("coreclient: read response")
+	}
+	if !is2xx(resp.StatusCode) {
+		return newAPIError(resp, data)
+	}
+	if out == nil {
+		return nil
+	}
+	if err := json.Unmarshal(data, out); err != nil {
+		return fmt.Errorf("coreclient: %s: invalid response", route)
+	}
+	return nil
+}
+
+// StaffMember is one staff member as an admin sees them.
+type StaffMember struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"display_name"`
+	Email       string `json:"email"`
+	Role        string `json:"role"`
+	Status      string `json:"status"`
+	Keys        int    `json:"keys"`
+}
+
+// SetupCode is a one-time setup code, shown once.
+type SetupCode struct {
+	ID        string    `json:"id"`
+	SetupCode string    `json:"setup_code"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// StaffList lists the clinic's staff (admin).
+func (c *Client) StaffList(ctx context.Context) ([]StaffMember, error) {
+	var out []StaffMember
+	return out, c.call(ctx, http.MethodGet, "/v1/admin/staff", nil, nil, &out)
+}
+
+// AddStaff adds a staff member and returns their setup code (admin).
+func (c *Client) AddStaff(ctx context.Context, name, email, role string) (SetupCode, error) {
+	var out SetupCode
+	return out, c.call(ctx, http.MethodPost, "/v1/admin/staff", map[string]string{"display_name": name, "email": email, "role": role}, nil, &out)
+}
+
+// StaffAction runs disable, enable, reset or invite on a staff member
+// (admin). reset and invite return a new setup code.
+func (c *Client) StaffAction(ctx context.Context, id, action string) (*SetupCode, error) {
+	var out SetupCode
+	route := "/v1/admin/staff/" + url.PathEscape(id) + "/" + url.PathEscape(action)
+	if action == "reset" || action == "invite" {
+		return &out, c.call(ctx, http.MethodPost, route, nil, nil, &out)
+	}
+	return nil, c.call(ctx, http.MethodPost, route, nil, nil, nil)
+}
+
+// SetSwitch moves one of the clinic's security switches (admin).
+func (c *Client) SetSwitch(ctx context.Context, name, level string) error {
+	return c.call(ctx, http.MethodPost, "/v1/admin/switches", map[string]string{"switch": name, "level": level}, nil, nil)
+}
+
+// SwitchState is the clinic's switches as the Settings page needs them.
+type SwitchState struct {
+	HIPAACovered bool              `json:"hipaa_covered"`
+	Switches     map[string]string `json:"switches"`
+	Locked       []string          `json:"locked"`
+}
+
+// SwitchSettings reads the switches with their locks (admin).
+func (c *Client) SwitchSettings(ctx context.Context) (SwitchState, error) {
+	var out SwitchState
+	return out, c.call(ctx, http.MethodGet, "/v1/admin/switches", nil, nil, &out)
+}

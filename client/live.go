@@ -65,6 +65,13 @@ type liveAPI interface {
 	KeyRegisterFinish(ctx context.Context, name string, credential json.RawMessage) (string, error)
 	Keys(ctx context.Context) ([]coreclient.KeyInfo, error)
 	RemoveKey(ctx context.Context, id string) error
+	StartEnrollment(ctx context.Context, tenantID, email, setupCode string) (coreclient.EnrollStart, error)
+	FinishEnrollment(ctx context.Context, ticket, code, password string) error
+	StaffList(ctx context.Context) ([]coreclient.StaffMember, error)
+	AddStaff(ctx context.Context, name, email, role string) (coreclient.SetupCode, error)
+	StaffAction(ctx context.Context, id, action string) (*coreclient.SetupCode, error)
+	SetSwitch(ctx context.Context, name, level string) error
+	SwitchSettings(ctx context.Context) (coreclient.SwitchState, error)
 	Backup(ctx context.Context) (coreclient.BackupStatus, error)
 	BackupNow(ctx context.Context) (coreclient.BackupStatus, error)
 	SetBackupFolder(ctx context.Context, dir string) (coreclient.BackupStatus, error)
@@ -84,6 +91,8 @@ const (
 // server: coreclient is for one goroutine at a time.
 type liveHandler struct {
 	api    liveAPI
+	theme  string // colour scheme: system, dark or light
+	prefs  string // the window's preference file; "" keeps nothing
 	clinic string // prefilled on the sign-in page; set by an installed copy
 	tmpl   map[string]*template.Template
 	loc    *time.Location
@@ -221,7 +230,7 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch r.URL.Path {
 	case "/ui/workshop.css":
-		serveBytes(w, r, "text/css; charset=utf-8", workshopCSS)
+		serveBytes(w, r, "text/css; charset=utf-8", themedCSS(h.currentTheme()))
 		return
 	case "/ui/key.js":
 		serveBytes(w, r, "text/javascript; charset=utf-8", keyJS)
@@ -269,6 +278,9 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/signin":
 		h.signin(w, r)
+		return
+	case r.URL.Path == "/enroll":
+		h.enroll(w, r)
 		return
 	case r.URL.Path == "/signin/second" || strings.HasPrefix(r.URL.Path, "/signin/key/") || r.URL.Path == "/signin/code":
 		if phase != liveSecondFactor {
@@ -445,6 +457,14 @@ func (h *liveHandler) signedIn(w http.ResponseWriter, r *http.Request) {
 		h.schedulePage(w, r)
 	case strings.HasPrefix(path, "/appointments/") && r.Method == http.MethodPost:
 		h.appointmentAction(w, r, strings.TrimPrefix(path, "/appointments/"))
+	case path == "/settings":
+		h.settingsPage(w, r, "", "")
+	case strings.HasPrefix(path, "/settings/") && r.Method == http.MethodPost:
+		h.settingsAction(w, r, strings.TrimPrefix(path, "/settings/"))
+	case path == "/staff":
+		h.staffPage(w, r, "", nil, "")
+	case strings.HasPrefix(path, "/staff/") && r.Method == http.MethodPost:
+		h.staffAction(w, r, strings.TrimPrefix(path, "/staff/"))
 	case path == "/backup":
 		h.backupPage(w, r)
 	case path == "/keys":

@@ -18,8 +18,8 @@ const liveLayout = `{{define "layout"}}<!DOCTYPE html>
   <div class="product">Bedstone</div>
   <a class="nav{{if eq .Nav "clients"}} on{{end}}" href="/">Clients</a>
   <a class="nav{{if eq .Nav "schedule"}} on{{end}}" href="/schedule">Schedule</a>
-  <a class="nav{{if eq .Nav "keys"}} on{{end}}" href="/keys">Security keys</a>
-  {{if eq .Me.Role "admin"}}<a class="nav{{if eq .Nav "backup"}} on{{end}}" href="/backup">Backup</a>{{end}}
+  {{if eq .Me.Role "admin"}}<a class="nav{{if eq .Nav "staff"}} on{{end}}" href="/staff">Staff</a>{{end}}
+  <a class="nav{{if or (eq .Nav "settings") (eq .Nav "keys") (eq .Nav "backup")}} on{{end}}" href="/settings">Settings</a>
   <span class="side-preview">Signed in as {{.Me.DisplayName}}</span>
   <form class="signout" method="post" action="/signout"><button type="submit">Sign out</button></form>
 </aside>
@@ -76,6 +76,7 @@ var livePages = map[string]string{
   <label for="password">Password</label>
   <input id="password" name="password" type="password" autocomplete="current-password">
   <button type="submit">Sign in</button>
+  <p class="hint"><a href="/enroll">First time here? Set up with your setup code</a></p>
 </form>{{end}}`,
 
 	"second": `{{define "content"}}<div class="signin">
