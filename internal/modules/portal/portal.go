@@ -74,6 +74,10 @@ var (
 	ErrMissing = &phiguard.ClientError{Code: phiguard.ErrNotFound}
 	// ErrInternal is returned when a store or the audit chain fails.
 	ErrInternal = &phiguard.ClientError{Code: phiguard.ErrInternal}
+	// ErrConflict is returned when the world changed under a request, such
+	// as a slot taken since it was offered. Its code is invalid; the staff
+	// API answers it with 409.
+	ErrConflict = &phiguard.ClientError{Code: phiguard.ErrInvalid}
 )
 
 // Link is one single-use client link. TokenHash is the SHA-256 of the

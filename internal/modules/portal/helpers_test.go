@@ -190,3 +190,5 @@ func noStoreSettings(t *testing.T) *settings.Settings {
 	s.Store = nil
 	return s
 }
+
+func (e *env) writer() *audit.Writer { return audit.NewWriter(e.chain) }

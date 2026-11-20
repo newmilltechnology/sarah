@@ -5,6 +5,7 @@ package serverwire
 import (
 	"errors"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -24,6 +25,8 @@ import (
 	"newmill-platform/internal/modules/clientrecord/notes"
 	"newmill-platform/internal/modules/clientrecord/notes/notespg"
 	"newmill-platform/internal/modules/portal"
+	"newmill-platform/internal/modules/portal/portalpg"
+	"newmill-platform/internal/modules/portal/portalwire"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/modules/scheduling/schedpg"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
@@ -125,4 +128,43 @@ func ModuleSettings() [][]settings.Def {
 	return [][]settings.Def{
 		portal.Settings(),
 	}
+}
+
+// Portal builds the client portal over pool: its staff routes, for
+// server.Deps.Data.Modules, and the handler of its own public listener.
+// publicBaseURL is that listener's address as clients reach it; links carry
+// it. locks are the build's locked settings.
+func Portal(pool *pgxpool.Pool, fieldKey []byte, publicBaseURL string, locks settings.Locks) ([]server.ModuleRoute, http.Handler, error) {
+	registry := settings.NewRegistry()
+	for _, defs := range ModuleSettings() {
+		if err := registry.Register(defs...); err != nil {
+			return nil, nil, errors.New("module settings")
+		}
+	}
+	writer := audit.NewWriter(pgstore.New(pool))
+	clientStore, err := clientpg.New(pool)
+	if err != nil {
+		return nil, nil, errors.New("client store")
+	}
+	clients, err := clientsvc.New(clientStore, pgpolicy.New(pool), writer)
+	if err != nil {
+		return nil, nil, errors.New("client service")
+	}
+	store, err := portalpg.New(pool, fieldKey)
+	if err != nil {
+		return nil, nil, errors.New("portal store")
+	}
+	built, err := portalwire.Build(portalwire.Inputs{
+		Store: store, Clients: clients, ClientStore: clientStore, Writer: writer,
+		Settings:      &settings.Settings{Registry: registry, Store: pgsettings.New(pool), Locks: locks},
+		PublicBaseURL: publicBaseURL,
+	})
+	if err != nil {
+		return nil, nil, errors.New("portal")
+	}
+	routes := make([]server.ModuleRoute, 0, len(built.Routes))
+	for _, r := range built.Routes {
+		routes = append(routes, server.ModuleRoute{Pattern: r.Pattern, Handler: r.Handler})
+	}
+	return routes, built.Public, nil
 }

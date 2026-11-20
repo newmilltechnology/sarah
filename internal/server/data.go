@@ -40,6 +40,17 @@ type DataDeps struct {
 	CareTeam  *careteam.Service
 	Schedule  *schedsvc.Service
 	ApptTypes AppointmentTypes
+	// Modules are routes a module mounts behind the same sign-in and MFA
+	// check as the routes above; each handler gets the caller as an
+	// authz.Actor and decides and audits for itself.
+	Modules []ModuleRoute
+}
+
+// ModuleRoute is one route a module mounts: a net/http pattern under
+// /v1/<module>/ and its handler.
+type ModuleRoute struct {
+	Pattern string
+	Handler func(w http.ResponseWriter, r *http.Request, a authz.Actor)
 }
 
 func (s *server) dataRoutes(mux *http.ServeMux) {
@@ -71,6 +82,9 @@ func (s *server) dataRoutes(mux *http.ServeMux) {
 	}
 	if d.ApptTypes != nil {
 		mux.HandleFunc("GET /v1/appointment-types", s.withActor(s.handleApptTypes))
+	}
+	for _, m := range d.Modules {
+		mux.HandleFunc(m.Pattern, s.withActor(m.Handler))
 	}
 }
 
