@@ -235,3 +235,26 @@ func TestBackupAndRestoreOnANewMachine(t *testing.T) {
 		t.Fatalf("chain after restore: ok=%v bad=%d last=%s", ok, bad, events[len(events)-1].Action)
 	}
 }
+
+// initdb runs without administrator rights, so its password file must not
+// be in the administrators-only folder (the first install on Frigg failed
+// there).
+func TestInitdbPasswordFileIsOutsideTheAdminFolder(t *testing.T) {
+	pg := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(pg, "bin"), 0o755)
+	for _, f := range []string{"initdb.exe", "pg_ctl.exe", "postgres.exe"} {
+		_ = os.WriteFile(filepath.Join(pg, "bin", f), nil, 0o755)
+	}
+	r := &recordRunner{fail: map[string]bool{"initdb": true}}
+	s := &setup{pgDir: pg, dataDir: t.TempDir(), service: true, port: 54329, run: r, out: &bytes.Buffer{}}
+	_ = s.install(context.Background())
+	for _, c := range r.calls {
+		if strings.HasPrefix(c, "initdb") {
+			if strings.Contains(c, s.adminDir()) || !strings.Contains(c, "--pwfile=") {
+				t.Fatalf("initdb call = %s", c)
+			}
+			return
+		}
+	}
+	t.Fatal("initdb was not called")
+}

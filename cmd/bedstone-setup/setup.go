@@ -281,9 +281,29 @@ func (s *setup) cluster() (string, error) {
 	if err != nil {
 		return "", errors.New("generate passwords")
 	}
-	pwFile := filepath.Join(s.adminDir(), "initdb-pw.tmp")
+	// initdb drops administrator rights before it starts (PostgreSQL will
+	// not run as an administrator), so it cannot open the admin folder: the
+	// password file goes in a private temp folder of the user running
+	// setup, and the data folder is made first with that user given full
+	// control.
+	tmpDir, err := os.MkdirTemp("", "bedstone-initdb-")
+	if err != nil {
+		return "", errors.New("make a temp folder")
+	}
+	defer os.RemoveAll(tmpDir)
+	pwFile := filepath.Join(tmpDir, "pw.tmp")
 	if err := writeNewFile(pwFile, superPW+"\n", 0o600); err != nil {
 		return "", errors.New("write the initdb password file")
+	}
+	if err := os.MkdirAll(s.pgData(), 0o700); err != nil {
+		return "", errors.New("create the database folder")
+	}
+	if s.service {
+		if sid := currentSID(); sid != "" {
+			if err := s.run.Run("icacls", s.pgData(), "/grant", "*"+sid+":(OI)(CI)F"); err != nil {
+				return "", errors.New("let setup write the database folder")
+			}
+		}
 	}
 	err = s.run.Run(s.bin("initdb.exe"), "-D", s.pgData(), "-U", superRole, "--pwfile="+pwFile,
 		"-A", "scram-sha-256", "-E", "UTF8", "--no-locale")
