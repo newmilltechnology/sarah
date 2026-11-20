@@ -473,6 +473,8 @@ func (h *liveHandler) signedIn(w http.ResponseWriter, r *http.Request) {
 		h.keysPage(w, r, "", "")
 	case strings.HasPrefix(path, "/keys/") && r.Method == http.MethodPost:
 		h.keyAction(w, r, strings.TrimPrefix(path, "/keys/"))
+	case path == "/portal" || strings.HasPrefix(path, "/portal/"):
+		h.portalRoutes(w, r)
 	default:
 		writePlain(w, http.StatusNotFound, "not found\n")
 	}
