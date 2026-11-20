@@ -4,6 +4,7 @@ package serverwire
 
 import (
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -13,6 +14,11 @@ import (
 	"newmill-platform/internal/authz/pgpolicy"
 	"newmill-platform/internal/careteam"
 	"newmill-platform/internal/careteam/pgcareteam"
+	"newmill-platform/internal/identity/keys"
+	"newmill-platform/internal/identity/keys/pgkeys"
+	"newmill-platform/internal/identity/session"
+	"newmill-platform/internal/identity/session/pgsession"
+	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/modules/clientrecord/clientpg"
 	"newmill-platform/internal/modules/clientrecord/clientsvc"
 	"newmill-platform/internal/modules/clientrecord/notes"
@@ -21,6 +27,7 @@ import (
 	"newmill-platform/internal/modules/scheduling/schedpg"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/server"
+	"newmill-platform/internal/tenants/pgtenants"
 )
 
 // DataDeps builds the services behind the data routes over PostgreSQL, all
@@ -65,4 +72,39 @@ func DataDeps(pool *pgxpool.Pool, fieldKey []byte) (server.DataDeps, *audit.Rela
 	return server.DataDeps{
 		Clients: clients, Notes: noteSvc, CareTeam: team, Schedule: sched, ApptTypes: catalog,
 	}, audit.NewRelay(chain), nil
+}
+
+// The security-key relying party. The Wails window's page origin is
+// http://wails.localhost; the packaged build's origin was checked for the
+// installer (packaging/windows) and is the same.
+const (
+	KeyRPID   = "wails.localhost"
+	KeyOrigin = "http://wails.localhost"
+)
+
+// Deps builds every server dependency over pool: identity, sessions, the
+// audit chain, switches, security keys and the data services. logger may be
+// nil.
+func Deps(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger) (server.Deps, error) {
+	rp, err := keys.NewRelyingParty(KeyRPID, []string{KeyOrigin})
+	if err != nil {
+		return server.Deps{}, errors.New("security key relying party")
+	}
+	data, relay, err := DataDeps(pool, fieldKey)
+	if err != nil {
+		return server.Deps{}, err
+	}
+	return server.Deps{
+		Users:        pgusers.New(pool),
+		Sessions:     session.NewManager(pgsession.New(pool), time.Now),
+		Audit:        audit.NewWriter(pgstore.New(pool)),
+		Tenants:      pgtenants.New(pool),
+		FieldKey:     fieldKey,
+		Clock:        time.Now,
+		Log:          logger,
+		Keys:         pgkeys.New(pool),
+		RelyingParty: rp,
+		Data:         data,
+		Relay:        relay,
+	}, nil
 }

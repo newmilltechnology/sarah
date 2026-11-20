@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"newmill-platform/internal/identity/keys"
+	"newmill-platform/internal/serverwire"
 )
 
 func TestParseOptionsDefaults(t *testing.T) {
@@ -48,10 +49,10 @@ func TestValidateAddr(t *testing.T) {
 }
 
 func TestKeyRelyingPartyBuilds(t *testing.T) {
-	if keyRPID != "wails.localhost" || keyOrigin != "http://wails.localhost" {
-		t.Fatalf("relying party = %q, %q", keyRPID, keyOrigin)
+	if serverwire.KeyRPID != "wails.localhost" || serverwire.KeyOrigin != "http://wails.localhost" {
+		t.Fatalf("relying party = %q, %q", serverwire.KeyRPID, serverwire.KeyOrigin)
 	}
-	if _, err := keys.NewRelyingParty(keyRPID, []string{keyOrigin}); err != nil {
+	if _, err := keys.NewRelyingParty(serverwire.KeyRPID, []string{serverwire.KeyOrigin}); err != nil {
 		t.Fatalf("NewRelyingParty: %v", err)
 	}
 }
