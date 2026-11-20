@@ -48,7 +48,7 @@ func TestManifest(t *testing.T) {
 			t.Errorf("field %d: %s %v", i, f.Name, f.Class)
 		}
 	}
-	if len(m.Events) != 6 || len(m.OutsideServices) != 1 {
+	if len(m.Events) != 8 || len(m.OutsideServices) != 1 {
 		t.Fatalf("events %d, outside services %d", len(m.Events), len(m.OutsideServices))
 	}
 	m.Fields[0].Name, m.Events[0], m.OutsideServices[0] = "x", "x", "x"

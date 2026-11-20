@@ -9,6 +9,7 @@ import (
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
+	"newmill-platform/internal/ids"
 	"newmill-platform/internal/modules/payments"
 	"newmill-platform/internal/modules/payments/processor/fakeproc"
 	"newmill-platform/internal/modules/scheduling"
@@ -100,8 +101,14 @@ func chain(t *testing.T, log *audit.MemoryStore) []audit.Event {
 		t.Fatalf("chain breaks at %d", bad)
 	}
 	for _, e := range all {
-		for _, v := range []string{e.Action, e.ObjectType, e.ObjectID, e.Outcome} {
-			if strings.Contains(v, "SYNTH") || strings.Contains(v, "160") || strings.Contains(v, "USD") {
+		// The object id is an id and nothing else.
+		if e.ObjectID != "" && !ids.IsUUID(e.ObjectID) {
+			t.Errorf("audit object id is not a uuid: %+v", e)
+		}
+		// The rest are fixed words: no digits (so no amount), no token, no
+		// processor reference, no currency.
+		for _, v := range []string{e.Action, e.ObjectType, e.Outcome, e.Source} {
+			if strings.ContainsAny(v, "0123456789") || strings.Contains(v, "SYNTH") || strings.Contains(v, "USD") {
 				t.Errorf("audit event holds data: %+v", e)
 			}
 		}

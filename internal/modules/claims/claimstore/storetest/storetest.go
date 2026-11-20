@@ -224,6 +224,7 @@ func Run(t *testing.T, s claimstore.Store, tenantA, tenantB string) {
 	if err := s.InsertRemittance(ctx, r); !errors.Is(err, claimstore.ErrNotFound) {
 		t.Fatalf("remittance for another tenant's claim: %v", err)
 	}
+	runInbox(t, s, tenantA, tenantB)
 }
 
 // sameClaim compares two claims, with times compared as instants.

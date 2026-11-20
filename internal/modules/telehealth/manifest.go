@@ -17,6 +17,8 @@ const (
 	EventVisitEnded         = "telehealth.visit.ended"
 	EventVisitExpired       = "telehealth.visit.expired"
 	EventVisitCancelled     = "telehealth.visit.cancelled"
+	EventVisitJoined        = "telehealth.visit.joined"
+	EventVisitJoinRefused   = "telehealth.visit.join_refused"
 )
 
 // ManifestField is one field of the module and its sensitivity class.
@@ -46,6 +48,7 @@ func Manifest() ModuleManifest {
 		Events: []string{
 			EventVisitOpened, EventVisitClientWaiting, EventVisitStarted,
 			EventVisitEnded, EventVisitExpired, EventVisitCancelled,
+			EventVisitJoined, EventVisitJoinRefused,
 		},
 		// Peer to peer (D2): video goes between the two ends; a relay we host
 		// forwards packets it cannot read when a direct path fails.

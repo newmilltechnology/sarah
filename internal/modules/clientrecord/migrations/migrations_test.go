@@ -27,6 +27,8 @@ var (
 	emailLitRE    = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+`)
 	phoneLitRE    = regexp.MustCompile(`\+?\d[\d\s().-]{6,}\d`)
 	insertDataRE  = regexp.MustCompile(`(?i)\bINSERT\s+INTO\b`)
+	// lineCommentRE strips "--" comments, whose prose may hold an apostrophe.
+	lineCommentRE = regexp.MustCompile(`--[^\n]*`)
 )
 
 // allowedLiterals are the only single-quoted string literals any migration
@@ -40,12 +42,19 @@ var allowedLiterals = map[string]bool{
 	"app.tenant_id": true,
 	"session":       true,
 	"addendum":      true,
+	"free":          true, // 1005: the client_notes.format values
+	"soap":          true,
+	"dap":           true,
+	"birp":          true,
 }
 
 // insertOnly names the tables whose rows are final once written: the app
 // role gets SELECT and INSERT only (client_notes: a saved note is never
 // changed; a correction is an addendum).
 var insertOnly = map[string]bool{"client_notes": true}
+
+// alterTableRE finds the tables a migration adds columns to.
+var alterTableRE = regexp.MustCompile(`(?i)\bALTER TABLE (\w+)\s+ADD COLUMN`)
 
 func loadMigrations(t *testing.T) []migrate.Migration {
 	t.Helper()
@@ -152,10 +161,27 @@ func TestEveryTableHasRLSAndPolicy(t *testing.T) {
 	policyFmt := "CREATE POLICY tenant_isolation ON %s FOR ALL\n" +
 		"    USING (tenant_id = current_setting('app.tenant_id')::uuid)\n" +
 		"    WITH CHECK (tenant_id = current_setting('app.tenant_id')::uuid);"
+	created := map[string]bool{}
 	for _, mig := range loadMigrations(t) {
 		tables := createdTables(mig.UpSQL)
 		if len(tables) == 0 {
-			t.Errorf("version %d (%s) creates no table", mig.Version, mig.Name)
+			// A migration that creates no table may only add columns to a
+			// table this module created earlier, and grants nothing.
+			altered := alterTableRE.FindAllStringSubmatch(mig.UpSQL, -1)
+			if len(altered) == 0 {
+				t.Errorf("version %d (%s) creates no table and adds no column", mig.Version, mig.Name)
+			}
+			for _, m := range altered {
+				if !created[m[1]] {
+					t.Errorf("version %d (%s) alters %s, which this module did not create earlier", mig.Version, mig.Name, m[1])
+				}
+			}
+			if grantRE.MatchString(mig.UpSQL) {
+				t.Errorf("version %d (%s) adds columns and also grants; grants live with their table", mig.Version, mig.Name)
+			}
+		}
+		for _, table := range tables {
+			created[table] = true
 		}
 		for _, table := range tables {
 			for _, want := range []string{
@@ -209,7 +235,7 @@ func TestNoFileGrantsDelete(t *testing.T) {
 
 func TestNoLiteralPersonalValues(t *testing.T) {
 	for name, sql := range sqlFiles(t) {
-		for _, match := range quotedLitRE.FindAllStringSubmatch(sql, -1) {
+		for _, match := range quotedLitRE.FindAllStringSubmatch(lineCommentRE.ReplaceAllString(sql, ""), -1) {
 			if !allowedLiterals[match[1]] {
 				t.Errorf("file %s holds string literal %q; migration files carry no name, email or phone values", name, match[1])
 			}
@@ -239,7 +265,7 @@ func TestDownDropsUpTables(t *testing.T) {
 
 // TestMergesWithCoreMigrations checks that this module's files and the core's
 // merge into one set internal/migrate can order on its own: every core version
-// first, in the core's own order, then this module's 1001 to 1004, with
+// first, in the core's own order, then this module's 1001 to 1005, with
 // no version appearing twice. The core's migrations are imported under a
 // different name because both packages are called migrations.
 func TestMergesWithCoreMigrations(t *testing.T) {
@@ -271,11 +297,11 @@ func TestMergesWithCoreMigrations(t *testing.T) {
 		got = append(got, mig.Version)
 	}
 
-	own := make([]int64, 0, 4)
+	own := make([]int64, 0, 5)
 	for _, mig := range loadMigrations(t) {
 		own = append(own, mig.Version)
 	}
-	if wantOwn := []int64{minVersion, minVersion + 1, minVersion + 2, minVersion + 3}; !slices.Equal(own, wantOwn) {
+	if wantOwn := []int64{minVersion, minVersion + 1, minVersion + 2, minVersion + 3, minVersion + 4}; !slices.Equal(own, wantOwn) {
 		t.Fatalf("this module's versions = %v, want %v", own, wantOwn)
 	}
 
