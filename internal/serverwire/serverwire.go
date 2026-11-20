@@ -132,3 +132,6 @@ func ModuleSettings() [][]settings.Def {
 		telehealth.Settings(),
 	}
 }
+
+// The scheduling catalog gives a system job each clinician's time zone.
+var _ schedsvc.Zones = (*catalogpg.Store)(nil)
