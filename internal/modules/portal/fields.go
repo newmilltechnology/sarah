@@ -23,6 +23,7 @@ var linkFields = []fieldSpec{
 	{"id", phiguard.P0},
 	{"tenant_id", phiguard.P0},
 	{"client_id", phiguard.P1},
+	{"form_id", phiguard.P0},
 	{"purpose", phiguard.P0},
 	{"token_hash", phiguard.P3},
 	{"created_by", phiguard.P0},

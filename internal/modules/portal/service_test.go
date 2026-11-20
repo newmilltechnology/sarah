@@ -43,12 +43,12 @@ func TestMakeLinkDenyByDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := svc.MakeLink(ctx, e.staff, e.client, portal.PurposeIntake, 0); !errors.Is(err, portal.ErrForbidden) {
+	if _, _, err := svc.MakeLink(ctx, e.staff, e.client, e.form.ID, 0); !errors.Is(err, portal.ErrForbidden) {
 		t.Fatalf("no gate: %v", err)
 	}
 	// Gate says no.
 	e.gate.allow = map[portal.StaffOp]bool{}
-	if _, _, err := e.svc.MakeLink(ctx, e.staff, e.client, portal.PurposeIntake, 0); !errors.Is(err, portal.ErrForbidden) {
+	if _, _, err := e.svc.MakeLink(ctx, e.staff, e.client, e.form.ID, 0); !errors.Is(err, portal.ErrForbidden) {
 		t.Fatalf("gate no: %v", err)
 	}
 	// Disabled or idless actors never reach the gate.
@@ -58,7 +58,7 @@ func TestMakeLinkDenyByDefault(t *testing.T) {
 		{TenantID: e.tenant, Role: authz.RoleAdmin},
 		{UserID: e.staff.UserID, Role: authz.RoleAdmin},
 	} {
-		if _, _, err := e.svc.MakeLink(ctx, a, e.client, portal.PurposeIntake, 0); !errors.Is(err, portal.ErrForbidden) {
+		if _, _, err := e.svc.MakeLink(ctx, a, e.client, e.form.ID, 0); !errors.Is(err, portal.ErrForbidden) {
 			t.Fatalf("actor %+v: %v", a.Role, err)
 		}
 	}
@@ -83,14 +83,14 @@ func TestMakeLinkLifetimeFromSettings(t *testing.T) {
 	}
 	ctx := context.Background()
 	for _, d := range []time.Duration{-time.Hour, portal.MaxLinkLifetime + time.Hour} {
-		if _, _, err := e.svc.MakeLink(ctx, e.staff, e.client, portal.PurposeIntake, d); !errors.Is(err, portal.ErrBadRequest) {
+		if _, _, err := e.svc.MakeLink(ctx, e.staff, e.client, e.form.ID, d); !errors.Is(err, portal.ErrBadRequest) {
 			t.Fatalf("lifetime %v: %v", d, err)
 		}
 	}
-	if _, _, err := e.svc.MakeLink(ctx, e.staff, e.client, "other", 0); !errors.Is(err, portal.ErrBadRequest) {
-		t.Fatalf("purpose: %v", err)
+	if _, _, err := e.svc.MakeLink(ctx, e.staff, e.client, e.otherFm.ID, 0); !errors.Is(err, portal.ErrBadRequest) {
+		t.Fatalf("form of another clinic: %v", err)
 	}
-	if _, _, err := e.svc.MakeLink(ctx, e.staff, "not-a-uuid", portal.PurposeIntake, 0); !errors.Is(err, portal.ErrBadRequest) {
+	if _, _, err := e.svc.MakeLink(ctx, e.staff, "not-a-uuid", e.form.ID, 0); !errors.Is(err, portal.ErrBadRequest) {
 		t.Fatalf("client: %v", err)
 	}
 	e.noSecretInChain(tok)
@@ -100,7 +100,7 @@ func TestEveryLinkFailureIsTheSameError(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	used, _ := e.link()
-	if _, err := e.svc.Submit(ctx, e.tenant, used, e.birth, e.form.ID, portalfixtures.SampleAnswers()); err != nil {
+	if _, err := e.svc.Submit(ctx, e.tenant, used, e.birth, portalfixtures.SampleAnswers()); err != nil {
 		t.Fatal(err)
 	}
 	revoked, rl := e.link()
@@ -187,7 +187,7 @@ func TestNoBirthDateOnFileRefuses(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	other := portalfixtures.NewID()
-	tok, _, err := e.svc.MakeLink(ctx, e.staff, other, portal.PurposeIntake, 0)
+	tok, _, err := e.svc.MakeLink(ctx, e.staff, other, e.form.ID, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,14 +234,14 @@ func TestSubmitOnceAndRead(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	tok, l := e.link()
-	sub, err := e.svc.Submit(ctx, e.tenant, tok, e.birth, e.form.ID, portalfixtures.SampleAnswers())
+	sub, err := e.svc.Submit(ctx, e.tenant, tok, e.birth, portalfixtures.SampleAnswers())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if sub.LinkID != l.ID || sub.ClientID != e.client || !sub.Synthetic {
 		t.Fatal("submission fields")
 	}
-	if _, err := e.svc.Submit(ctx, e.tenant, tok, e.birth, e.form.ID, portalfixtures.SampleAnswers()); err != portal.ErrLinkRefused {
+	if _, err := e.svc.Submit(ctx, e.tenant, tok, e.birth, portalfixtures.SampleAnswers()); err != portal.ErrLinkRefused {
 		t.Fatalf("second submit: %v", err)
 	}
 	got, err := e.svc.Submission(ctx, e.staff, sub.ID)
@@ -267,15 +267,11 @@ func TestSubmitBadAnswersStoresNothing(t *testing.T) {
 	tok, _ := e.link()
 	bad := portalfixtures.SampleAnswers()
 	delete(bad, "reason_for_visit")
-	if _, err := e.svc.Submit(ctx, e.tenant, tok, e.birth, e.form.ID, bad); !errors.Is(err, portal.ErrBadRequest) {
+	if _, err := e.svc.Submit(ctx, e.tenant, tok, e.birth, bad); !errors.Is(err, portal.ErrBadRequest) {
 		t.Fatalf("bad answers: %v", err)
 	}
-	// Another clinic's form.
-	if _, err := e.svc.Submit(ctx, e.tenant, tok, e.birth, e.otherFm.ID, portalfixtures.SampleAnswers()); !errors.Is(err, portal.ErrBadRequest) {
-		t.Fatalf("other form: %v", err)
-	}
 	// The link still works.
-	if _, err := e.svc.Submit(ctx, e.tenant, tok, e.birth, e.form.ID, portalfixtures.SampleAnswers()); err != nil {
+	if _, err := e.svc.Submit(ctx, e.tenant, tok, e.birth, portalfixtures.SampleAnswers()); err != nil {
 		t.Fatalf("good submit after bad: %v", err)
 	}
 }
@@ -289,7 +285,7 @@ func TestSubmitConcurrentOneWins(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := e.svc.Submit(context.Background(), e.tenant, tok, e.birth, e.form.ID, portalfixtures.SampleAnswers()); err == nil {
+			if _, err := e.svc.Submit(context.Background(), e.tenant, tok, e.birth, portalfixtures.SampleAnswers()); err == nil {
 				wins.Add(1)
 			}
 		}()
@@ -304,7 +300,7 @@ func TestStaffTenantIsolation(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	tok, l := e.link()
-	sub, err := e.svc.Submit(ctx, e.tenant, tok, e.birth, e.form.ID, portalfixtures.SampleAnswers())
+	sub, err := e.svc.Submit(ctx, e.tenant, tok, e.birth, portalfixtures.SampleAnswers())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +320,7 @@ func TestReadDeniedByGate(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	tok, _ := e.link()
-	sub, err := e.svc.Submit(ctx, e.tenant, tok, e.birth, e.form.ID, portalfixtures.SampleAnswers())
+	sub, err := e.svc.Submit(ctx, e.tenant, tok, e.birth, portalfixtures.SampleAnswers())
 	if err != nil {
 		t.Fatal(err)
 	}

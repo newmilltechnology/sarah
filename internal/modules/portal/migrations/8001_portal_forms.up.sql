@@ -1,4 +1,4 @@
--- 8002 portal forms: the intake form definitions. A saved version is
+-- 8001 portal forms: the intake form definitions. A saved version is
 -- final: the app role may insert and read, never update or delete; a change
 -- is a new version. The fields are clinic configuration, held as JSON.
 CREATE TABLE portal_forms (

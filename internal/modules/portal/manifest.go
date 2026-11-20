@@ -38,7 +38,7 @@ func Manifest() ModuleManifest {
 	m.Events = []string{
 		AuditLinkMade, AuditLinkCheck, AuditLinkLocked, AuditLinkUsed, AuditLinkRevoked,
 		AuditSubmissionStored, AuditSubmissionRead, AuditSubmissionList, AuditBookingRequested, AuditBookingDecided,
-		AuditBookingList,
+		AuditBookingList, AuditFormAdded,
 	}
 	return m
 }

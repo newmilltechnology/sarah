@@ -78,6 +78,9 @@ func (m *MemoryStore) InsertLink(ctx context.Context, l Link) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if !m.hasForm(l.TenantID, l.FormID) {
+		return ErrNotFound
+	}
 	for _, have := range m.links {
 		if have.ID == l.ID || (have.TenantID == l.TenantID && subtle.ConstantTimeCompare(have.TokenHash, l.TokenHash) == 1) {
 			return ErrDuplicate
@@ -255,7 +258,7 @@ func (m *MemoryStore) Submit(ctx context.Context, s Submission) error {
 	if i < 0 {
 		return ErrNotFound
 	}
-	if l := m.links[i]; l.ClientID != s.ClientID || l.Purpose != PurposeIntake {
+	if l := m.links[i]; l.ClientID != s.ClientID || l.FormID != s.FormID || l.Purpose != PurposeIntake {
 		return ErrLinkUnusable
 	}
 	if err := m.useLocked(s.TenantID, s.LinkID, s.SubmittedAt); err != nil {
@@ -400,4 +403,36 @@ func (m *MemoryStore) DecideBookingRequest(ctx context.Context, tenantID, id, st
 		return nil
 	}
 	return ErrNotFound
+}
+
+// hasForm reports whether the clinic has form id. m.mu is held.
+func (m *MemoryStore) hasForm(tenantID, id string) bool {
+	for _, f := range m.forms {
+		if f.TenantID == tenantID && f.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// Forms implements FormStore.
+func (m *MemoryStore) Forms(ctx context.Context, tenantID string) ([]Form, error) {
+	if !ids.IsUUID(tenantID) {
+		return nil, ErrInvalid
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []Form
+	for _, f := range m.forms {
+		if f.TenantID == tenantID {
+			out = append(out, copyForm(f))
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].Version < out[j].Version
+	})
+	return out, nil
 }

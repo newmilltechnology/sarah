@@ -25,7 +25,7 @@ func TestMemoryStoreHoldsOnlySealed(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, hash, _ := NewToken()
-	l := Link{ID: "af1f7a3e-1c2b-4d5e-8f90-0a1b2c3d4e5f", TenantID: tenant, ClientID: client, Purpose: PurposeIntake,
+	l := Link{ID: "af1f7a3e-1c2b-4d5e-8f90-0a1b2c3d4e5f", TenantID: tenant, ClientID: client, FormID: f.ID, Purpose: PurposeIntake,
 		TokenHash: hash, CreatedBy: staff, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Synthetic: true}
 	if err := m.InsertLink(ctx, l); err != nil {
 		t.Fatal(err)

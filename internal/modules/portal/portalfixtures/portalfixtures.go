@@ -51,15 +51,15 @@ func SampleAnswers() portal.Answers {
 	}
 }
 
-// Link returns a synthetic intake link for clientID made by createdBy at
-// at, open for lifetime, and its token. Only the hash is in the link.
-func Link(tenantID, clientID, createdBy string, at time.Time, lifetime time.Duration) (portal.Link, string) {
+// Link returns a synthetic intake link for clientID to formID, made by
+// createdBy at at, open for lifetime, and its token. Only the hash is in the link.
+func Link(tenantID, clientID, formID, createdBy string, at time.Time, lifetime time.Duration) (portal.Link, string) {
 	token, hash, err := portal.NewToken()
 	if err != nil {
 		panic("portalfixtures: no randomness")
 	}
 	return portal.Link{
-		ID: NewID(), TenantID: tenantID, ClientID: clientID, Purpose: portal.PurposeIntake, TokenHash: hash,
+		ID: NewID(), TenantID: tenantID, ClientID: clientID, FormID: formID, Purpose: portal.PurposeIntake, TokenHash: hash,
 		CreatedBy: createdBy, CreatedAt: at, ExpiresAt: at.Add(lifetime), Synthetic: true,
 	}, token
 }

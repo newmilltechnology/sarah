@@ -25,6 +25,8 @@ const (
 	AuditBookingDecided   = "portal_booking_request.decided"
 	AuditSubmissionList   = "portal_submission.list"
 	AuditBookingList      = "portal_booking_request.list"
+	AuditFormAdded        = "portal_form.added"
+	ObjectForm            = "portal_form"
 
 	ObjectLink       = "portal_link"
 	ObjectSubmission = "portal_submission"
@@ -60,6 +62,10 @@ const (
 	// OpListBookings lists the clinic's booking requests, requester
 	// included.
 	OpListBookings StaffOp = "portal.list_bookings"
+	// OpListForms lists the clinic's forms, to pick one for a link.
+	OpListForms StaffOp = "portal.list_forms"
+	// OpAddForm adds a form version to the clinic.
+	OpAddForm StaffOp = "portal.add_form"
 )
 
 // StaffGate decides whether a staff actor may do op for a client (empty for
@@ -153,12 +159,13 @@ func (s *Service) gateStaff(ctx context.Context, a authz.Actor, op StaffOp, clie
 	return nil
 }
 
-// MakeLink makes a single-use link for clientID and returns its token, once,
-// with the link. The token is never stored or shown again; a lost token
+// MakeLink makes a single-use intake link for clientID to the clinic.s form
+// formID and returns its token, once, with the link. A form the clinic does
+// not have is ErrBadRequest. The token is never stored or shown again; a lost token
 // means a new link. A lifetime of zero is the clinic's setting
 // (portal.link_lifetime_days); a lifetime given may not exceed
 // MaxLinkLifetime. Only an actor the gate allows makes a link.
-func (s *Service) MakeLink(ctx context.Context, a authz.Actor, clientID, purpose string, lifetime time.Duration) (string, Link, error) {
+func (s *Service) MakeLink(ctx context.Context, a authz.Actor, clientID, formID string, lifetime time.Duration) (string, Link, error) {
 	linkID, err := ids.NewUUID()
 	if err != nil {
 		return "", Link{}, ErrInternal
@@ -178,7 +185,7 @@ func (s *Service) MakeLink(ctx context.Context, a authz.Actor, clientID, purpose
 	}
 	now := s.clock()
 	l, err := CheckLink(Link{
-		ID: linkID, TenantID: a.TenantID, ClientID: clientID, Purpose: purpose, TokenHash: hash,
+		ID: linkID, TenantID: a.TenantID, ClientID: clientID, FormID: formID, Purpose: PurposeIntake, TokenHash: hash,
 		CreatedBy: a.UserID, CreatedAt: now, ExpiresAt: now.Add(lifetime), Synthetic: true,
 	})
 	if err != nil || lifetime < 0 {
@@ -189,6 +196,10 @@ func (s *Service) MakeLink(ctx context.Context, a authz.Actor, clientID, purpose
 		return "", Link{}, err
 	}
 	if err := s.store.InsertLink(ctx, l); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			_ = s.record(ctx, event(a.TenantID, a.UserID, AuditLinkMade, ObjectLink, linkID, OutcomeDenied))
+			return "", Link{}, ErrBadRequest
+		}
 		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditLinkMade, ObjectLink, linkID, OutcomeError))
 		return "", Link{}, ErrInternal
 	}
@@ -292,12 +303,12 @@ func (s *Service) checkBirthDate(ctx context.Context, tenantID, token string, bi
 }
 
 // Submit checks token and the date of birth as CheckBirthDate does, checks
-// answers against the clinic's form formID, then uses the link and stores
+// answers against the link's form, then uses the link and stores
 // the answers sealed, all or nothing: one submission per link. The use and
 // the submission are audited before they are stored; nothing is stored if
 // that record cannot be written. Answers that fail the form are
 // ErrBadRequest; call Form.Validate first to learn which field.
-func (s *Service) Submit(ctx context.Context, tenantID, token string, birthDate time.Time, formID string, answers Answers) (Submission, error) {
+func (s *Service) Submit(ctx context.Context, tenantID, token string, birthDate time.Time, answers Answers) (Submission, error) {
 	now := s.clock()
 	l, err := s.checkBirthDate(ctx, tenantID, token, birthDate, now)
 	if err != nil {
@@ -311,7 +322,7 @@ func (s *Service) Submit(ctx context.Context, tenantID, token string, birthDate 
 		_ = s.record(ctx, event(tenantID, "", AuditSubmissionStored, ObjectSubmission, subID, outcome))
 		return Submission{}, ret
 	}
-	form, err := s.store.FormByID(ctx, tenantID, formID)
+	form, err := s.store.FormByID(ctx, tenantID, l.FormID)
 	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalid) {
 		return deny(OutcomeDenied, ErrBadRequest)
 	}
@@ -536,4 +547,67 @@ func (s *Service) BookingRequests(ctx context.Context, a authz.Actor, status str
 		return nil, err
 	}
 	return list, nil
+}
+
+// LinkForm returns the form of a link that Check, CheckBirthDate or Submit
+// returned, for the page that shows it. The form is clinic configuration,
+// not PHI; reading it is not audited.
+func (s *Service) LinkForm(ctx context.Context, l Link) (Form, error) {
+	f, err := s.store.FormByID(ctx, l.TenantID, l.FormID)
+	if err != nil {
+		return Form{}, ErrInternal
+	}
+	return f, nil
+}
+
+// Forms lists the clinic's forms, by name then version, to an actor the
+// gate allows OpListForms.
+func (s *Service) Forms(ctx context.Context, a authz.Actor) ([]Form, error) {
+	if !ids.IsUUID(a.TenantID) {
+		return nil, ErrForbidden
+	}
+	ok, err := s.allowed(ctx, a, OpListForms, "")
+	if err != nil {
+		return nil, ErrInternal
+	}
+	if !ok {
+		return nil, ErrForbidden
+	}
+	forms, err := s.store.Forms(ctx, a.TenantID)
+	if err != nil {
+		return nil, ErrInternal
+	}
+	return forms, nil
+}
+
+// AddForm saves a new form version for the actor's clinic, by an actor the
+// gate allows OpAddForm. ID, TenantID, CreatedAt and Synthetic are set here.
+// A form that fails CheckForm, or repeats a name and version, is
+// ErrBadRequest.
+func (s *Service) AddForm(ctx context.Context, a authz.Actor, f Form) (Form, error) {
+	id, err := ids.NewUUID()
+	if err != nil {
+		return Form{}, ErrInternal
+	}
+	if err := s.gateStaff(ctx, a, OpAddForm, "", AuditFormAdded, ObjectForm, id); err != nil {
+		return Form{}, err
+	}
+	f.ID, f.TenantID, f.CreatedAt, f.Synthetic = id, a.TenantID, s.clock(), true
+	f, err = CheckForm(f)
+	if err != nil {
+		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditFormAdded, ObjectForm, id, OutcomeDenied))
+		return Form{}, ErrBadRequest
+	}
+	if err := s.record(ctx, event(a.TenantID, a.UserID, AuditFormAdded, ObjectForm, id, OutcomeAllowed)); err != nil {
+		return Form{}, err
+	}
+	if err := s.store.InsertForm(ctx, f); err != nil {
+		outcome, ret := OutcomeError, error(ErrInternal)
+		if errors.Is(err, ErrDuplicate) {
+			outcome, ret = OutcomeDenied, ErrBadRequest
+		}
+		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditFormAdded, ObjectForm, id, outcome))
+		return Form{}, ret
+	}
+	return f, nil
 }

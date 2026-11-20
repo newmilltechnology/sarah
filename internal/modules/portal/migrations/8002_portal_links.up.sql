@@ -1,11 +1,13 @@
--- 8001 portal links: single-use links for one client and one purpose. Only
--- the SHA-256 of the token is kept. A link is never deleted: used, locked,
--- revoked and expired links keep their rows. client_id names a Client Record
--- client by value only, with no foreign key into that module.
+-- 8002 portal links: single-use links for one client, one purpose and one
+-- form version. Only the SHA-256 of the token is kept. A link is never
+-- deleted: used, locked, revoked and expired links keep their rows.
+-- client_id names a Client Record client by value only, with no foreign key
+-- into that module.
 CREATE TABLE portal_links (
     id uuid PRIMARY KEY,
     tenant_id uuid NOT NULL REFERENCES tenants (id),
     client_id uuid NOT NULL,
+    form_id uuid NOT NULL REFERENCES portal_forms (id),
     purpose text NOT NULL CHECK (purpose IN ('intake')),
     token_hash bytea NOT NULL CHECK (octet_length(token_hash) = 32),
     created_by uuid NOT NULL REFERENCES users (id),

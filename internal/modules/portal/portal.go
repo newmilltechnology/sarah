@@ -82,6 +82,7 @@ type Link struct {
 	ID           string
 	TenantID     string
 	ClientID     string
+	FormID       string
 	Purpose      string
 	TokenHash    []byte `json:"-"`
 	CreatedBy    string

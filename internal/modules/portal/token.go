@@ -69,7 +69,7 @@ func ParseLinkRef(ref string) (tenantID, token string, ok bool) {
 // in UTC whole microseconds. A new link is unused, unlocked, unrevoked, has
 // no failed checks, and expires after it was made.
 func CheckLink(l Link) (Link, error) {
-	for _, id := range []string{l.ID, l.TenantID, l.ClientID, l.CreatedBy} {
+	for _, id := range []string{l.ID, l.TenantID, l.ClientID, l.FormID, l.CreatedBy} {
 		if !ids.IsUUID(id) {
 			return Link{}, ErrInvalid
 		}

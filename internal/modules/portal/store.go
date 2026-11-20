@@ -36,6 +36,8 @@ type FormStore interface {
 	InsertForm(ctx context.Context, f Form) error
 	// FormByID returns the clinic's form with that id.
 	FormByID(ctx context.Context, tenantID, id string) (Form, error)
+	// Forms returns every form of the clinic, by name then version.
+	Forms(ctx context.Context, tenantID string) ([]Form, error)
 }
 
 // SubmissionStore keeps submissions, sealed.

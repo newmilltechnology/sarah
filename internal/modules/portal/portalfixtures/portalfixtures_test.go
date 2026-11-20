@@ -37,7 +37,7 @@ func TestFixturesAreSyntheticAndValid(t *testing.T) {
 			t.Fatalf("answer %s not SYNTH", k)
 		}
 	}
-	l, tok := Link(tenant, NewID(), NewID(), now, time.Hour)
+	l, tok := Link(tenant, NewID(), f.ID, NewID(), now, time.Hour)
 	if _, err := portal.CheckLink(l); err != nil || tok == "" || !l.Synthetic {
 		t.Fatal("link")
 	}

@@ -58,7 +58,7 @@ func TestTokens(t *testing.T) {
 
 func TestCheckLink(t *testing.T) {
 	now := time.Now()
-	l, _ := portalfixtures.Link(portalfixtures.NewID(), portalfixtures.NewID(), portalfixtures.NewID(), now, time.Hour)
+	l, _ := portalfixtures.Link(portalfixtures.NewID(), portalfixtures.NewID(), portalfixtures.NewID(), portalfixtures.NewID(), now, time.Hour)
 	if _, err := portal.CheckLink(l); err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +295,15 @@ func TestMemoryStoreLinks(t *testing.T) {
 	}
 	tenant, other := portalfixtures.NewID(), portalfixtures.NewID()
 	now := time.Now()
-	l, tok := portalfixtures.Link(tenant, portalfixtures.NewID(), portalfixtures.NewID(), now, time.Hour)
+	f := portalfixtures.SampleForm(tenant, now)
+	if err := m.InsertForm(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	bare, _ := portalfixtures.Link(tenant, portalfixtures.NewID(), portalfixtures.NewID(), portalfixtures.NewID(), now, time.Hour)
+	if err := m.InsertLink(ctx, bare); !errors.Is(err, portal.ErrNotFound) {
+		t.Fatalf("link to a missing form: %v", err)
+	}
+	l, tok := portalfixtures.Link(tenant, portalfixtures.NewID(), f.ID, portalfixtures.NewID(), now, time.Hour)
 	if err := m.InsertLink(ctx, l); err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +346,7 @@ func TestMemoryStoreLinks(t *testing.T) {
 		t.Fatal("failed check on used link")
 	}
 	// Lock after N.
-	l2, _ := portalfixtures.Link(tenant, portalfixtures.NewID(), portalfixtures.NewID(), now, time.Hour)
+	l2, _ := portalfixtures.Link(tenant, portalfixtures.NewID(), f.ID, portalfixtures.NewID(), now, time.Hour)
 	_ = m.InsertLink(ctx, l2)
 	for i := 1; i <= 3; i++ {
 		n, locked, err := m.RecordFailedCheck(ctx, tenant, l2.ID, now, 3)
@@ -350,7 +358,7 @@ func TestMemoryStoreLinks(t *testing.T) {
 		t.Fatal("locked link used")
 	}
 	// Expired.
-	l3, _ := portalfixtures.Link(tenant, portalfixtures.NewID(), portalfixtures.NewID(), now, time.Hour)
+	l3, _ := portalfixtures.Link(tenant, portalfixtures.NewID(), f.ID, portalfixtures.NewID(), now, time.Hour)
 	_ = m.InsertLink(ctx, l3)
 	if err := m.UseLink(ctx, tenant, l3.ID, now.Add(time.Hour)); !errors.Is(err, portal.ErrLinkUnusable) {
 		t.Fatal("expired link used")
@@ -382,7 +390,7 @@ func TestMemoryStoreSubmissionsAndBookings(t *testing.T) {
 	if _, err := m.FormByID(ctx, other, f.ID); !errors.Is(err, portal.ErrNotFound) {
 		t.Fatal("other clinic sees form")
 	}
-	l, _ := portalfixtures.Link(tenant, client, staff, now, time.Hour)
+	l, _ := portalfixtures.Link(tenant, client, f.ID, staff, now, time.Hour)
 	_ = m.InsertLink(ctx, l)
 	sub := portal.Submission{ID: portalfixtures.NewID(), TenantID: tenant, LinkID: l.ID, ClientID: client, FormID: f.ID,
 		FormVersion: 1, Answers: portalfixtures.SampleAnswers(), SubmittedAt: now, Synthetic: true}

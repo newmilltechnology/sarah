@@ -138,7 +138,7 @@ func newEnv(t *testing.T) *env {
 // link makes a link through the service.
 func (e *env) link() (string, portal.Link) {
 	e.t.Helper()
-	tok, l, err := e.svc.MakeLink(context.Background(), e.staff, e.client, portal.PurposeIntake, 0)
+	tok, l, err := e.svc.MakeLink(context.Background(), e.staff, e.client, e.form.ID, 0)
 	if err != nil {
 		e.t.Fatalf("MakeLink: %v", err)
 	}

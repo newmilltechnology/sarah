@@ -138,7 +138,11 @@ func TestLinksOverPostgres(t *testing.T) {
 	ctx := context.Background()
 	s := setup(ctx, t)
 	now := time.Now()
-	l, tok := portalfixtures.Link(s.tenantA, portalfixtures.NewID(), s.staffA, now, time.Hour)
+	f := portalfixtures.SampleForm(s.tenantA, now)
+	if err := s.store.InsertForm(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	l, tok := portalfixtures.Link(s.tenantA, portalfixtures.NewID(), f.ID, s.staffA, now, time.Hour)
 	if err := s.store.InsertLink(ctx, l); err != nil {
 		t.Fatalf("InsertLink: %v", err)
 	}
@@ -173,7 +177,7 @@ func TestLinksOverPostgres(t *testing.T) {
 		t.Fatalf("%d concurrent uses won", wins.Load())
 	}
 
-	l2, _ := portalfixtures.Link(s.tenantA, portalfixtures.NewID(), s.staffA, now, time.Hour)
+	l2, _ := portalfixtures.Link(s.tenantA, portalfixtures.NewID(), f.ID, s.staffA, now, time.Hour)
 	if err := s.store.InsertLink(ctx, l2); err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +235,7 @@ func TestSubmissionsOverPostgres(t *testing.T) {
 	if _, err := s.store.FormByID(ctx, s.tenantB, f.ID); !errors.Is(err, portal.ErrNotFound) {
 		t.Fatalf("clinic B reads form: %v", err)
 	}
-	l, _ := portalfixtures.Link(s.tenantA, client, s.staffA, now, time.Hour)
+	l, _ := portalfixtures.Link(s.tenantA, client, f.ID, s.staffA, now, time.Hour)
 	if err := s.store.InsertLink(ctx, l); err != nil {
 		t.Fatal(err)
 	}
