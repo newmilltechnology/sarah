@@ -14,6 +14,13 @@
 // inside the service, and returned only after both decisions allow it; a
 // missing claim and a claim the actor may not see both answer not_found.
 //
+// Diagnosis codes are P2 (Nicky, 2026-11-20, Work Order 000203 D3). A call
+// that writes a claim's diagnoses (CreateClaim, UpdateDraft) or returns them
+// (GetClaim, ListClaims) also passes a second core decision at P2 on an
+// authz.ObjectClaimDiagnosis object: only an admin may write diagnoses, and
+// reads follow the usual P2 rule. It runs after the P1 path above, so a call
+// the permission table refuses is refused there first.
+//
 // Every error a caller gets is a *phiguard.ClientError holding a code only.
 // Audit events carry ids and coarse labels only, never a field value.
 package claimsvc
@@ -171,6 +178,15 @@ func (s *Service) check(ctx context.Context, tenantID string, actor authz.Actor,
 	return nil
 }
 
+// checkDiagnosis is the second core decision for a call that writes or
+// returns a claim's diagnosis codes: P2, on an authz.ObjectClaimDiagnosis
+// object naming the claim (or, for a list, the client) and its client.
+func (s *Service) checkDiagnosis(ctx context.Context, tenantID string, actor authz.Actor, act authz.Action,
+	objID, clientRef string, hidden bool) error {
+	obj := authz.Object{TenantID: tenantID, Type: authz.ObjectClaimDiagnosis, ID: objID, ClientRef: clientRef}
+	return s.guard.Check(ctx, tenantID, actor, act, obj, phiguard.P2, guard.CheckOptions{Hidden: hidden})
+}
+
 // loadClaim reads a claim before the decision (see the package comment) and
 // runs the decision with its client. Missing and hidden are both not_found.
 func (s *Service) loadClaim(ctx context.Context, tenantID string, actor authz.Actor, claimID string,
@@ -288,6 +304,9 @@ func (s *Service) CreateClaim(ctx context.Context, tenantID string, actor authz.
 	if err := s.check(ctx, tenantID, actor, authz.ActionWrite, obj, phiguard.P1, claimperm.ActionCreateClaim, false, true); err != nil {
 		return claims.Claim{}, err
 	}
+	if err := s.checkDiagnosis(ctx, tenantID, actor, authz.ActionWrite, "", c.ClientRef, false); err != nil {
+		return claims.Claim{}, err
+	}
 	id, err := s.d.NewID()
 	if err != nil {
 		return claims.Claim{}, ErrInternal
@@ -321,6 +340,9 @@ func (s *Service) CreateClaim(ctx context.Context, tenantID string, actor authz.
 func (s *Service) UpdateDraft(ctx context.Context, tenantID string, actor authz.Actor, c claims.Claim) (claims.Claim, error) {
 	old, err := s.loadClaim(ctx, tenantID, actor, c.ID, authz.ActionWrite, claimperm.ActionEditClaim)
 	if err != nil {
+		return claims.Claim{}, err
+	}
+	if err := s.checkDiagnosis(ctx, tenantID, actor, authz.ActionWrite, old.ID, old.ClientRef, true); err != nil {
 		return claims.Claim{}, err
 	}
 	if old.Status != claims.StatusDraft {
@@ -387,13 +409,23 @@ func (s *Service) move(ctx context.Context, tenantID string, actor authz.Actor, 
 
 // GetClaim returns one claim.
 func (s *Service) GetClaim(ctx context.Context, tenantID string, actor authz.Actor, claimID string) (claims.Claim, error) {
-	return s.loadClaim(ctx, tenantID, actor, claimID, authz.ActionRead, claimperm.ActionViewClaim)
+	c, err := s.loadClaim(ctx, tenantID, actor, claimID, authz.ActionRead, claimperm.ActionViewClaim)
+	if err != nil {
+		return claims.Claim{}, err
+	}
+	if err := s.checkDiagnosis(ctx, tenantID, actor, authz.ActionRead, c.ID, c.ClientRef, true); err != nil {
+		return claims.Claim{}, err
+	}
+	return c, nil
 }
 
 // ListClaims returns a client's claims.
 func (s *Service) ListClaims(ctx context.Context, tenantID string, actor authz.Actor, clientRef string) ([]claims.Claim, error) {
 	obj := authz.Object{Type: objClient, ID: clientRef, ClientRef: clientRef}
 	if err := s.check(ctx, tenantID, actor, authz.ActionRead, obj, phiguard.P1, claimperm.ActionViewClaim, true, true); err != nil {
+		return nil, err
+	}
+	if err := s.checkDiagnosis(ctx, tenantID, actor, authz.ActionRead, clientRef, clientRef, true); err != nil {
 		return nil, err
 	}
 	out, err := s.d.Store.ListClaims(ctx, tenantID, clientRef)
