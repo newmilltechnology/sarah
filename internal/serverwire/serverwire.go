@@ -130,3 +130,6 @@ func ModuleSettings() [][]settings.Def {
 		claims.Settings(),
 	}
 }
+
+// The scheduling catalog gives a system job each clinician's time zone.
+var _ schedsvc.Zones = (*catalogpg.Store)(nil)
