@@ -1,0 +1,107 @@
+package property
+
+import (
+	"encoding/hex"
+	"time"
+
+	"newmill-platform/internal/ids"
+)
+
+// DocKind is what a document is.
+type DocKind string
+
+// The kinds of document.
+const (
+	LeaseDoc      DocKind = "lease"
+	NoticeDoc     DocKind = "notice"
+	InspectionDoc DocKind = "inspection"
+	OtherDoc      DocKind = "other"
+)
+
+func (k DocKind) valid() bool {
+	switch k {
+	case LeaseDoc, NoticeDoc, InspectionDoc, OtherDoc:
+		return true
+	}
+	return false
+}
+
+// OwnerType is the kind of record a document is filed under.
+type OwnerType string
+
+// The record kinds a document can belong to.
+const (
+	OwnerProperty OwnerType = "property"
+	OwnerUnit     OwnerType = "unit"
+	OwnerLease    OwnerType = "lease"
+	OwnerResident OwnerType = "resident"
+)
+
+func (o OwnerType) valid() bool {
+	switch o {
+	case OwnerProperty, OwnerUnit, OwnerLease, OwnerResident:
+		return true
+	}
+	return false
+}
+
+// MaxDocumentBytes is the largest document: 5 MiB.
+const MaxDocumentBytes = 5 << 20
+
+// contentTypes are the only file types accepted.
+var contentTypes = map[string]bool{
+	"application/pdf": true,
+	"image/png":       true,
+	"image/jpeg":      true,
+	"text/plain":      true,
+}
+
+// ContentTypeAllowed reports whether ct may be stored.
+func ContentTypeAllowed(ct string) bool { return contentTypes[ct] }
+
+// Document is a file filed under a property, unit, lease or resident. P1:
+// a lease or notice names people. The bytes are kept apart, encrypted with
+// the core's field key; this type holds what describes them.
+type Document struct {
+	ID          string // uuid
+	TenantID    string // uuid
+	OwnerType   OwnerType
+	OwnerID     string // uuid
+	Title       string // 1 to 200 characters
+	Kind        DocKind
+	ContentType string
+	Size        int64  // bytes, 1 to MaxDocumentBytes
+	SHA256      string // lower-case hex of the plain bytes
+	Synthetic   bool
+	CreatedAt   time.Time
+}
+
+// Validate checks d. Its error names the field, never its value.
+func (d Document) Validate() error {
+	sum, err := hex.DecodeString(d.SHA256)
+	switch {
+	case !ids.IsUUID(d.ID):
+		return fieldErr("id")
+	case !ids.IsUUID(d.TenantID):
+		return fieldErr("tenant_id")
+	case !d.OwnerType.valid():
+		return fieldErr("owner_type")
+	case !ids.IsUUID(d.OwnerID):
+		return fieldErr("owner_id")
+	case !text(d.Title, 1, 200):
+		return fieldErr("title")
+	case !d.Kind.valid():
+		return fieldErr("kind")
+	case !ContentTypeAllowed(d.ContentType):
+		return fieldErr("content_type")
+	case d.Size < 1 || d.Size > MaxDocumentBytes:
+		return fieldErr("size")
+	case err != nil || len(sum) != 32 || hex.EncodeToString(sum) != d.SHA256:
+		return fieldErr("sha256")
+	case !d.Synthetic:
+		return fieldErr("synthetic")
+	case d.CreatedAt.IsZero():
+		return fieldErr("created_at")
+	}
+	return nil
+}

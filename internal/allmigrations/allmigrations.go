@@ -1,6 +1,6 @@
 // Package allmigrations merges the core migrations with every module's, in
 // the version order internal/migrate keeps: core 0001-0999, Client Record
-// 1001-1999, Scheduling 2001-2999, Payments 4001-4999, Telehealth 7001-7999, Claims 9001-9999. A database that serves
+// 1001-1999, Scheduling 2001-2999, Payments 4001-4999, Telehealth 7001-7999, Claims 9001-9999, Property 10001-10999. A database that serves
 // the window applies
 // this set; tests of one module may still apply only their own.
 package allmigrations
@@ -13,6 +13,7 @@ import (
 	clientmigrations "newmill-platform/internal/modules/clientrecord/migrations"
 	estmigrations "newmill-platform/internal/modules/estimates/migrations"
 	paymigrations "newmill-platform/internal/modules/payments/migrations"
+	propmigrations "newmill-platform/internal/modules/property/migrations"
 	schedmigrations "newmill-platform/internal/modules/scheduling/migrations"
 	telemigrations "newmill-platform/internal/modules/telehealth/migrations"
 	notifymigrations "newmill-platform/internal/notify/migrations"
@@ -21,5 +22,5 @@ import (
 
 // FS returns the merged set.
 func FS() (fs.FS, error) {
-	return migrate.Merge(coremigrations.FS, clientmigrations.FS, schedmigrations.FS, paymigrations.FS, notifymigrations.FS, claimmigrations.FS, telemigrations.FS, estmigrations.FS)
+	return migrate.Merge(coremigrations.FS, clientmigrations.FS, schedmigrations.FS, paymigrations.FS, notifymigrations.FS, claimmigrations.FS, telemigrations.FS, estmigrations.FS, propmigrations.FS)
 }

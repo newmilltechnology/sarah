@@ -26,6 +26,7 @@ import (
 	"newmill-platform/internal/modules/clientrecord/notes/notespg"
 	"newmill-platform/internal/modules/estimates"
 	"newmill-platform/internal/modules/payments"
+	"newmill-platform/internal/modules/property"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/modules/scheduling/schedpg"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
@@ -132,6 +133,7 @@ func ModuleSettings() [][]settings.Def {
 		claims.Settings(),
 		telehealth.Settings(),
 		estimates.Settings(),
+		property.Settings(),
 	}
 }
 
