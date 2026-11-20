@@ -29,6 +29,7 @@ import (
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/modules/scheduling/schedpg"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
+	"newmill-platform/internal/modules/telehealth"
 	"newmill-platform/internal/notify/reminders"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/settings"
@@ -129,6 +130,10 @@ func ModuleSettings() [][]settings.Def {
 		reminders.Settings(),
 		payments.Settings(),
 		claims.Settings(),
+		telehealth.Settings(),
 		estimates.Settings(),
 	}
 }
+
+// The scheduling catalog gives a system job each clinician's time zone.
+var _ schedsvc.Zones = (*catalogpg.Store)(nil)
