@@ -2,13 +2,17 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	_ "embed"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"newmill-platform/client/coreclient"
 )
@@ -73,7 +77,8 @@ func (h *liveHandler) portalRoutes(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case path == "/portal" && r.Method != http.MethodPost:
-		h.portalPage(w, r, p, r.URL.Query().Get("client"), nil, portalMessages[r.URL.Query().Get("notice")], portalMessages[r.URL.Query().Get("error")])
+		q := r.URL.Query()
+		h.portalPage(w, r, p, q.Get("client"), h.takeMadeLink(q.Get("made"), q.Get("client")), portalMessages[q.Get("notice")], portalMessages[q.Get("error")])
 	case path == "/portal/links" && r.Method == http.MethodPost:
 		h.portalMakeLink(w, r, p)
 	case strings.HasPrefix(path, "/portal/links/") && strings.HasSuffix(path, "/revoke") && r.Method == http.MethodPost:
@@ -98,6 +103,80 @@ type madeLink struct {
 	Address string
 	Expires string
 	LinkID  string
+	// Gone is set when the page was asked for a made link that has already
+	// been shown, has expired or was never held: the page says so quietly.
+	Gone bool
+}
+
+// A made link's address waits here, in this window process's memory only,
+// between the POST that made it and the one GET that shows it (post,
+// redirect, get). The redirect carries a random one-time id, never the
+// address. The first GET takes it out; one never shown expires.
+const madeLinkTTL = 2 * time.Minute
+
+type heldLink struct {
+	owner    *liveHandler
+	userID   string
+	clientID string
+	link     madeLink
+	expires  time.Time
+}
+
+var (
+	madeMu   sync.Mutex
+	madeHeld = map[string]heldLink{}
+)
+
+// sweepMadeLinks drops expired entries; madeMu must be held.
+func sweepMadeLinks(now time.Time) {
+	for id, e := range madeHeld {
+		if !now.Before(e.expires) {
+			delete(madeHeld, id)
+		}
+	}
+}
+
+// holdMadeLink keeps link for one showing and returns its one-time id.
+func (h *liveHandler) holdMadeLink(userID, clientID string, link madeLink) (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	id := hex.EncodeToString(b)
+	now := h.clock()
+	madeMu.Lock()
+	defer madeMu.Unlock()
+	sweepMadeLinks(now)
+	madeHeld[id] = heldLink{owner: h, userID: userID, clientID: clientID, link: link, expires: now.Add(madeLinkTTL)}
+	return id, nil
+}
+
+// takeMadeLink returns the link held under id for this window, signed-in
+// user and client, and forgets it. An id given but not held (shown already,
+// expired, never made) gives the quiet note and no address; no id gives nil.
+func (h *liveHandler) takeMadeLink(id, clientID string) *madeLink {
+	if id == "" {
+		return nil
+	}
+	gone := &madeLink{Gone: true}
+	if _, err := hex.DecodeString(id); err != nil || len(id) != 32 {
+		return gone
+	}
+	_, me := h.state()
+	now := h.clock()
+	madeMu.Lock()
+	defer madeMu.Unlock()
+	sweepMadeLinks(now)
+	e, ok := madeHeld[id]
+	if !ok || e.owner != h {
+		return gone
+	}
+	delete(madeHeld, id)
+	if e.userID != me.UserID || e.clientID != clientID {
+		return gone
+	}
+	link := e.link
+	return &link
 }
 
 type linkRow struct {
@@ -268,10 +347,19 @@ func (h *liveHandler) portalMakeLink(w http.ResponseWriter, r *http.Request, p p
 	if address == "" {
 		address = link.Path
 	}
-	// The link's address is on this one page only: it is not in the
-	// window's address, history or any file.
-	made := &madeLink{Address: address, Expires: link.ExpiresAt.In(h.loc).Format("2 Jan 2006 15:04"), LinkID: link.LinkID}
-	h.portalPage(w, r, p, clientID, made, "", "")
+	// The link's address is shown on one page only: it is held in memory
+	// for one GET and is never in the window's address, history, a cookie
+	// or any file. The redirect stops a refresh from making a second link.
+	_, me := h.state()
+	made := madeLink{Address: address, Expires: link.ExpiresAt.In(h.loc).Format("2 Jan 2006 15:04"), LinkID: link.LinkID}
+	back := "/portal?client=" + url.QueryEscape(clientID)
+	id, err := h.holdMadeLink(me.UserID, clientID, made)
+	if err != nil {
+		// No random id: the link exists but cannot be shown safely.
+		redirect(w, back+"&error=failed")
+		return
+	}
+	redirect(w, back+"&made="+id)
 }
 
 func (h *liveHandler) portalRevoke(w http.ResponseWriter, r *http.Request, p portalAPI, linkID string) {
@@ -400,12 +488,12 @@ func init() {
     <button type="submit" class="quiet">Show</button>
   </form>
 </section>
-{{with $d.Made}}<section class="panel">
+{{with $d.Made}}{{if .Gone}}<p class="hint">The new link was shown once and cannot be shown again. To send it again, make a new link.</p>{{else}}<section class="panel">
   <h2>New intake link</h2>
   <p>Copy it now and send it to the client the way the clinic usually does. It is shown only this once; if it is lost, close it and make a new one.</p>
   <form class="record" method="get" action="/portal"><label class="span2">Link <textarea id="portal-link" rows="2" readonly>{{.Address}}</textarea></label></form>
   <p><button type="button" data-copy="portal-link">Copy link</button> Open until {{.Expires}}.</p>
-</section>{{end}}
+</section>{{end}}{{end}}
 {{if $d.Client}}<div class="panels">
 {{if $d.CanLinks}}<section class="panel">
   <h2>Intake links</h2>

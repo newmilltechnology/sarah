@@ -125,15 +125,13 @@ func TestPortalFrontDesk(t *testing.T) {
 		t.Fatal("inline script on the page")
 	}
 
-	// Make a link: the address is on that answer only.
-	rec = send(h, http.MethodPost, "/portal/links", url.Values{"client_id": {fakeClient}, "form_id": {fakeForm}})
+	// Make a link: post, redirect, get. The address is shown on one GET only.
+	loc := makeLink(t, h)
+	rec = send(h, http.MethodGet, loc, nil)
 	body = rec.Body.String()
 	if rec.Code != 200 || !strings.Contains(body, fakeAddress) || !strings.Contains(body, `data-copy="portal-link"`) ||
 		!strings.Contains(body, "30 Nov 2026 18:00") || !strings.Contains(body, `<script src="/portal/copy.js" defer></script>`) {
 		t.Fatalf("made link page = %d", rec.Code)
-	}
-	if loc := rec.Header().Get("Location"); loc != "" {
-		t.Fatal("the link went into an address")
 	}
 	if body := send(h, http.MethodGet, "/portal?client="+fakeClient, nil).Body.String(); strings.Contains(body, "SYNTH-token") {
 		t.Fatal("the link is shown again")
@@ -143,7 +141,7 @@ func TestPortalFrontDesk(t *testing.T) {
 	}
 	// Close a link.
 	rec = send(h, http.MethodPost, "/portal/links/"+fakeLink+"/revoke", url.Values{"client_id": {fakeClient}})
-	if loc := rec.Header().Get("Location"); !strings.Contains(loc, "notice=revoked") || !strings.Contains(loc, "client="+fakeClient) {
+	if loc := rec.Header().Get("Location"); rec.Code != http.StatusSeeOther || !strings.Contains(loc, "notice=revoked") || !strings.Contains(loc, "client="+fakeClient) {
 		t.Fatalf("revoke went to %q", loc)
 	}
 	if body := send(h, http.MethodGet, "/portal?client="+fakeClient+"&notice=revoked", nil).Body.String(); !strings.Contains(body, "will not open again") {
@@ -154,6 +152,71 @@ func TestPortalFrontDesk(t *testing.T) {
 		if !strings.Contains(calls, want) {
 			t.Errorf("calls %s lack %s", calls, want)
 		}
+	}
+}
+
+// makeLink posts the make-link form and returns where it was sent: a 303 to
+// the client's GET page whose address holds a one-time id, never the link.
+func makeLink(t *testing.T, h *liveHandler) string {
+	t.Helper()
+	rec := send(h, http.MethodPost, "/portal/links", url.Values{"client_id": {fakeClient}, "form_id": {fakeForm}})
+	loc := rec.Header().Get("Location")
+	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(loc, "/portal?client="+fakeClient+"&made=") {
+		t.Fatalf("make link = %d to %q", rec.Code, loc)
+	}
+	if strings.Contains(loc, "SYNTH-token") || strings.Contains(loc, "SYNTH-ref") || strings.Contains(rec.Body.String(), "SYNTH-token") {
+		t.Fatal("the link went into the address or the redirect")
+	}
+	for _, c := range rec.Result().Cookies() {
+		if strings.Contains(c.Value, "SYNTH") {
+			t.Fatal("the link went into a cookie")
+		}
+	}
+	return loc
+}
+
+func TestPortalMadeLinkShownOnce(t *testing.T) {
+	h, p := signedInPortal(t, "front_desk")
+	loc := makeLink(t, h)
+	if body := send(h, http.MethodGet, loc, nil).Body.String(); !strings.Contains(body, fakeAddress) || strings.Contains(body, "shown once and cannot") {
+		t.Fatal("first GET does not show the link")
+	}
+	// A refresh: the client's links and a quiet note, no address, no new link.
+	body := send(h, http.MethodGet, loc, nil).Body.String()
+	if strings.Contains(body, "SYNTH-token") || !strings.Contains(body, "shown once and cannot be shown again") || !strings.Contains(body, "Close link") {
+		t.Fatal("refresh shows the link or drops the client's links")
+	}
+	if n := strings.Count(strings.Join(p.calls, ","), "link:"); n != 1 {
+		t.Fatalf("%d links made", n)
+	}
+
+	// An unknown or malformed id shows nothing.
+	for _, id := range []string{"00112233445566778899aabbccddeeff", "SYNTH<script>", "zz"} {
+		body := send(h, http.MethodGet, "/portal?client="+fakeClient+"&made="+url.QueryEscape(id), nil).Body.String()
+		if strings.Contains(body, "SYNTH-token") || strings.Contains(body, "SYNTH<script>") || strings.Contains(body, "SYNTH&lt;script") {
+			t.Fatalf("id %q showed something", id)
+		}
+	}
+
+	// Never shown within two minutes: gone.
+	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+	h.clock = func() time.Time { return now }
+	loc = makeLink(t, h)
+	now = now.Add(madeLinkTTL)
+	if body := send(h, http.MethodGet, loc, nil).Body.String(); strings.Contains(body, "SYNTH-token") {
+		t.Fatal("an expired link was shown")
+	}
+
+	// Another client's page, or another window, does not get it.
+	loc = makeLink(t, h)
+	other := strings.Replace(loc, "client="+fakeClient, "client=SYNTH-other", 1)
+	if body := send(h, http.MethodGet, other, nil).Body.String(); strings.Contains(body, "SYNTH-token") {
+		t.Fatal("shown on another client's page")
+	}
+	loc = makeLink(t, h)
+	h2, _ := signedInPortal(t, "front_desk")
+	if body := send(h2, http.MethodGet, loc, nil).Body.String(); strings.Contains(body, "SYNTH-token") {
+		t.Fatal("shown in another window")
 	}
 }
 
@@ -173,11 +236,11 @@ func TestPortalBookingDecisions(t *testing.T) {
 		t.Fatalf("bad client went to %q", loc)
 	}
 	p.confirmErr = nil
-	if loc := send(h, http.MethodPost, "/portal/bookings/"+fakeRequest+"/confirm", url.Values{"client_id": {fakeClient}}).Header().Get("Location"); loc != "/portal?notice=booked" {
-		t.Fatalf("confirm went to %q", loc)
+	if rec := send(h, http.MethodPost, "/portal/bookings/"+fakeRequest+"/confirm", url.Values{"client_id": {fakeClient}}); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/portal?notice=booked" {
+		t.Fatalf("confirm = %d to %q", rec.Code, rec.Header().Get("Location"))
 	}
-	if loc := send(h, http.MethodPost, "/portal/bookings/"+fakeRequest+"/decline", url.Values{}).Header().Get("Location"); loc != "/portal?notice=declined" {
-		t.Fatalf("decline went to %q", loc)
+	if rec := send(h, http.MethodPost, "/portal/bookings/"+fakeRequest+"/decline", url.Values{}); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/portal?notice=declined" {
+		t.Fatalf("decline = %d to %q", rec.Code, rec.Header().Get("Location"))
 	}
 	if rec := send(h, http.MethodPost, "/portal/bookings/"+fakeRequest+"/other", url.Values{}); rec.Code != 404 {
 		t.Fatal("unknown action")
