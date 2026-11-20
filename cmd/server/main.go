@@ -20,12 +20,22 @@ import (
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/config"
+	"newmill-platform/internal/identity/keys"
+	"newmill-platform/internal/identity/keys/pgkeys"
 	"newmill-platform/internal/identity/session"
 	"newmill-platform/internal/identity/session/pgsession"
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/phiguard"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/tenants/pgtenants"
+)
+
+// The security-key relying party (queue task 674). The Wails window's page
+// origin is http://wails.localhost in development; the packaged build's
+// origin must be checked before release.
+const (
+	keyRPID   = "wails.localhost"
+	keyOrigin = "http://wails.localhost"
 )
 
 type options struct {
@@ -97,6 +107,11 @@ func run(opts options) error {
 		"action", "outcome", "code",
 	))
 
+	rp, err := keys.NewRelyingParty(keyRPID, []string{keyOrigin})
+	if err != nil {
+		return errors.New("security key relying party")
+	}
+
 	deps := server.Deps{
 		Users:    pgusers.New(pool),
 		Sessions: session.NewManager(pgsession.New(pool), time.Now),
@@ -105,6 +120,9 @@ func run(opts options) error {
 		FieldKey: cfg.FieldKey,
 		Clock:    time.Now,
 		Log:      logger,
+
+		Keys:         pgkeys.New(pool),
+		RelyingParty: rp,
 	}
 
 	srv := &http.Server{

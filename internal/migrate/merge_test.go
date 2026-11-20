@@ -123,7 +123,7 @@ func TestMergeCoreWithModuleOrdersCoreThenModule(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FromFS(merged): %v", err)
 	}
-	wantVersions := []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 1001, 1002}
+	wantVersions := []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 1001, 1002}
 	if len(got) != len(wantVersions) {
 		t.Fatalf("got %d migrations, want %d", len(got), len(wantVersions))
 	}
@@ -132,7 +132,7 @@ func TestMergeCoreWithModuleOrdersCoreThenModule(t *testing.T) {
 			t.Errorf("migration %d is version %d, want %d", i, mig.Version, wantVersions[i])
 		}
 	}
-	wantNames := []string{"tenants", "users", "care_team", "sessions", "audit_log", "grants", "session_mfa", "server_state", "care_team_keys", "audit_outbox", "client_profile", "client_notes"}
+	wantNames := []string{"tenants", "users", "care_team", "sessions", "audit_log", "grants", "session_mfa", "server_state", "care_team_keys", "audit_outbox", "user_keys", "client_profile", "client_notes"}
 	for i, want := range wantNames {
 		if got[i].Name != want {
 			t.Errorf("migration %d is named %q, want %q", i, got[i].Name, want)

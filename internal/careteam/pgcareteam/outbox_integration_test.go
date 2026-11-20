@@ -49,10 +49,7 @@ func TestMigration0012UpAndDownOverPostgres(t *testing.T) {
 	if !tableExists(ctx, t, fx.pool, "audit_outbox") || !columnExists(ctx, t, fx.pool, "care_team", "activated_at") {
 		t.Fatal("after 0012 up, audit_outbox or care_team.activated_at is missing")
 	}
-	rolled, err := migrate.Down(ctx, fx.pool, migrations.FS)
-	if err != nil || !rolled {
-		t.Fatalf("migrate.Down = %v, %v; want 0012 rolled back", rolled, err)
-	}
+	downThrough(ctx, t, fx.pool, 12)
 	if tableExists(ctx, t, fx.pool, "audit_outbox") || columnExists(ctx, t, fx.pool, "care_team", "activated_at") {
 		t.Fatal("after 0012 down, audit_outbox or care_team.activated_at is still there")
 	}
@@ -261,4 +258,23 @@ func TestAppRoleMayInsertAndUpdateOutboxButNotDeleteOverPostgres(t *testing.T) {
 		t.Fatalf("DELETE from audit_outbox as newmill_app = %v; want SQLSTATE 42501", err)
 	}
 	_ = sp.Rollback(ctx)
+}
+
+// downThrough rolls the core migrations back one at a time until version
+// and every later one are undone, so a test of one migration's down step
+// does not break when a later migration is added.
+func downThrough(ctx context.Context, t *testing.T, pool *pgxpool.Pool, version int64) {
+	t.Helper()
+	all, err := migrate.FromFS(migrations.FS)
+	if err != nil {
+		t.Fatalf("read migrations: %v", err)
+	}
+	for _, m := range all {
+		if m.Version < version {
+			continue
+		}
+		if rolled, err := migrate.Down(ctx, pool, migrations.FS); err != nil || !rolled {
+			t.Fatalf("migrate.Down = %v, %v; want one more rolled back", rolled, err)
+		}
+	}
 }

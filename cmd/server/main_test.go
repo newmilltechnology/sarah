@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"newmill-platform/internal/identity/keys"
+)
 
 func TestParseOptionsDefaults(t *testing.T) {
 	opts, err := parseOptions(nil)
@@ -40,5 +44,14 @@ func TestValidateAddr(t *testing.T) {
 		if err := validateAddr(addr); err == nil {
 			t.Fatalf("%q accepted", addr)
 		}
+	}
+}
+
+func TestKeyRelyingPartyBuilds(t *testing.T) {
+	if keyRPID != "wails.localhost" || keyOrigin != "http://wails.localhost" {
+		t.Fatalf("relying party = %q, %q", keyRPID, keyOrigin)
+	}
+	if _, err := keys.NewRelyingParty(keyRPID, []string{keyOrigin}); err != nil {
+		t.Fatalf("NewRelyingParty: %v", err)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/fieldcrypt"
+	"newmill-platform/internal/identity/keys"
 	"newmill-platform/internal/identity/password"
 	"newmill-platform/internal/identity/session"
 	"newmill-platform/internal/identity/totp"
@@ -37,12 +38,18 @@ type Deps struct {
 	FieldKey []byte
 	Clock    func() time.Time
 	Log      *slog.Logger
+
+	// Keys and RelyingParty serve the security-key routes (keys.go). When
+	// either is nil those routes answer 404, as unknown routes do.
+	Keys         keys.Store
+	RelyingParty *keys.RelyingParty
 }
 
 type server struct {
 	deps      Deps
 	dummyHash string
 	limiter   *loginLimiter
+	ceremony  *ceremonies
 }
 
 func New(d Deps) http.Handler {
@@ -50,6 +57,7 @@ func New(d Deps) http.Handler {
 		deps:      d,
 		dummyHash: dummyPasswordHash(),
 		limiter:   newLoginLimiter(),
+		ceremony:  newCeremonies(),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/login", s.handleLogin)
@@ -58,6 +66,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /v1/me", s.handleMe)
 	mux.HandleFunc("GET /v1/admin/switches", s.handleSwitchesGet)
 	mux.HandleFunc("POST /v1/admin/switches", s.handleSwitchesPost)
+	s.keyRoutes(mux)
 	mux.HandleFunc("/", s.handleNotFound)
 	return mux
 }
@@ -521,10 +530,15 @@ func (s *server) now() time.Time {
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	return decodeJSONLimit(w, r, dst, maxBodyBytes)
+}
+
+// decodeJSONLimit is decodeJSON with a body limit of its own.
+func decodeJSONLimit(w http.ResponseWriter, r *http.Request, dst any, limit int64) bool {
 	if strings.TrimSpace(r.Header.Get("Content-Type")) != "application/json" {
 		return false
 	}
-	body := http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	body := http.MaxBytesReader(w, r.Body, limit)
 	dec := json.NewDecoder(body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {

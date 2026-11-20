@@ -158,13 +158,7 @@ func TestMigration0009UpAndDownOverPostgres(t *testing.T) {
 	if up["client_ref"] != "uuid" || up["id"] != "uuid" || up["started_at"] == "" || up["ended_at"] == "" {
 		t.Fatalf("after 0009 up, care_team columns = %v", up)
 	}
-	// 0012 sits above 0009 and is rolled back first.
-	for _, want := range []string{"0012", "0009"} {
-		rolled, err := migrate.Down(ctx, fx.pool, migrations.FS)
-		if err != nil || !rolled {
-			t.Fatalf("migrate.Down = %v, %v; want %s rolled back", rolled, err, want)
-		}
-	}
+	downThrough(ctx, t, fx.pool, 9)
 	down := columns()
 	if down["client_ref"] != "text" || down["id"] != "" || down["started_at"] != "" || down["ended_at"] != "" {
 		t.Fatalf("after 0009 down, care_team columns = %v", down)
