@@ -303,7 +303,7 @@ func TestBookingRequestsOverPostgres(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if s.store.DecideBookingRequest(ctx, s.tenantA, b.ID, st, s.staffA, now) == nil {
+			if s.store.DecideBookingRequest(ctx, s.tenantA, b.ID, st, s.staffA, apptFor(st), now) == nil {
 				wins.Add(1)
 			}
 		}()
@@ -312,11 +312,23 @@ func TestBookingRequestsOverPostgres(t *testing.T) {
 	if wins.Load() != 1 {
 		t.Fatalf("%d decisions won", wins.Load())
 	}
-	if err := s.store.DecideBookingRequest(ctx, s.tenantA, b.ID, portal.StatusDeclined, s.staffA, now); !errors.Is(err, portal.ErrBadTransition) {
+	decided, err := s.store.BookingRequestByID(ctx, s.tenantA, b.ID)
+	if err != nil || (decided.Status == portal.StatusConfirmed) != (decided.AppointmentID != "") || decided.DecidedBy != s.staffA {
+		t.Fatalf("decision fields: %v", err)
+	}
+	if err := s.store.DecideBookingRequest(ctx, s.tenantA, b.ID, portal.StatusDeclined, s.staffA, "", now); !errors.Is(err, portal.ErrBadTransition) {
 		t.Fatalf("second decision: %v", err)
 	}
 	pending, err := s.store.BookingRequests(ctx, s.tenantA, portal.StatusPending)
 	if err != nil || len(pending) != 0 {
 		t.Fatalf("pending after decide: %v %d", err, len(pending))
 	}
+}
+
+// apptFor is the appointment id a decision to status carries.
+func apptFor(status string) string {
+	if status == portal.StatusConfirmed {
+		return portalfixtures.NewID()
+	}
+	return ""
 }

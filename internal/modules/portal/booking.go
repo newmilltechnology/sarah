@@ -1,11 +1,13 @@
 package portal
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"strings"
 	"time"
 
+	"newmill-platform/internal/authz"
 	"newmill-platform/internal/ids"
 )
 
@@ -17,8 +19,8 @@ const (
 )
 
 // BookingRequest is a requester's ask for one slot with one clinician. It is
-// a request, not a booking: staff confirm or decline it, and booking through
-// Scheduling comes later. RequesterName and RequesterContact are stored
+// a request, not a booking: staff confirm it, which books the appointment
+// through Scheduling, or decline it. RequesterName and RequesterContact are stored
 // sealed and never printed or logged.
 type BookingRequest struct {
 	ID                string
@@ -33,7 +35,10 @@ type BookingRequest struct {
 	CreatedAt         time.Time
 	DecidedBy         string
 	DecidedAt         *time.Time
-	Synthetic         bool
+	// AppointmentID is the appointment a confirmation booked; empty unless
+	// confirmed.
+	AppointmentID string
+	Synthetic     bool
 }
 
 // String shows ids only.
@@ -60,7 +65,7 @@ func CheckBookingRequest(b BookingRequest) (BookingRequest, error) {
 			return BookingRequest{}, ErrInvalid
 		}
 	}
-	if b.Status != StatusPending || b.DecidedBy != "" || b.DecidedAt != nil {
+	if b.Status != StatusPending || b.DecidedBy != "" || b.DecidedAt != nil || b.AppointmentID != "" {
 		return BookingRequest{}, ErrInvalid
 	}
 	if b.Start.IsZero() || !b.End.After(b.Start) || b.End.Sub(b.Start) > MaxBookingLength || b.CreatedAt.IsZero() {
@@ -80,3 +85,48 @@ func CheckBookingRequest(b BookingRequest) (BookingRequest, error) {
 func CanDecide(from, to string) bool {
 	return from == StatusPending && (to == StatusConfirmed || to == StatusDeclined)
 }
+
+// Opening is one free slot a clinic offers on its public booking page: free
+// and busy time only (P0), with the clinician's and the appointment type's
+// display names, which are clinic configuration, not client data.
+type Opening struct {
+	ClinicianID   string
+	ClinicianName string
+	TypeID        string
+	TypeName      string
+	Start         time.Time
+	End           time.Time
+	// Location is the clinic's time zone, for showing the time.
+	Location *time.Location
+}
+
+// Openings lists a clinic's free slots, so this package never reaches into
+// the Scheduling module.
+type Openings interface {
+	// Openings returns the clinic's openings starting in [from, to), by start.
+	Openings(ctx context.Context, tenantID string, from, to time.Time) ([]Opening, error)
+}
+
+// Booker books and cancels appointments in the Scheduling module for a
+// confirmed request, as the staff member confirming it, so the Scheduling
+// service checks and audits the booking itself.
+type Booker interface {
+	// Book books an appointment apptID for clientID in the request's slot.
+	// A slot no longer free is ErrConflict; a client or slot the actor may
+	// not book is ErrBadRequest.
+	Book(ctx context.Context, a authz.Actor, r BookingRequest, clientID, apptID string) error
+	// Cancel cancels the appointment apptID, undoing Book.
+	Cancel(ctx context.Context, a authz.Actor, apptID string) error
+}
+
+// checkDecision checks a decision's appointment id: a uuid for a
+// confirmation, empty for a decline.
+func checkDecision(status, appointmentID string) bool {
+	if status == StatusConfirmed {
+		return ids.IsUUID(appointmentID)
+	}
+	return appointmentID == ""
+}
+
+// CheckDecision is checkDecision for stores.
+func CheckDecision(status, appointmentID string) bool { return checkDecision(status, appointmentID) }

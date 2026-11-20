@@ -56,14 +56,16 @@ func TestBadInputNeverQueries(t *testing.T) {
 		s.InsertBookingRequest(ctx, portal.BookingRequest{}),
 		func() error { _, err := s.BookingRequestByID(ctx, id, "x"); return err }(),
 		func() error { _, err := s.BookingRequests(ctx, id, "bogus"); return err }(),
-		s.DecideBookingRequest(ctx, id, id, portal.StatusConfirmed, "x", now),
+		s.DecideBookingRequest(ctx, id, id, portal.StatusConfirmed, "x", id, now),
+		s.DecideBookingRequest(ctx, id, id, portal.StatusConfirmed, id, "", now),
+		s.DecideBookingRequest(ctx, id, id, portal.StatusDeclined, id, id, now),
 	}
 	for i, err := range errs {
 		if !errors.Is(err, portal.ErrInvalid) {
 			t.Errorf("call %d: %v", i, err)
 		}
 	}
-	if err := s.DecideBookingRequest(ctx, id, id, portal.StatusPending, id, now); !errors.Is(err, portal.ErrBadTransition) {
+	if err := s.DecideBookingRequest(ctx, id, id, portal.StatusPending, id, "", now); !errors.Is(err, portal.ErrBadTransition) {
 		t.Errorf("decide to pending: %v", err)
 	}
 }

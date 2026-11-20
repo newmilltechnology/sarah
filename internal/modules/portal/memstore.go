@@ -385,8 +385,8 @@ func (m *MemoryStore) BookingRequests(ctx context.Context, tenantID, status stri
 }
 
 // DecideBookingRequest implements BookingStore.
-func (m *MemoryStore) DecideBookingRequest(ctx context.Context, tenantID, id, status, decidedBy string, at time.Time) error {
-	if !ids.IsUUID(tenantID) || !ids.IsUUID(id) || !ids.IsUUID(decidedBy) || at.IsZero() {
+func (m *MemoryStore) DecideBookingRequest(ctx context.Context, tenantID, id, status, decidedBy, appointmentID string, at time.Time) error {
+	if !ids.IsUUID(tenantID) || !ids.IsUUID(id) || !ids.IsUUID(decidedBy) || at.IsZero() || !checkDecision(status, appointmentID) {
 		return ErrInvalid
 	}
 	m.mu.Lock()
@@ -399,7 +399,7 @@ func (m *MemoryStore) DecideBookingRequest(ctx context.Context, tenantID, id, st
 		if !CanDecide(b.Status, status) {
 			return ErrBadTransition
 		}
-		b.Status, b.DecidedBy, b.DecidedAt = status, decidedBy, timePtr(micro(at))
+		b.Status, b.DecidedBy, b.DecidedAt, b.AppointmentID = status, decidedBy, timePtr(micro(at)), appointmentID
 		return nil
 	}
 	return ErrNotFound

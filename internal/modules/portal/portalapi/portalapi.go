@@ -58,6 +58,9 @@ func Routes(svc *portal.Service, c Config) []Route {
 		{"POST /v1/portal/links/{id}/revoke", a.linkRevoke},
 		{"GET /v1/portal/clients/{id}/submissions", a.submissionsList},
 		{"GET /v1/portal/submissions/{id}", a.submissionGet},
+		{"GET /v1/portal/booking-requests", a.bookingsList},
+		{"POST /v1/portal/booking-requests/{id}/confirm", a.bookingConfirm},
+		{"POST /v1/portal/booking-requests/{id}/decline", a.bookingDecline},
 	}
 }
 
@@ -269,4 +272,78 @@ func (a *api) submissionGet(w http.ResponseWriter, r *http.Request, actor authz.
 		statusJSON: statusJSON{ID: s.ID, ClientID: s.ClientID, FormID: s.FormID, FormVersion: s.FormVersion, SubmittedAt: s.SubmittedAt},
 		Answers:    map[string]string(s.Answers),
 	})
+}
+
+// --- booking requests.
+
+type bookingJSON struct {
+	ID                string     `json:"id"`
+	ClinicianID       string     `json:"clinician_id"`
+	AppointmentTypeID string     `json:"appointment_type_id"`
+	Start             time.Time  `json:"start"`
+	End               time.Time  `json:"end"`
+	RequesterName     string     `json:"requester_name"`
+	RequesterContact  string     `json:"requester_contact"`
+	Status            string     `json:"status"`
+	CreatedAt         time.Time  `json:"created_at"`
+	DecidedBy         string     `json:"decided_by,omitempty"`
+	DecidedAt         *time.Time `json:"decided_at,omitempty"`
+	AppointmentID     string     `json:"appointment_id,omitempty"`
+}
+
+func bookingToJSON(b portal.BookingRequest) bookingJSON {
+	return bookingJSON{ID: b.ID, ClinicianID: b.ClinicianID, AppointmentTypeID: b.AppointmentTypeID, Start: b.Start, End: b.End,
+		RequesterName: b.RequesterName, RequesterContact: b.RequesterContact, Status: b.Status, CreatedAt: b.CreatedAt,
+		DecidedBy: b.DecidedBy, DecidedAt: b.DecidedAt, AppointmentID: b.AppointmentID}
+}
+
+func (a *api) bookingsList(w http.ResponseWriter, r *http.Request, actor authz.Actor) {
+	status := r.URL.Query().Get("status")
+	if !portal.ValidStatusFilter(status) {
+		writeError(w, http.StatusBadRequest, phiguard.ErrInvalid)
+		return
+	}
+	list, err := a.svc.BookingRequests(r.Context(), actor, status)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	out := make([]bookingJSON, 0, len(list))
+	for _, b := range list {
+		out = append(out, bookingToJSON(b))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+type confirmBody struct {
+	ClientID string `json:"client_id"`
+}
+
+func (a *api) bookingConfirm(w http.ResponseWriter, r *http.Request, actor authz.Actor) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var in confirmBody
+	if !readJSON(w, r, smallBody, &in) {
+		return
+	}
+	b, err := a.svc.ConfirmBooking(r.Context(), actor, id, in.ClientID)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, bookingToJSON(b))
+}
+
+func (a *api) bookingDecline(w http.ResponseWriter, r *http.Request, actor authz.Actor) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	if err := a.svc.DeclineBooking(r.Context(), actor, id); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

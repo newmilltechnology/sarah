@@ -43,9 +43,14 @@ type world struct {
 	desk    authz.Actor
 	onTeam  authz.Actor
 	offTeam authz.Actor
+	fake    *clientapitest.Fake
+	set     *settings.Settings
 }
 
-func newWorld(t *testing.T) *world {
+func newWorld(t *testing.T) *world { return newWorldWith(t, nil) }
+
+// newWorldWith builds the world, letting more change the inputs first.
+func newWorldWith(t *testing.T, more func(w *world, in *Inputs)) *world {
 	t.Helper()
 	ctx := context.Background()
 	w := &world{t: t, tenant: portalfixtures.NewID(), client: portalfixtures.NewID(), other: portalfixtures.NewID(),
@@ -74,11 +79,16 @@ func newWorld(t *testing.T) *world {
 	}
 	set := &settings.Settings{Registry: reg, Store: settings.NewMemoryStore()}
 	_ = set.Set(ctx, w.tenant, portal.SettingEnabled, "true", w.admin.UserID, time.Now())
-	b, err := Build(Inputs{
+	in := Inputs{
 		Store: store, Clients: fake,
 		ClientStore: getter{w.tenant + "/" + w.client: {ID: w.client, TenantID: w.tenant, DateOfBirth: w.birth}},
 		Writer:      audit.NewWriter(audit.NewMemoryStore()), Settings: set, PublicBaseURL: "https://127.0.0.1:8444/",
-	})
+	}
+	w.fake, w.set = fake, set
+	if more != nil {
+		more(w, &in)
+	}
+	b, err := Build(in)
 	if err != nil {
 		t.Fatal(err)
 	}

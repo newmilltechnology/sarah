@@ -87,6 +87,9 @@ type Config struct {
 	// Settings supplies each clinic's portal settings (see Settings()); its
 	// Registry must hold the portal's declarations.
 	Settings *settings.Settings
+	// Booker books a confirmed request in Scheduling; nil refuses every
+	// confirmation.
+	Booker Booker
 }
 
 // Service is the portal behind the audit chain and the staff gate.
@@ -97,6 +100,7 @@ type Service struct {
 	writer   *audit.Writer
 	clock    func() time.Time
 	settings *settings.Settings
+	booker   Booker
 }
 
 // NewService returns a Service. Store, BirthDates, Writer and Settings (with
@@ -112,7 +116,7 @@ func NewService(c Config) (*Service, error) {
 		return nil, errors.New("portal: the portal settings are not registered")
 	}
 	s := &Service{store: c.Store, births: c.BirthDates, gate: c.Gate, writer: c.Writer, clock: c.Clock,
-		settings: c.Settings}
+		settings: c.Settings, booker: c.Booker}
 	if s.clock == nil {
 		s.clock = time.Now
 	}
@@ -448,42 +452,112 @@ func (s *Service) RequestBooking(ctx context.Context, tenantID string, b Booking
 	return b, nil
 }
 
-// DecideBooking moves the clinic's pending request id to confirmed or
-// declined, by an actor the gate allows. Any other change is ErrBadRequest.
-// The audit outcome is the new status.
-func (s *Service) DecideBooking(ctx context.Context, a authz.Actor, id, status string) error {
+// pendingForDecision loads the clinic's request id for a decision by an
+// actor the gate allows, and refuses one already decided with ErrConflict.
+func (s *Service) pendingForDecision(ctx context.Context, a authz.Actor, id string) (BookingRequest, error) {
 	if !ids.IsUUID(a.TenantID) {
-		return ErrForbidden
+		return BookingRequest{}, ErrForbidden
 	}
 	b, err := s.store.BookingRequestByID(ctx, a.TenantID, id)
 	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalid) {
 		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditBookingDecided, ObjectBooking, "", OutcomeNotFound))
-		return ErrMissing
+		return BookingRequest{}, ErrMissing
 	}
 	if err != nil {
-		return ErrInternal
+		return BookingRequest{}, ErrInternal
 	}
 	if err := s.gateStaff(ctx, a, OpDecideBooking, "", AuditBookingDecided, ObjectBooking, b.ID); err != nil {
-		return err
+		return BookingRequest{}, err
 	}
-	if !CanDecide(b.Status, status) {
+	if b.Status != StatusPending {
 		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditBookingDecided, ObjectBooking, b.ID, OutcomeDenied))
-		return ErrBadRequest
+		return BookingRequest{}, ErrConflict
 	}
-	if err := s.record(ctx, event(a.TenantID, a.UserID, AuditBookingDecided, ObjectBooking, b.ID, status)); err != nil {
+	return b, nil
+}
+
+// DeclineBooking declines the clinic's pending request id, by an actor the
+// gate allows. A request already decided is ErrConflict. The audit outcome
+// is the new status.
+func (s *Service) DeclineBooking(ctx context.Context, a authz.Actor, id string) error {
+	b, err := s.pendingForDecision(ctx, a, id)
+	if err != nil {
 		return err
 	}
-	err = s.store.DecideBookingRequest(ctx, a.TenantID, b.ID, status, a.UserID, s.clock())
+	if err := s.record(ctx, event(a.TenantID, a.UserID, AuditBookingDecided, ObjectBooking, b.ID, StatusDeclined)); err != nil {
+		return err
+	}
+	err = s.store.DecideBookingRequest(ctx, a.TenantID, b.ID, StatusDeclined, a.UserID, "", s.clock())
 	switch {
 	case err == nil:
 		return nil
 	case errors.Is(err, ErrBadTransition):
 		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditBookingDecided, ObjectBooking, b.ID, OutcomeDenied))
-		return ErrBadRequest
+		return ErrConflict
 	default:
 		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditBookingDecided, ObjectBooking, b.ID, OutcomeError))
 		return ErrInternal
 	}
+}
+
+// OutcomeSlotTaken is the audit outcome of a confirmation refused because
+// the slot is no longer free.
+const OutcomeSlotTaken = "slot_taken"
+
+// ConfirmBooking confirms the clinic's pending request id for clientID, by
+// an actor the gate allows: it books the appointment through the Booker, as
+// that actor, then marks the request confirmed with the appointment's id.
+// A slot no longer free is ErrConflict and the request stays pending; a
+// client or slot the actor may not book is ErrBadRequest; a request already
+// decided is ErrConflict. If the request was decided by someone else while
+// booking, the new appointment is cancelled again.
+func (s *Service) ConfirmBooking(ctx context.Context, a authz.Actor, id, clientID string) (BookingRequest, error) {
+	b, err := s.pendingForDecision(ctx, a, id)
+	if err != nil {
+		return BookingRequest{}, err
+	}
+	deny := func(outcome string, ret error) (BookingRequest, error) {
+		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditBookingDecided, ObjectBooking, b.ID, outcome))
+		return BookingRequest{}, ret
+	}
+	if s.booker == nil {
+		return deny(OutcomeDenied, ErrForbidden)
+	}
+	if !ids.IsUUID(clientID) {
+		return deny(OutcomeDenied, ErrBadRequest)
+	}
+	apptID, err := ids.NewUUID()
+	if err != nil {
+		return BookingRequest{}, ErrInternal
+	}
+	switch err := s.booker.Book(ctx, a, b, clientID, apptID); {
+	case err == nil:
+	case errors.Is(err, ErrConflict):
+		return deny(OutcomeSlotTaken, ErrConflict)
+	case errors.Is(err, ErrBadRequest):
+		return deny(OutcomeDenied, ErrBadRequest)
+	default:
+		return deny(OutcomeError, ErrInternal)
+	}
+	undo := func(outcome string, ret error) (BookingRequest, error) {
+		_ = s.booker.Cancel(ctx, a, apptID)
+		return deny(outcome, ret)
+	}
+	if err := s.record(ctx, event(a.TenantID, a.UserID, AuditBookingDecided, ObjectBooking, b.ID, StatusConfirmed)); err != nil {
+		_ = s.booker.Cancel(ctx, a, apptID)
+		return BookingRequest{}, err
+	}
+	now := s.clock()
+	err = s.store.DecideBookingRequest(ctx, a.TenantID, b.ID, StatusConfirmed, a.UserID, apptID, now)
+	switch {
+	case err == nil:
+	case errors.Is(err, ErrBadTransition):
+		return undo(OutcomeDenied, ErrConflict)
+	default:
+		return undo(OutcomeError, ErrInternal)
+	}
+	b.Status, b.DecidedBy, b.DecidedAt, b.AppointmentID = StatusConfirmed, a.UserID, timePtr(micro(now)), apptID
+	return b, nil
 }
 
 // SubmissionStatus is what staff who may not read answers see of a

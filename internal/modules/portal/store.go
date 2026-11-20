@@ -65,9 +65,10 @@ type BookingStore interface {
 	// first; an empty status returns all of them.
 	BookingRequests(ctx context.Context, tenantID, status string) ([]BookingRequest, error)
 	// DecideBookingRequest moves a pending request to confirmed or
-	// declined, atomically, recording who and when. Any other change is
-	// ErrBadTransition.
-	DecideBookingRequest(ctx context.Context, tenantID, id, status, decidedBy string, at time.Time) error
+	// declined, atomically, recording who and when, and for a confirmation
+	// the appointment it booked (required then, empty otherwise, else
+	// ErrInvalid). Any other change is ErrBadTransition.
+	DecideBookingRequest(ctx context.Context, tenantID, id, status, decidedBy, appointmentID string, at time.Time) error
 }
 
 // Store is everything the portal keeps. Implementations must be safe for

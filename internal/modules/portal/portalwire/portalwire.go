@@ -117,6 +117,11 @@ type Inputs struct {
 	Clock       func() time.Time
 	// PublicBaseURL is the portal listener's address as clients reach it.
 	PublicBaseURL string
+	// Openings and Booker serve self-booking; with Openings nil the
+	// booking pages are not mounted, with Booker nil no request is
+	// confirmed.
+	Openings portal.Openings
+	Booker   portal.Booker
 }
 
 // Built is the portal, ready to serve.
@@ -133,7 +138,7 @@ func Build(in Inputs) (Built, error) {
 	svc, err := portal.NewService(portal.Config{
 		Store: in.Store, BirthDates: BirthDates{Clients: in.ClientStore},
 		Gate: portal.RoleGate{Clients: Clients{Reader: in.Clients}}, Writer: in.Writer,
-		Clock: in.Clock, Settings: in.Settings,
+		Clock: in.Clock, Settings: in.Settings, Booker: in.Booker,
 	})
 	if err != nil {
 		return Built{}, err
@@ -144,6 +149,11 @@ func Build(in Inputs) (Built, error) {
 	public := portalweb.NewServer(in.Clock)
 	if err := public.Mount(portalpages.IntakeSection(svc, in.Clock)); err != nil {
 		return Built{}, err
+	}
+	if in.Openings != nil {
+		if err := public.Mount(portalpages.BookSection(svc, in.Openings, in.Clock)); err != nil {
+			return Built{}, err
+		}
 	}
 	return Built{
 		Service: svc,

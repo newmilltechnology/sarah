@@ -86,11 +86,11 @@ const (
 		 status, created_at, synthetic)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`
 	bookingCols = `id::text, clinician_id::text, appointment_type_id::text, starts_at, ends_at,
-		requester_name_enc, requester_contact_enc, status, created_at, decided_by::text, decided_at, synthetic`
+		requester_name_enc, requester_contact_enc, status, created_at, decided_by::text, decided_at, appointment_id::text, synthetic`
 	bookingSQL  = `SELECT ` + bookingCols + ` FROM portal_booking_requests WHERE tenant_id = $1 AND id = $2`
 	bookingsSQL = `SELECT ` + bookingCols + ` FROM portal_booking_requests
 		WHERE tenant_id = $1 AND ($2 = '' OR status = $2) ORDER BY created_at, id`
-	decideSQL = `UPDATE portal_booking_requests SET status = $3, decided_by = $4, decided_at = $5
+	decideSQL = `UPDATE portal_booking_requests SET status = $3, decided_by = $4, decided_at = $5, appointment_id = $7
 		WHERE tenant_id = $1 AND id = $2 AND status = $6`
 	bookingExistsSQL = `SELECT EXISTS (SELECT 1 FROM portal_booking_requests WHERE tenant_id = $1 AND id = $2)`
 )
@@ -428,9 +428,10 @@ func (s *Store) scanBooking(row pgx.Row, tenantID string) (portal.BookingRequest
 	var (
 		name, contact []byte
 		decidedBy     *string
+		apptID        *string
 	)
 	if err := row.Scan(&b.ID, &b.ClinicianID, &b.AppointmentTypeID, &b.Start, &b.End, &name, &contact,
-		&b.Status, &b.CreatedAt, &decidedBy, &b.DecidedAt, &b.Synthetic); err != nil {
+		&b.Status, &b.CreatedAt, &decidedBy, &b.DecidedAt, &apptID, &b.Synthetic); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return portal.BookingRequest{}, portal.ErrNotFound
 		}
@@ -441,6 +442,9 @@ func (s *Store) scanBooking(row pgx.Row, tenantID string) (portal.BookingRequest
 	}
 	if decidedBy != nil {
 		b.DecidedBy = *decidedBy
+	}
+	if apptID != nil {
+		b.AppointmentID = *apptID
 	}
 	if b.DecidedAt != nil {
 		t := b.DecidedAt.UTC()
@@ -494,15 +498,22 @@ func (s *Store) BookingRequests(ctx context.Context, tenantID, status string) ([
 
 // DecideBookingRequest implements portal.BookingStore. Only a pending
 // request changes, in one conditional UPDATE.
-func (s *Store) DecideBookingRequest(ctx context.Context, tenantID, id, status, decidedBy string, at time.Time) error {
+func (s *Store) DecideBookingRequest(ctx context.Context, tenantID, id, status, decidedBy, appointmentID string, at time.Time) error {
 	if !ids.IsUUID(tenantID) || !ids.IsUUID(id) || !ids.IsUUID(decidedBy) || at.IsZero() {
 		return portal.ErrInvalid
 	}
 	if !portal.CanDecide(portal.StatusPending, status) {
 		return portal.ErrBadTransition
 	}
+	if !portal.CheckDecision(status, appointmentID) {
+		return portal.ErrInvalid
+	}
+	var appt *string
+	if appointmentID != "" {
+		appt = &appointmentID
+	}
 	err := tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, decideSQL, tenantID, id, status, decidedBy, micro(at), portal.StatusPending)
+		tag, err := tx.Exec(ctx, decideSQL, tenantID, id, status, decidedBy, micro(at), portal.StatusPending, appt)
 		if err != nil {
 			return err
 		}

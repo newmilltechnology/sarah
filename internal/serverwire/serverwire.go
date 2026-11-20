@@ -27,9 +27,11 @@ import (
 	"newmill-platform/internal/modules/portal"
 	"newmill-platform/internal/modules/portal/portalpg"
 	"newmill-platform/internal/modules/portal/portalwire"
+	"newmill-platform/internal/modules/scheduling/availpg"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/modules/scheduling/schedpg"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
+	"newmill-platform/internal/modules/scheduling/slots"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/settings"
 	"newmill-platform/internal/settings/pgsettings"
@@ -154,10 +156,32 @@ func Portal(pool *pgxpool.Pool, fieldKey []byte, publicBaseURL string, locks set
 	if err != nil {
 		return nil, nil, errors.New("portal store")
 	}
+	hours, err := availpg.New(pool)
+	if err != nil {
+		return nil, nil, errors.New("opening hours")
+	}
+	appts, err := schedpg.New(pool)
+	if err != nil {
+		return nil, nil, errors.New("appointment store")
+	}
+	catalog, err := catalogpg.New(pool)
+	if err != nil {
+		return nil, nil, errors.New("appointment catalog")
+	}
+	finder, err := slots.New(hours, appts)
+	if err != nil {
+		return nil, nil, errors.New("slots")
+	}
+	sched, err := schedsvc.New(appts, pgpolicy.New(pool), writer, clients, time.Now)
+	if err != nil {
+		return nil, nil, errors.New("schedule service")
+	}
 	built, err := portalwire.Build(portalwire.Inputs{
 		Store: store, Clients: clients, ClientStore: clientStore, Writer: writer,
 		Settings:      &settings.Settings{Registry: registry, Store: pgsettings.New(pool), Locks: locks},
 		PublicBaseURL: publicBaseURL,
+		Openings:      portalwire.Openings{Staff: pgusers.New(pool), Catalog: catalog, Slots: finder},
+		Booker:        portalwire.Booker{Schedule: sched},
 	})
 	if err != nil {
 		return nil, nil, errors.New("portal")

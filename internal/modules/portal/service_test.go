@@ -361,14 +361,17 @@ func TestBookingRequests(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].RequesterName != "SYNTH Requester" {
 		t.Fatalf("list: %v %d", err, len(list))
 	}
-	if err := e.svc.DecideBooking(ctx, e.staff, b.ID, portal.StatusDeclined); err != nil {
+	if err := e.svc.DeclineBooking(ctx, e.staff, b.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.svc.DecideBooking(ctx, e.staff, b.ID, portal.StatusConfirmed); !errors.Is(err, portal.ErrBadRequest) {
-		t.Fatalf("decided twice: %v", err)
+	if err := e.svc.DeclineBooking(ctx, e.staff, b.ID); err != portal.ErrConflict {
+		t.Fatalf("declined twice: %v", err)
+	}
+	if _, err := e.svc.ConfirmBooking(ctx, e.staff, b.ID, e.client); err != portal.ErrConflict {
+		t.Fatalf("confirmed after decline: %v", err)
 	}
 	outsider := authz.Actor{TenantID: e.other, UserID: portalfixtures.NewID(), Role: authz.RoleAdmin}
-	if err := e.svc.DecideBooking(ctx, outsider, b.ID, portal.StatusConfirmed); err != portal.ErrMissing {
+	if err := e.svc.DeclineBooking(ctx, outsider, b.ID); err != portal.ErrMissing {
 		t.Fatalf("cross-clinic decide: %v", err)
 	}
 	e.noSecretInChain("SYNTH Requester", "SYNTH-requester@example.invalid")

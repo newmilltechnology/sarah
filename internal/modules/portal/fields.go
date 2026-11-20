@@ -78,6 +78,7 @@ var bookingFields = []fieldSpec{
 	{"created_at", phiguard.P1},
 	{"decided_by", phiguard.P0},
 	{"decided_at", phiguard.P1},
+	{"appointment_id", phiguard.P1},
 	{"synthetic", phiguard.P0},
 }
 

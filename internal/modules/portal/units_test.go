@@ -428,7 +428,7 @@ func TestMemoryStoreSubmissionsAndBookings(t *testing.T) {
 	if list, _ := m.BookingRequests(ctx, other, ""); len(list) != 0 {
 		t.Fatal("other clinic lists request")
 	}
-	if err := m.DecideBookingRequest(ctx, other, b.ID, portal.StatusConfirmed, staff, now); !errors.Is(err, portal.ErrNotFound) {
+	if err := m.DecideBookingRequest(ctx, other, b.ID, portal.StatusConfirmed, staff, portalfixtures.NewID(), now); !errors.Is(err, portal.ErrNotFound) {
 		t.Fatal("other clinic decides request")
 	}
 	var wins atomic.Int32
@@ -441,7 +441,7 @@ func TestMemoryStoreSubmissionsAndBookings(t *testing.T) {
 		}
 		go func() {
 			defer wg.Done()
-			if m.DecideBookingRequest(ctx, tenant, b.ID, st, staff, now) == nil {
+			if m.DecideBookingRequest(ctx, tenant, b.ID, st, staff, apptFor(st), now) == nil {
 				wins.Add(1)
 			}
 		}()
@@ -456,4 +456,12 @@ func TestMemoryStoreSubmissionsAndBookings(t *testing.T) {
 	if _, err := m.BookingRequests(ctx, tenant, "bogus"); !errors.Is(err, portal.ErrInvalid) {
 		t.Fatal("bogus status filter")
 	}
+}
+
+// apptFor is the appointment id a decision to status carries.
+func apptFor(status string) string {
+	if status == portal.StatusConfirmed {
+		return portalfixtures.NewID()
+	}
+	return ""
 }
