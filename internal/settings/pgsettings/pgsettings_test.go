@@ -33,7 +33,9 @@ func TestSettingsOverPostgres(t *testing.T) {
 	if _, err := lock.Exec(ctx, `SELECT pg_advisory_lock(hashtext($1))`, testdb.LockKey); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _, _ = lock.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock(hashtext($1))`, testdb.LockKey) }()
+	defer func() {
+		_, _ = lock.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock(hashtext($1))`, testdb.LockKey)
+	}()
 	if err := testdb.Reset(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
