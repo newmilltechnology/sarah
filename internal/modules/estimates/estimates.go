@@ -125,6 +125,7 @@ type GFE struct {
 	Status         GFEStatus
 	DueBy          *estapi.Date
 	IssuedAt       *time.Time
+	Delivery       string // "paper" or "electronic", as the client asked
 	SupersedesID   string
 	DocSHA256      string
 	Synthetic      bool

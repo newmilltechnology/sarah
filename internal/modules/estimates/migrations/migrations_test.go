@@ -113,8 +113,8 @@ func createdTables(sql string) []string {
 
 func TestVersionsContiguousInRange(t *testing.T) {
 	migs := loadMigrations(t)
-	if len(migs) != 5 {
-		t.Errorf("%d migrations, want 5", len(migs))
+	if len(migs) != 6 {
+		t.Errorf("%d migrations, want 6", len(migs))
 	}
 	for i, mig := range migs {
 		if mig.Version < minVersion || mig.Version > maxVersion {
