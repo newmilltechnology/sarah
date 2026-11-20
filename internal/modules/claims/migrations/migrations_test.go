@@ -49,8 +49,8 @@ func TestVersionsInRangeWithDowns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FromFS: %v", err)
 	}
-	if len(migs) != 5 {
-		t.Fatalf("%d migrations, want 5", len(migs))
+	if len(migs) != 6 {
+		t.Fatalf("%d migrations, want 6", len(migs))
 	}
 	for _, m := range migs {
 		if m.Version < minVersion || m.Version > maxVersion {
@@ -76,7 +76,7 @@ func TestMergesAfterCore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if migs[len(migs)-1].Version != 9005 {
+	if migs[len(migs)-1].Version != 9006 {
 		t.Fatalf("last merged version = %d", migs[len(migs)-1].Version)
 	}
 }
@@ -124,8 +124,8 @@ func TestGrantsNeverDeleteExceptDraftLines(t *testing.T) {
 			}
 		}
 	}
-	if seen != 6 {
-		t.Errorf("%d grants, want 6", seen)
+	if seen != 8 {
+		t.Errorf("%d grants, want 8", seen)
 	}
 }
 

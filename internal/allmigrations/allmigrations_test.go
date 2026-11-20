@@ -24,7 +24,7 @@ func TestMergedInOrder(t *testing.T) {
 		sawSched = sawSched || m.Version == 2005
 		sawPayments = sawPayments || m.Version == 4002
 		sawNotify = sawNotify || m.Version == 6001
-		sawClaims = sawClaims || m.Version == 9005
+		sawClaims = sawClaims || m.Version == 9006
 		sawTele = sawTele || m.Version == 7002
 	}
 	if !sawClient || !sawSched || !sawPayments || !sawNotify || !sawClaims || !sawTele {
