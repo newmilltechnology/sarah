@@ -305,7 +305,8 @@ func (s *Service) GetClientSummary(ctx context.Context, tenantID string, actor a
 	if c.PreferredName != "" {
 		name = c.PreferredName
 	}
-	return clientapi.ClientSummary{ID: c.ID, DisplayName: name, Status: c.Status}, nil
+	return clientapi.ClientSummary{ID: c.ID, DisplayName: name, Status: c.Status,
+		LegalName: c.LegalName, PreferredName: c.PreferredName, DateOfBirth: c.DateOfBirth}, nil
 }
 
 // ReminderChannels returns a copy of the channels clientID accepts reminders on.

@@ -115,9 +115,10 @@ func newLiveHandler(api liveAPI, loc *time.Location) *liveHandler {
 	}
 	h := &liveHandler{api: api, loc: loc, clock: time.Now, tmpl: map[string]*template.Template{}}
 	funcs := template.FuncMap{
-		"clock": func(t time.Time) string { return t.In(h.loc).Format("15:04") },
-		"day":   func(t time.Time) string { return t.In(h.loc).Format("Mon 2 Jan 2006") },
-		"stamp": func(t time.Time) string { return t.In(h.loc).Format("2 Jan 2006 15:04") },
+		"clock":    func(t time.Time) string { return t.In(h.loc).Format("15:04") },
+		"day":      func(t time.Time) string { return t.In(h.loc).Format("Mon 2 Jan") },
+		"stamp":    func(t time.Time) string { return t.In(h.loc).Format("2 Jan 2006 15:04") },
+		"statuses": func() []string { return []string{"active", "discharged", "archived"} },
 		"stampp": func(t *time.Time) string {
 			if t == nil {
 				return ""
@@ -739,7 +740,7 @@ func (h *liveHandler) schedulePage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, c := range clients {
-		clientNames[c.ID] = c.DisplayName
+		clientNames[c.ID] = c.FullName()
 	}
 	for _, t := range types {
 		typeNames[t.ID] = t.Name

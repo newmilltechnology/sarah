@@ -258,7 +258,7 @@ func TestChartNotesAndCareTeam(t *testing.T) {
 	f.notes = []coreclient.Note{{ID: "n0", Kind: "session", SessionDate: "2026-11-20", Body: "SYNTH <b>note</b>", AuthorUserID: fakeClinician}}
 	rec := send(h, http.MethodGet, "/clients/"+fakeClient, nil)
 	body := rec.Body.String()
-	if rec.Code != 200 || !strings.Contains(body, "SYNTH &lt;b&gt;note&lt;/b&gt;") || !strings.Contains(body, "Save note") || !strings.Contains(body, "Add addendum") {
+	if rec.Code != 200 || !strings.Contains(body, "SYNTH &lt;b&gt;note&lt;/b&gt;") || !strings.Contains(body, "Save note") || !strings.Contains(body, "Add an addendum") {
 		t.Fatalf("chart = %d %s", rec.Code, body)
 	}
 	if strings.Contains(body, "Add to care team") {

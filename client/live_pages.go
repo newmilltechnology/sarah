@@ -35,23 +35,31 @@ const liveLayout = `{{define "layout"}}<!DOCTYPE html>
 </body>{{end}}
 </html>{{end}}
 {{define "clientfields"}}
-  <label>Legal name <input name="legal_name" value="{{.LegalName}}" required></label>
-  <label>Preferred name <input name="preferred_name" value="{{.PreferredName}}"></label>
-  <label>Pronouns <input name="pronouns" value="{{.Pronouns}}"></label>
-  <label>Date of birth <input name="date_of_birth" type="date" value="{{.DateOfBirth}}"></label>
-  <label>Phone <input name="phone" value="{{.Phone}}"></label>
-  <label>Email <input name="email" type="email" value="{{.Email}}"></label>
-  <label>Address <input name="address_line1" value="{{.AddressLine1}}"></label>
-  <label>Address line 2 <input name="address_line2" value="{{.AddressLine2}}"></label>
-  <label>City <input name="city" value="{{.City}}"></label>
-  <label>Region <input name="region" value="{{.Region}}"></label>
-  <label>Postal code <input name="postal_code" value="{{.PostalCode}}"></label>
-  <label>Emergency contact <input name="emergency_name" value="{{.EmergencyName}}"></label>
-  <label>Relationship <input name="emergency_relationship" value="{{.EmergencyRelationship}}"></label>
-  <label>Emergency phone <input name="emergency_phone" value="{{.EmergencyPhone}}"></label>
-  <label class="check"><input type="checkbox" name="remind_email"{{range .ReminderChannels}}{{if eq . "email"}} checked{{end}}{{end}}> Email reminders</label>
-  <label class="check"><input type="checkbox" name="remind_sms"{{range .ReminderChannels}}{{if eq . "sms"}} checked{{end}}{{end}}> Text reminders</label>
-  <label class="check"><input type="checkbox" name="allow_voicemail"{{if .AllowVoicemail}} checked{{end}}> Voicemail allowed</label>
+  <fieldset class="group"><legend>Person</legend>
+    <label>Legal name <input name="legal_name" value="{{.LegalName}}" required></label>
+    <label>Preferred name <input name="preferred_name" value="{{.PreferredName}}"></label>
+    <label>Pronouns <input name="pronouns" value="{{.Pronouns}}"></label>
+    <label>Date of birth <input name="date_of_birth" type="date" value="{{.DateOfBirth}}"></label>
+  </fieldset>
+  <fieldset class="group"><legend>Contact</legend>
+    <label>Phone <input name="phone" value="{{.Phone}}"></label>
+    <label>Email <input name="email" type="email" value="{{.Email}}"></label>
+    <label class="span2">Address <input name="address_line1" value="{{.AddressLine1}}"></label>
+    <label class="span2">Address line 2 <input name="address_line2" value="{{.AddressLine2}}"></label>
+    <label>City <input name="city" value="{{.City}}"></label>
+    <label>Region <input name="region" value="{{.Region}}"></label>
+    <label>Postal code <input name="postal_code" value="{{.PostalCode}}"></label>
+  </fieldset>
+  <fieldset class="group"><legend>Emergency contact</legend>
+    <label>Name <input name="emergency_name" value="{{.EmergencyName}}"></label>
+    <label>Relationship <input name="emergency_relationship" value="{{.EmergencyRelationship}}"></label>
+    <label>Phone <input name="emergency_phone" value="{{.EmergencyPhone}}"></label>
+  </fieldset>
+  <fieldset class="group"><legend>Reminders</legend>
+    <label class="check"><input type="checkbox" name="remind_email"{{range .ReminderChannels}}{{if eq . "email"}} checked{{end}}{{end}}> Email reminders</label>
+    <label class="check"><input type="checkbox" name="remind_sms"{{range .ReminderChannels}}{{if eq . "sms"}} checked{{end}}{{end}}> Text reminders</label>
+    <label class="check"><input type="checkbox" name="allow_voicemail"{{if .AllowVoicemail}} checked{{end}}> Voicemail allowed</label>
+  </fieldset>
 {{end}}`
 
 var livePages = map[string]string{
@@ -95,10 +103,10 @@ var livePages = map[string]string{
 {{if .Data.Pending}}<p class="notice">{{.Data.Pending}} care-team change(s) waiting for the audit log. They take effect once recorded.</p>{{end}}
 {{if .Data.CanCreate}}<p><a class="button" href="/clients/new">New client</a></p>{{end}}
 <table>
-  <thead><tr><th>Name</th><th>Status</th></tr></thead>
+  <thead><tr><th>Name</th><th>Date of birth</th><th>Status</th></tr></thead>
   <tbody>
-  {{range .Data.Clients}}<tr><td class="name"><a href="/clients/{{.ID}}">{{.DisplayName}}</a></td><td><span class="pill {{.Status}}">{{.Status}}</span></td></tr>
-  {{else}}<tr><td colspan="2" class="empty">No clients you may see.</td></tr>{{end}}
+  {{range .Data.Clients}}<tr><td class="name"><a href="/clients/{{.ID}}">{{.FullName}}</a></td><td>{{.DateOfBirth}}</td><td><span class="pill {{.Status}}">{{.Status}}</span></td></tr>
+  {{else}}<tr><td colspan="3" class="empty">No clients you may see.</td></tr>{{end}}
   </tbody>
 </table>{{end}}`,
 
@@ -112,58 +120,71 @@ var livePages = map[string]string{
 
 	"chart": `{{define "content"}}{{$c := .Data.Client}}{{$d := .Data}}
 <div class="crumbs"><a href="/">Clients</a> / {{$c.LegalName}}</div>
-<h1>{{if $c.PreferredName}}{{$c.PreferredName}}{{else}}{{$c.LegalName}}{{end}}<span class="pill {{$c.Status}}">{{$c.Status}}</span></h1>
-<div class="panels">
-  <section class="panel">
-    <h2>Details</h2>
-    <form class="record" method="post" action="/clients/{{$c.ID}}/edit">
-    {{template "clientfields" $c}}
-    {{if $d.CanEdit}}<button type="submit">Save details</button>{{end}}
-    </form>
-    {{if $d.IsAdmin}}<form class="inline" method="post" action="/clients/{{$c.ID}}/status">
-      <select name="status"><option value="active">active</option><option value="discharged">discharged</option><option value="archived">archived</option></select>
-      <button type="submit">Set status</button>
-    </form>{{end}}
-  </section>
-  <section class="panel">
-    <h2>Care team</h2>
-    {{if $d.TeamError}}<p class="empty">{{$d.TeamError}}</p>{{end}}
-    <ul class="list">
-    {{range $d.Team}}<li>{{.Name}}{{if .Pending}} <span class="pill pending">waiting for the audit log</span>{{end}}
-      {{if $d.IsAdmin}}<form class="inline" method="post" action="/clients/{{$c.ID}}/care-team/end"><input type="hidden" name="member_id" value="{{.ID}}"><button type="submit">Remove</button></form>{{end}}</li>
-    {{else}}<li class="empty">No one yet.</li>{{end}}
-    </ul>
-    {{if $d.IsAdmin}}<form class="inline" method="post" action="/clients/{{$c.ID}}/care-team">
-      <select name="clinician_id">{{range $d.Clinicians}}<option value="{{.ID}}">{{.DisplayName}}</option>{{end}}</select>
-      <button type="submit">Add to care team</button>
-    </form>{{end}}
-  </section>
-  <section class="panel">
-    <h2>Appointments</h2>
-    {{if $d.UpcomingErr}}<p class="empty">{{$d.UpcomingErr}}</p>{{end}}
-    <ul class="list">{{range $d.Upcoming}}<li>{{day .Start}} {{clock .Start}} <span class="pill {{.Status}}">{{.Status}}</span></li>{{else}}<li class="empty">Nothing in the next 30 days.</li>{{end}}</ul>
-  </section>
-  <section class="panel wide">
-    <h2>Session notes</h2>
-    {{if $d.NotesError}}<p class="empty">{{$d.NotesError}}</p>{{else}}
-    {{if $d.CanWrite}}<form class="record" method="post" action="/clients/{{$c.ID}}/notes">
-      <label>Session date <input type="date" name="session_date" value="{{$d.Today}}"></label>
-      <label>Note <textarea name="body" rows="8"></textarea></label>
-      <button type="submit">Save note</button>
-      <p class="hint">A saved note cannot be changed. Correct it with an addendum.</p>
-    </form>{{end}}
-    {{range $d.Notes}}<article class="note">
-      <header>{{.SessionDate}} - {{.Author}} - saved {{stamp .CreatedAt}}</header>
-      <p class="body">{{.Body}}</p>
-      {{range .Addendums}}<div class="addendum"><header>Addendum - {{.Author}} - {{stamp .CreatedAt}}</header><p class="body">{{.Body}}</p></div>{{end}}
+<header class="client-head">
+  <h1>{{$c.LegalName}}<span class="pill {{$c.Status}}">{{$c.Status}}</span></h1>
+  <p class="facts">{{if $c.PreferredName}}Goes by {{$c.PreferredName}}{{end}}{{if $c.Pronouns}} · {{$c.Pronouns}}{{end}}{{if $c.DateOfBirth}} · born {{$c.DateOfBirth}}{{end}}{{if $c.Phone}} · {{$c.Phone}}{{end}}</p>
+</header>
+<div class="chart">
+  <div class="chart-main">
+    <section class="panel">
+      <h2>Session notes</h2>
+      {{if $d.NotesError}}<p class="empty">{{$d.NotesError}}</p>{{else}}
       {{if $d.CanWrite}}<form class="record" method="post" action="/clients/{{$c.ID}}/notes">
-        <input type="hidden" name="amends" value="{{.ID}}"><input type="hidden" name="session_date" value="{{.SessionDate}}">
-        <label>Addendum <textarea name="body" rows="3"></textarea></label>
-        <button type="submit">Add addendum</button>
+        <div class="row"><label>Session date <input type="date" name="session_date" value="{{$d.Today}}"></label></div>
+        <label>Note <textarea name="body" rows="8"></textarea></label>
+        <button type="submit">Save note</button>
+        <span class="hint">A saved note cannot be changed. Correct it with an addendum.</span>
       </form>{{end}}
-    </article>{{else}}<p class="empty">No notes yet.</p>{{end}}
-    {{end}}
-  </section>
+      {{range $d.Notes}}<article class="note">
+        <header>{{.SessionDate}} · {{.Author}} · saved {{stamp .CreatedAt}}</header>
+        <p class="body">{{.Body}}</p>
+        {{range .Addendums}}<div class="addendum"><header>Addendum · {{.Author}} · {{stamp .CreatedAt}}</header><p class="body">{{.Body}}</p></div>{{end}}
+        {{if $d.CanWrite}}<details class="add"><summary>Add an addendum</summary><form class="record" method="post" action="/clients/{{$c.ID}}/notes">
+          <input type="hidden" name="amends" value="{{.ID}}"><input type="hidden" name="session_date" value="{{.SessionDate}}">
+          <label>Addendum <textarea name="body" rows="3"></textarea></label>
+          <button type="submit">Save addendum</button>
+        </form></details>{{end}}
+      </article>{{else}}<p class="empty">No notes yet.</p>{{end}}
+      {{end}}
+    </section>
+    <section class="panel">
+      <details class="details-panel"{{if not $d.CanWrite}} open{{end}}>
+        <summary><h2>Details</h2></summary>
+        <form class="record" method="post" action="/clients/{{$c.ID}}/edit">
+        {{template "clientfields" $c}}
+        {{if $d.CanEdit}}<button type="submit">Save details</button>{{end}}
+        </form>
+      </details>
+    </section>
+  </div>
+  <aside class="chart-side">
+    <section class="panel">
+      <h2>Appointments</h2>
+      {{if $d.UpcomingErr}}<p class="empty">{{$d.UpcomingErr}}</p>{{end}}
+      <ul class="list">{{range $d.Upcoming}}<li><span>{{day .Start}}, {{clock .Start}}</span> <span class="pill {{.Status}}">{{.Status}}</span></li>{{else}}<li class="empty">Nothing in the next 30 days.</li>{{end}}</ul>
+      <p><a href="/schedule">Open the schedule</a></p>
+    </section>
+    <section class="panel">
+      <h2>Care team</h2>
+      {{if $d.TeamError}}<p class="empty">{{$d.TeamError}}</p>{{end}}
+      <ul class="list">
+      {{range $d.Team}}<li><span>{{.Name}}{{if .Pending}} <span class="pill pending">waiting for the audit log</span>{{end}}</span>
+        {{if $d.IsAdmin}}<form class="inline" method="post" action="/clients/{{$c.ID}}/care-team/end"><input type="hidden" name="member_id" value="{{.ID}}"><button type="submit" class="quiet">Remove</button></form>{{end}}</li>
+      {{else}}<li class="empty">No one yet.</li>{{end}}
+      </ul>
+      {{if $d.IsAdmin}}<form class="stack" method="post" action="/clients/{{$c.ID}}/care-team">
+        <select name="clinician_id">{{range $d.Clinicians}}<option value="{{.ID}}">{{.DisplayName}}</option>{{end}}</select>
+        <button type="submit">Add to care team</button>
+      </form>{{end}}
+    </section>
+    {{if $d.IsAdmin}}<section class="panel">
+      <h2>Status</h2>
+      <form class="stack" method="post" action="/clients/{{$c.ID}}/status">
+        <select name="status">{{range $s := statuses}}<option value="{{$s}}"{{if eq $s $c.Status}} selected{{end}}>{{$s}}</option>{{end}}</select>
+        <button type="submit">Set status</button>
+      </form>
+    </section>{{end}}
+  </aside>
 </div>{{end}}`,
 
 	"schedule": `{{define "content"}}{{$d := .Data}}
@@ -180,7 +201,7 @@ var livePages = map[string]string{
   <thead><tr><th>Time</th><th>Client</th><th>Clinician</th><th>Type</th><th>Status</th><th></th></tr></thead>
   <tbody>
   {{range $d.Appointments}}<tr>
-    <td>{{clock .Start}} to {{clock .End}}</td><td><a href="/clients/{{.ClientID}}">{{.Client}}</a></td><td>{{.Clinician}}</td><td>{{.Type}}</td>
+    <td class="when">{{clock .Start}} to {{clock .End}}</td><td class="who"><a href="/clients/{{.ClientID}}">{{.Client}}</a></td><td class="who">{{.Clinician}}</td><td>{{.Type}}</td>
     <td><span class="pill {{.Status}}">{{.Status}}</span></td>
     <td>{{if not .Final}}
       <form class="inline" method="post" action="/appointments/{{.ID}}/move"><input type="hidden" name="day" value="{{$d.Day}}"><input type="hidden" name="back_clinician" value="{{$d.Clinician}}"><input type="date" name="date" value="{{$d.Day}}"><input type="time" name="time" value="{{clock .Start}}"><input type="hidden" name="minutes" value="50"><button type="submit">Move</button></form>
@@ -194,7 +215,7 @@ var livePages = map[string]string{
 {{if $d.CanBook}}<h2>Book an appointment</h2>
 <form class="record" method="post" action="/appointments/book">
   <input type="hidden" name="day" value="{{$d.Day}}"><input type="hidden" name="back_clinician" value="{{$d.Clinician}}">
-  <label>Client <select name="client_id">{{range $d.Clients}}<option value="{{.ID}}">{{.DisplayName}}</option>{{end}}</select></label>
+  <label>Client <select name="client_id">{{range $d.Clients}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select></label>
   <label>Clinician <select name="clinician_id">{{range $d.Clinicians}}<option value="{{.ID}}"{{if eq .ID $d.Clinician}} selected{{end}}>{{.DisplayName}}</option>{{end}}</select></label>
   <label>Type <select name="type_id">{{range $d.Types}}<option value="{{.ID}}">{{.Name}} ({{.Minutes}} min)</option>{{end}}</select></label>
   <label>Date <input type="date" name="date" value="{{$d.Day}}"></label>

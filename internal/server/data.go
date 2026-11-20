@@ -165,9 +165,12 @@ func (s *server) handleStaff(w http.ResponseWriter, r *http.Request, a authz.Act
 // --- clients.
 
 type clientSummaryJSON struct {
-	ID          string `json:"id"`
-	DisplayName string `json:"display_name"`
-	Status      string `json:"status"`
+	ID            string `json:"id"`
+	DisplayName   string `json:"display_name"`
+	Status        string `json:"status"`
+	LegalName     string `json:"legal_name"`
+	PreferredName string `json:"preferred_name"`
+	DateOfBirth   string `json:"date_of_birth"`
 }
 
 // ClientJSON is the wire form of a client record.
@@ -252,7 +255,11 @@ func (s *server) handleClientsList(w http.ResponseWriter, r *http.Request, a aut
 	}
 	out := make([]clientSummaryJSON, 0, len(list))
 	for _, c := range list {
-		out = append(out, clientSummaryJSON{ID: c.ID, DisplayName: c.DisplayName, Status: string(c.Status)})
+		row := clientSummaryJSON{ID: c.ID, DisplayName: c.DisplayName, Status: string(c.Status), LegalName: c.LegalName, PreferredName: c.PreferredName}
+		if !c.DateOfBirth.IsZero() {
+			row.DateOfBirth = c.DateOfBirth.Format(dateLayout)
+		}
+		out = append(out, row)
 	}
 	writeJSON(w, http.StatusOK, out)
 }

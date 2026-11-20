@@ -526,3 +526,122 @@ div.addendum {
 span.pill.pending {
   background: var(--nm-brass-tint);
 }
+
+/* Client page (Nicky's review, 2026-11-20): notes first, details folded
+   into labelled groups, appointments and care team in a side column. */
+header.client-head h1 {
+  margin-bottom: 4px;
+}
+
+header.client-head p.facts {
+  margin: 0 0 16px;
+  color: var(--nm-muted);
+}
+
+div.chart {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 16px;
+  align-items: start;
+}
+
+div.chart-main,
+aside.chart-side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  div.chart {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+fieldset.group {
+  border: 0;
+  border-top: 1px solid var(--nm-line);
+  margin: 0 0 12px;
+  padding: 10px 0 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+
+fieldset.group legend {
+  color: var(--nm-brass);
+  font-weight: 600;
+  padding-right: 8px;
+}
+
+fieldset.group label.span2 {
+  grid-column: span 2;
+}
+
+form.record label.check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+details.details-panel summary,
+details.add summary {
+  cursor: pointer;
+  list-style-position: inside;
+}
+
+details.details-panel summary h2 {
+  display: inline;
+}
+
+details.add {
+  margin-top: 6px;
+  color: var(--nm-muted);
+}
+
+form.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+form.stack select {
+  font: inherit;
+  padding: 6px 9px;
+  border: 1px solid var(--nm-line);
+  border-radius: 7px;
+  background: var(--nm-black);
+  color: var(--nm-cream);
+}
+
+ul.list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+main button.quiet {
+  background: transparent;
+  color: var(--nm-muted);
+  border: 1px solid var(--nm-line);
+}
+
+span.hint {
+  margin-left: 10px;
+  color: var(--nm-muted);
+}
+
+main a {
+  color: var(--nm-brass);
+}
+
+main table td {
+  vertical-align: middle;
+}
+
+main table td.when,
+main table td.who {
+  white-space: nowrap;
+}

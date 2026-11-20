@@ -29,9 +29,34 @@ type Staff struct {
 
 // ClientSummary is one row of the client list.
 type ClientSummary struct {
-	ID          string `json:"id"`
-	DisplayName string `json:"display_name"`
-	Status      string `json:"status"`
+	ID            string `json:"id"`
+	DisplayName   string `json:"display_name"`
+	Status        string `json:"status"`
+	LegalName     string `json:"legal_name"`
+	PreferredName string `json:"preferred_name"`
+	DateOfBirth   string `json:"date_of_birth"`
+}
+
+// FullName is the legal name, with the preferred name in brackets when it
+// differs: what staff need to tell two clients apart.
+func (c ClientSummary) FullName() string {
+	name := c.LegalName
+	if name == "" {
+		name = c.DisplayName
+	}
+	if c.PreferredName != "" && c.PreferredName != name {
+		name += " (" + c.PreferredName + ")"
+	}
+	return name
+}
+
+// Label is FullName with the date of birth: unique in practice even when
+// two clients share a name.
+func (c ClientSummary) Label() string {
+	if c.DateOfBirth == "" {
+		return c.FullName()
+	}
+	return c.FullName() + ", born " + c.DateOfBirth
 }
 
 // ClientRecord is a client's whole record. It is PHI: never log it.

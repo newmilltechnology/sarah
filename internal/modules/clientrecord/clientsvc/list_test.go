@@ -241,9 +241,9 @@ func TestListAdminSeesEveryClientSorted(t *testing.T) {
 		t.Fatalf("ListClientSummaries: %v", err)
 	}
 	want := []clientapi.ClientSummary{
-		{ID: listAveryID, DisplayName: listAveryPreferred, Status: clientapi.StatusActive},
-		{ID: listBriarID, DisplayName: listBriarLegal, Status: clientapi.StatusDischarged},
-		{ID: listCorinID, DisplayName: listCorinPreferred, Status: clientapi.StatusArchived},
+		{ID: listAveryID, DisplayName: listAveryPreferred, Status: clientapi.StatusActive, LegalName: listAveryLegal, PreferredName: listAveryPreferred},
+		{ID: listBriarID, DisplayName: listBriarLegal, Status: clientapi.StatusDischarged, LegalName: listBriarLegal},
+		{ID: listCorinID, DisplayName: listCorinPreferred, Status: clientapi.StatusArchived, LegalName: listCorinLegal, PreferredName: listCorinPreferred},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("summaries = %d, want %d", len(got), len(want))

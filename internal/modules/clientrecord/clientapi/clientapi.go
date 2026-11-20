@@ -15,6 +15,7 @@ package clientapi
 
 import (
 	"context"
+	"time"
 
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/phiguard"
@@ -52,6 +53,11 @@ type ClientSummary struct {
 	ID          string
 	DisplayName string
 	Status      Status
+	// LegalName, PreferredName and DateOfBirth tell apart two clients who
+	// share a first name, as a scheduler must. P1 PHI, like DisplayName.
+	LegalName     string
+	PreferredName string
+	DateOfBirth   time.Time
 }
 
 // Reader is the read side of the Client Record module.

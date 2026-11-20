@@ -120,7 +120,8 @@ func (s *Service) ListClientSummaries(ctx context.Context, tenantID string, acto
 		if c.PreferredName != "" {
 			name = c.PreferredName
 		}
-		summary := clientapi.ClientSummary{ID: c.ID, DisplayName: name, Status: c.Status}
+		summary := clientapi.ClientSummary{ID: c.ID, DisplayName: name, Status: c.Status,
+			LegalName: c.LegalName, PreferredName: c.PreferredName, DateOfBirth: c.DateOfBirth}
 
 		if err := s.listAudit(ctx, tenantID, actor.UserID, c.ID, outcomeAllowed); err != nil {
 			return nil, err
