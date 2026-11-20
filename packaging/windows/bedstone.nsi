@@ -75,7 +75,11 @@ Section "Bedstone" SecMain
   Pop $0
   nsExec::Exec 'sc.exe stop BedstoneServer'
   Pop $0
-  Sleep 2000
+  ; The database service holds the bundled PostgreSQL files open; setup
+  ; starts it again.
+  nsExec::Exec 'sc.exe stop BedstoneDB'
+  Pop $0
+  Sleep 5000
 
   File "stage\Bedstone.exe"
   File "stage\bedstone-server.exe"
