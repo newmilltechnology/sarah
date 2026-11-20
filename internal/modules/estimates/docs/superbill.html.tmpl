@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Superbill</title>
+<style>{{css}}</style>
+</head>
+<body>
+<h1>Superbill (statement for insurance reimbursement)</h1>
+<div class="clinic">
+<p><strong>{{.Clinic.LegalName}}</strong></p>
+{{range .Clinic.AddressLines}}<p>{{.}}</p>
+{{end}}{{if .Clinic.Phone}}<p>Phone: {{.Clinic.Phone}}</p>
+{{end}}<p>NPI: {{.Clinic.NPI}} &middot; TIN: {{.Clinic.TIN}}</p>
+</div>
+
+<h2>Patient</h2>
+<p>Name: {{.ClientName}}</p>
+<p>Date of birth: {{date .ClientDOB}}</p>
+<p>Address: {{.ClientAddress}}</p>
+
+<h2>Period</h2>
+<p>{{date .PeriodFrom}} to {{date .PeriodTo}}</p>
+
+<h2>Diagnosis codes</h2>
+{{if .Diagnoses}}<table>
+<thead><tr><th class="n">#</th><th>ICD-10-CM</th></tr></thead>
+<tbody>
+{{range $i, $d := .Diagnoses}}<tr><td class="n">{{inc $i}}</td><td>{{$d}}</td></tr>
+{{end}}</tbody>
+</table>{{else}}<p>None listed</p>{{end}}
+
+<h2>Services</h2>
+<table>
+<thead><tr><th>Date of service</th><th>Place of service</th><th>Service code</th><th>Modifiers</th><th>Description</th><th>Diagnosis pointers</th><th class="n">Units</th><th class="n">Charge</th><th class="n">Paid</th><th>Rendering provider</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr><td>{{date .Date}}</td><td>{{.POS}}</td><td>{{.Code}}</td><td>{{.Modifiers}}</td><td>{{.Label}}</td><td>{{.Pointers}}</td><td class="n">{{.Units}}</td><td class="n">{{money .ChargeCents}}</td><td class="n">{{money .PaidCents}}</td><td>{{.ProviderName}}, NPI {{.ProviderNPI}}</td></tr>
+{{end}}</tbody>
+</table>
+<table>
+<tbody>
+<tr class="total"><td>Total charges</td><td class="n">{{money .TotalCents}}</td></tr>
+<tr class="total"><td>Total paid</td><td class="n">{{money .PaidCents}}</td></tr>
+<tr class="total"><td>Balance</td><td class="n">{{money .BalanceCents}}</td></tr>
+</tbody>
+</table>
+
+<p>{{.Note}}</p>
+
+<footer>
+<p>Issued {{date .IssuedOn}} &middot; Statement {{short .ID}}</p>
+</footer>
+</body>
+</html>

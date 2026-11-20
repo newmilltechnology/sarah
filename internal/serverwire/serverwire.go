@@ -24,6 +24,7 @@ import (
 	"newmill-platform/internal/modules/clientrecord/clientsvc"
 	"newmill-platform/internal/modules/clientrecord/notes"
 	"newmill-platform/internal/modules/clientrecord/notes/notespg"
+	"newmill-platform/internal/modules/estimates"
 	"newmill-platform/internal/modules/payments"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/modules/scheduling/schedpg"
@@ -128,5 +129,6 @@ func ModuleSettings() [][]settings.Def {
 		reminders.Settings(),
 		payments.Settings(),
 		claims.Settings(),
+		estimates.Settings(),
 	}
 }
