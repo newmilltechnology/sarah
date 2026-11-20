@@ -24,7 +24,7 @@ Every dependency, why it could not be avoided, who maintains it, and whether it 
 | github.com/jackc/pgservicefile | v0.0.0-20240606120523-5a60cdf6a761 | Indirect: pulled in by pgx/v5 for PostgreSQL connection service file support | jackc (github.com/jackc) | yes |
 | github.com/jackc/puddle/v2 | v2.2.3 | Indirect: pulled in by pgx/v5 as its connection pool | jackc (github.com/jackc) | yes |
 | golang.org/x/sync | v0.24.0 | Indirect: pulled in for synchronization primitives used by the modules above | the Go project | no |
-| golang.org/x/sys | v0.49.0 | Indirect: pulled in by golang.org/x/crypto and golang.org/x/term for OS-level calls | the Go project | no |
+| golang.org/x/sys | v0.49.0 | Pulled in by golang.org/x/crypto and golang.org/x/term; used directly (windows/svc) since 2026-11-20 so the installed server answers the Windows service manager and runs under its own account (Nicky's approval, 2026-11-20) | the Go project | no |
 | golang.org/x/text | v0.43.0 | Indirect: pulled in for text handling used by the modules above | the Go project | no |
 | github.com/wailsapp/wails/v3 | v3.0.0 | The desktop client framework (Nicky's pick, 2026-10-31: "Wails desktop app from the start"; added 2026-11-05); used only by client/ | wailsapp (github.com/wailsapp) | yes |
 | github.com/adrg/xdg | v0.5.3 | Indirect: pulled in by wails/v3 for standard user folders | adrg (github.com/adrg) | no |
