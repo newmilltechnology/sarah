@@ -62,6 +62,7 @@ type server struct {
 	dummyHash string
 	limiter   *loginLimiter
 	ceremony  *ceremonies
+	enroll    *enrollTickets
 }
 
 func New(d Deps) http.Handler {
@@ -70,6 +71,7 @@ func New(d Deps) http.Handler {
 		dummyHash: dummyPasswordHash(),
 		limiter:   newLoginLimiter(),
 		ceremony:  newCeremonies(),
+		enroll:    newEnrollTickets(),
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/login", s.handleLogin)
@@ -81,6 +83,7 @@ func New(d Deps) http.Handler {
 	s.keyRoutes(mux)
 	s.dataRoutes(mux)
 	s.backupRoutes(mux)
+	s.staffRoutes(mux)
 	mux.HandleFunc("/", s.handleNotFound)
 	return mux
 }

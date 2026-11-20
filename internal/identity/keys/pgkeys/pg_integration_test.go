@@ -121,8 +121,19 @@ func TestMigration0013UpAndDownOverPostgres(t *testing.T) {
 	if !exists() {
 		t.Fatal("after up, user_keys is missing")
 	}
-	if rolled, err := migrate.Down(ctx, fx.pool, migrations.FS); err != nil || !rolled {
-		t.Fatalf("migrate.Down = %v, %v; want 0013 rolled back", rolled, err)
+	// Roll back 0013 and every later core migration, so adding one later
+	// does not break this test.
+	all, err := migrate.FromFS(migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range all {
+		if m.Version < 13 {
+			continue
+		}
+		if rolled, err := migrate.Down(ctx, fx.pool, migrations.FS); err != nil || !rolled {
+			t.Fatalf("migrate.Down = %v, %v; want one more rolled back", rolled, err)
+		}
 	}
 	if exists() {
 		t.Fatal("after 0013 down, user_keys is still there")

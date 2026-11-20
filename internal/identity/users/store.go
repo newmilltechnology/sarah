@@ -20,6 +20,7 @@ type MemoryStore struct {
 	byID      map[string]User
 	byEmail   map[string]string
 	lastSteps map[string]int64
+	invites   *[]memInvite
 }
 
 func NewMemoryStore() *MemoryStore {
