@@ -17,7 +17,8 @@
 // refuses a claim, payer or coverage that does not carry Synthetic true.
 //
 // There is no database and no network access in this package. It uses only
-// internal/phiguard (for field classes) and internal/ids (for uuid checks).
+// internal/phiguard (field classes), internal/ids (uuid checks) and
+// internal/settings (the module's per-clinic setting declarations).
 package claims
 
 import "time"

@@ -19,6 +19,7 @@ import (
 	"newmill-platform/internal/identity/session"
 	"newmill-platform/internal/identity/session/pgsession"
 	"newmill-platform/internal/identity/users/pgusers"
+	"newmill-platform/internal/modules/claims"
 	"newmill-platform/internal/modules/clientrecord/clientpg"
 	"newmill-platform/internal/modules/clientrecord/clientsvc"
 	"newmill-platform/internal/modules/clientrecord/notes"
@@ -124,5 +125,6 @@ func Deps(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger) (server.Deps
 func ModuleSettings() [][]settings.Def {
 	return [][]settings.Def{
 		reminders.Settings(),
+		claims.Settings(),
 	}
 }
