@@ -32,7 +32,11 @@
       credentials: "same-origin"
     }).then(function (r) {
       return r.json().then(function (j) {
-        if (!r.ok) { throw new Error(j && j.error ? j.error : "The key step failed."); }
+        if (!r.ok) {
+          var e = new Error(j && j.error ? j.error : "The key step failed.");
+          e.next = j && j.next;
+          throw e;
+        }
         return j;
       });
     });
@@ -66,6 +70,7 @@
       window.location.assign(j.next || "/");
     }).catch(function (e) {
       showError(e && e.message ? e.message : "The key step failed.");
+      if (e && e.next) { setTimeout(function () { window.location.assign(e.next); }, 3000); }
     });
   }
 

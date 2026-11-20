@@ -383,3 +383,30 @@ func TestBackupPage(t *testing.T) {
 		t.Fatal("a clinician was shown the Backup link")
 	}
 }
+
+func TestFiveFailedSecondStepsStartOver(t *testing.T) {
+	f := &fakeAPI{role: "admin"}
+	h := newLiveHandler(f, time.UTC)
+	send(h, http.MethodPost, "/signin", url.Values{"clinic": {fakeClinic}, "email": {"synth@example.test"}, "password": {"SYNTH-right"}})
+	for i := 0; i < 2; i++ {
+		if rec := sendJSON(h, "/signin/key/finish", `{"id":"x"}`); rec.Code != 401 {
+			t.Fatalf("key try %d = %d", i, rec.Code)
+		}
+	}
+	for i := 0; i < 2; i++ {
+		if body := send(h, http.MethodPost, "/signin/code", url.Values{"code": {"000000"}}).Body.String(); !strings.Contains(body, "did not work") {
+			t.Fatalf("code try %d: %s", i, body)
+		}
+	}
+	body := send(h, http.MethodPost, "/signin/code", url.Values{"code": {"000000"}}).Body.String()
+	if !strings.Contains(body, "Too many tries") || !strings.Contains(body, `action="/signin"`) {
+		t.Fatalf("fifth failure did not start over: %s", body)
+	}
+	if rec := send(h, http.MethodGet, "/signin/second", nil); rec.Header().Get("Location") != "/signin" {
+		t.Fatal("the window stayed on the second step after the sign-in ended")
+	}
+	send(h, http.MethodPost, "/signin", url.Values{"clinic": {fakeClinic}, "email": {"synth@example.test"}, "password": {"SYNTH-right"}})
+	if rec := send(h, http.MethodPost, "/signin/code", url.Values{"code": {"123456"}}); rec.Header().Get("Location") != "/" {
+		t.Fatal("a fresh sign-in did not start the count again")
+	}
+}

@@ -89,6 +89,24 @@ type liveHandler struct {
 	mu    sync.Mutex
 	phase livePhase
 	me    coreclient.Me
+	fails int // failed second steps since the password step; the server ends the sign-in at 5
+}
+
+// secondFailLimit mirrors the server's limit: five failed second steps end
+// the sign-in, and every later code fails even when it is right.
+const secondFailLimit = 5
+
+// secondFailed counts a failed second step and reports whether the server
+// has now ended the sign-in, in which case the window starts over.
+func (h *liveHandler) secondFailed() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.fails++
+	if h.fails >= secondFailLimit {
+		h.phase, h.me, h.fails = liveSignedOut, coreclient.Me{}, 0
+		return true
+	}
+	return false
 }
 
 func newLiveHandler(api liveAPI, loc *time.Location) *liveHandler {
@@ -280,6 +298,9 @@ func (h *liveHandler) signin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.setPhase(liveSecondFactor, coreclient.Me{})
+	h.mu.Lock()
+	h.fails = 0
+	h.mu.Unlock()
 	redirect(w, "/signin/second")
 }
 
@@ -310,7 +331,11 @@ func (h *liveHandler) second(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := h.api.VerifyMFA(ctx, code); err != nil {
-			h.render(w, r, "second", pageView{Title: "Second step", Error: "That code did not work. Try the current one."})
+			if h.secondFailed() {
+				h.render(w, r, "signin", pageView{Title: "Sign in", Error: endedMsg, Data: signinView{Clinic: h.clinic}})
+				return
+			}
+			h.render(w, r, "second", pageView{Title: "Second step", Error: "That code did not work. Check it is the current one from the right entry in your app."})
 			return
 		}
 		if err := h.finishSignin(ctx); err != nil {
@@ -321,7 +346,11 @@ func (h *liveHandler) second(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/signin/key/begin" && r.Method == http.MethodPost:
 		opts, err := h.api.KeyMFABegin(ctx)
 		if err != nil {
-			writeJSONReply(w, http.StatusUnauthorized, map[string]string{"error": "No security key is set up for you, or the key step failed."})
+			if h.secondFailed() {
+				writeJSONReply(w, http.StatusUnauthorized, map[string]string{"error": endedMsg, "next": "/signin"})
+				return
+			}
+			writeJSONReply(w, http.StatusUnauthorized, map[string]string{"error": "No security key is set up for you yet. Use your code, then add a key on the Security keys page."})
 			return
 		}
 		writeRaw(w, http.StatusOK, opts)
@@ -332,6 +361,10 @@ func (h *liveHandler) second(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := h.api.KeyMFAFinish(ctx, raw); err != nil {
+			if h.secondFailed() {
+				writeJSONReply(w, http.StatusUnauthorized, map[string]string{"error": endedMsg, "next": "/signin"})
+				return
+			}
 			writeJSONReply(w, http.StatusUnauthorized, map[string]string{"error": "That key did not work. Try again, or use your code."})
 			return
 		}
@@ -900,3 +933,7 @@ func (h *liveHandler) backupPage(w http.ResponseWriter, r *http.Request) {
 	}
 	h.render(w, r, "backup", pageView{Title: "Backup", Me: me, Nav: "backup", Notice: notice, Data: st})
 }
+
+// endedMsg tells staff the server has ended the sign-in after too many
+// failed second steps.
+const endedMsg = "Too many tries: that sign-in has ended. Sign in again with your password."
