@@ -50,6 +50,12 @@ var (
 	visitKeepServer = time.Minute      // during a call, keep the server sign-in alive this often
 )
 
+// visitCallCap is how long a call holds the lock off with no typing or
+// clicking (Nicky, 2026-11-20: lock after 2 hours). After it the window's
+// usual idle lock runs, so the window locks, and the call ends, 2 hours
+// after the last input.
+const visitCallCap = 2*time.Hour - lockIdle
+
 const (
 	visitQueueMax  = 256      // events waiting for the page; more means the page is stuck
 	visitSignalMax = 32 << 10 // a signal from the page: an offer, a candidate or a bye
@@ -91,6 +97,11 @@ type visitRelay struct {
 type visitRelays struct {
 	mu   sync.Mutex
 	byID map[string]*visitRelay
+
+	// For the call cap: the last input seen, and the window's activity
+	// time as a call poll last set it.
+	lastInput time.Time
+	callTouch time.Time
 }
 
 var relayRegistry sync.Map // *liveHandler -> *visitRelays
@@ -105,10 +116,14 @@ func (h *liveHandler) visitAPI() (visitAPI, bool) {
 	return v, ok
 }
 
-// visitPollPath reports whether a request is the visit page's poll, which
-// by itself is not someone working: it counts only during a call.
+// visitPollPath reports whether a request is one the visit page sends by
+// itself: its poll, and the signals (offer, ICE candidates) the browser
+// raises on its own whenever the network changes. Neither is someone
+// working, so neither counts as input; the poll holds the lock off only
+// during a call (callTouch). Real clicks and keys still reach the window
+// through session.js.
 func visitPollPath(path string) bool {
-	return strings.HasPrefix(path, "/visit/") && strings.HasSuffix(path, "/poll")
+	return strings.HasPrefix(path, "/visit/") && (strings.HasSuffix(path, "/poll") || strings.HasSuffix(path, "/signal"))
 }
 
 // visitID accepts a visit id as the server writes it: a lower-case uuid.
@@ -452,9 +467,26 @@ func (h *liveHandler) visitPoll(w http.ResponseWriter, r *http.Request, id strin
 	// stream leaves the last status at in_progress, and that must not keep
 	// an unattended window open.
 	if out.Status == "in_progress" && !out.Lost {
-		h.touch(now)
+		h.callTouch(now)
 	}
 	writeJSONReply(w, http.StatusOK, out)
+}
+
+// callTouch holds the lock off for a call, until visitCallCap after the
+// last real input. Any activity time a call poll did not set is input.
+func (h *liveHandler) callTouch(now time.Time) {
+	rs := h.visits()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if !h.lastActive.Equal(rs.callTouch) {
+		rs.lastInput = h.lastActive
+	}
+	if now.Sub(rs.lastInput) > visitCallCap {
+		return
+	}
+	h.lastActive, rs.callTouch = now, now
 }
 
 // visitChange admits the client or ends the visit, and answers the page

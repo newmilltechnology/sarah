@@ -268,6 +268,11 @@ func TestSignalsPassOnAsTheyAre(t *testing.T) {
 func TestAdmitAndEnd(t *testing.T) {
 	h, v, _ := signedInVisit(t, "clinician")
 	send(h, http.MethodPost, "/visit/open", url.Values{"appointment_id": {"a1"}})
+	eventually(t, func() bool {
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		return v.streams == 1
+	})
 	if rec := sendJSON(h, "/visit/"+fakeVisit+"/admit", `{}`); rec.Code != http.StatusConflict {
 		t.Fatalf("admit before the client waits = %d", rec.Code)
 	}
@@ -387,5 +392,51 @@ func TestBrokenCallStillLocks(t *testing.T) {
 	*now = now.Add(4 * time.Minute)
 	if loc := send(h, http.MethodGet, "/schedule", nil).Header().Get("Location"); loc != "/signin?locked=1" {
 		t.Fatalf("a broken call kept the window open: %q", loc)
+	}
+}
+
+// Nicky, 2026-11-20: a call with no typing or clicking locks after 2 hours;
+// any input starts the 2 hours again.
+func TestCallLocksAfterTwoHoursWithoutInput(t *testing.T) {
+	h, v, now := signedInVisit(t, "clinician")
+	start := *now
+	send(h, http.MethodPost, "/visit/open", url.Values{"appointment_id": {"a1"}})
+	v.say(t, "event: status\ndata: {\"status\":\"in_progress\"}\n\n")
+	eventually(t, func() bool { return poll(t, h).Status == "in_progress" })
+	for *now = start.Add(5 * time.Minute); now.Before(start.Add(time.Hour)); *now = now.Add(5 * time.Minute) {
+		poll(t, h)
+	}
+	// Someone clicks at the one-hour mark.
+	if rec := send(h, http.MethodPost, "/session/state", nil); strings.Contains(rec.Body.String(), "true") {
+		t.Fatalf("locked at one hour: %s", rec.Body.String())
+	}
+	input := *now
+	for *now = input.Add(time.Minute); now.Before(input.Add(2*time.Hour - time.Minute)); *now = now.Add(time.Minute) {
+		poll(t, h)
+	}
+	// GET /session/state only reads; a page load would count as input.
+	if body := send(h, http.MethodGet, "/session/state", nil).Body.String(); !strings.Contains(body, `"locked":false`) {
+		t.Fatalf("locked before 2 hours without input: %s", body)
+	}
+	*now = input.Add(2 * time.Hour)
+	if body := send(h, http.MethodGet, "/session/state", nil).Body.String(); !strings.Contains(body, `"locked":true`) {
+		t.Fatalf("a call with no input for 2 hours did not lock: %s", body)
+	}
+}
+
+// Requests the visit page sends by itself are not input: only real clicks
+// and keys (through session.js) reset the two-hour cap.
+func TestVisitBackgroundRequestsAreNotInput(t *testing.T) {
+	for path, want := range map[string]bool{
+		"/visit/" + fakeVisit + "/poll":   true,
+		"/visit/" + fakeVisit + "/signal": true,
+		"/visit/" + fakeVisit + "/admit":  false,
+		"/visit/" + fakeVisit + "/end":    false,
+		"/visit/open":                     false,
+		"/schedule":                       false,
+	} {
+		if got := visitPollPath(path); got != want {
+			t.Errorf("visitPollPath(%q) = %v, want %v", path, got, want)
+		}
 	}
 }
