@@ -77,10 +77,11 @@ const (
 // liveHandler serves the window. One mutex serializes every call to the
 // server: coreclient is for one goroutine at a time.
 type liveHandler struct {
-	api   liveAPI
-	tmpl  map[string]*template.Template
-	loc   *time.Location
-	clock func() time.Time
+	api    liveAPI
+	clinic string // prefilled on the sign-in page; set by an installed copy
+	tmpl   map[string]*template.Template
+	loc    *time.Location
+	clock  func() time.Time
 
 	mu    sync.Mutex
 	phase livePhase
@@ -251,7 +252,7 @@ type signinView struct{ Clinic, Email string }
 
 func (h *liveHandler) signin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		h.render(w, r, "signin", pageView{Title: "Sign in", Data: signinView{}})
+		h.render(w, r, "signin", pageView{Title: "Sign in", Data: signinView{Clinic: h.clinic}})
 		return
 	}
 	if err := r.ParseForm(); err != nil {
