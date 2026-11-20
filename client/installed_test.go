@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestLoadSettings(t *testing.T) {
@@ -23,17 +24,16 @@ func TestLoadSettings(t *testing.T) {
 	}
 }
 
-func TestStartServerUsesARunningOne(t *testing.T) {
+func TestWaitForServer(t *testing.T) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Skip("no loopback listener")
 	}
 	defer l.Close()
-	cmd, err := startServer(t.TempDir(), t.TempDir(), l.Addr().String())
-	if err != nil || cmd != nil {
-		t.Fatalf("startServer with one running = %v, %v", cmd, err)
+	if !waitForServer(l.Addr().String(), time.Second) {
+		t.Fatal("a listening server was not found")
 	}
-	if _, err := startServer(t.TempDir(), t.TempDir(), "127.0.0.1:1"); err == nil {
-		t.Fatal("startServer without a server binary succeeded")
+	if waitForServer("127.0.0.1:1", 300*time.Millisecond) {
+		t.Fatal("a missing server was found")
 	}
 }

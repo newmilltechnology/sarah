@@ -32,11 +32,12 @@ func main() {
 	data := fs.String("data", "", "the data directory (C:\\ProgramData\\Bedstone)")
 	service := fs.Bool("service", true, "run PostgreSQL as the BedstoneDB Windows service; false starts it with pg_ctl (tests)")
 	port := fs.Int("port", defaultPort, "the PostgreSQL port on 127.0.0.1")
+	server := fs.String("server", "", "the installed bedstone-server.exe, run as the BedstoneServer service")
 	if err := fs.Parse(os.Args[2:]); err != nil || *pg == "" || *data == "" {
 		fmt.Fprintln(os.Stderr, "usage: bedstone-setup install|uninstall -pg DIR -data DIR")
 		os.Exit(2)
 	}
-	s := &setup{pgDir: *pg, dataDir: *data, service: *service, port: *port, run: execRunner{}, out: os.Stdout}
+	s := &setup{pgDir: *pg, dataDir: *data, service: *service, serverExe: *server, port: *port, run: execRunner{}, out: os.Stdout}
 	var err error
 	switch os.Args[1] {
 	case "install":

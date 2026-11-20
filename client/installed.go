@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"time"
 )
@@ -50,28 +49,16 @@ func serverListening(addr string) bool {
 	return true
 }
 
-// startServer starts the installed server next to the window when nothing
-// listens at addr yet, and waits up to 15 seconds for it. A server already
-// running (a later build runs it as a service) is used as it is.
-func startServer(exeDir, dir, addr string) (*exec.Cmd, error) {
-	if serverListening(addr) {
-		return nil, nil
-	}
-	cmd := exec.Command(filepath.Join(exeDir, "bedstone-server.exe"),
-		"-env", filepath.Join(dir, "bedstone.env"),
-		"-certs", filepath.Join(dir, "certs"),
-		"-addr", addr)
-	hideWindow(cmd)
-	if err := cmd.Start(); err != nil {
-		return nil, errors.New("start the server")
-	}
-	deadline := time.Now().Add(15 * time.Second)
+// waitForServer waits up to wait for the installed server, which runs as
+// the BedstoneServer Windows service and starts with Windows. The window
+// never starts it and never reads its secrets.
+func waitForServer(addr string, wait time.Duration) bool {
+	deadline := time.Now().Add(wait)
 	for !serverListening(addr) {
 		if time.Now().After(deadline) {
-			_ = cmd.Process.Kill()
-			return nil, errors.New("the server did not start")
+			return false
 		}
-		time.Sleep(200 * time.Millisecond)
+		time.Sleep(250 * time.Millisecond)
 	}
-	return cmd, nil
+	return true
 }

@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -18,28 +17,19 @@ import (
 // main opens the window. Development: NEWMILL_SERVER_URL and
 // NEWMILL_SERVER_CERT name a server already running. Installed: window.json
 // in the data folder names the local server, which the window starts if
-// it is not running yet and stops when the window closes.
+// it waits for: the server runs as a Windows service.
 func main() {
 	serverURL := os.Getenv("NEWMILL_SERVER_URL")
 	certPath := os.Getenv("NEWMILL_SERVER_CERT")
 	clinic := ""
-	var server interface{ Kill() error }
 
 	if serverURL == "" {
 		settings, err := loadSettings(dataDir())
 		if err == nil {
 			serverURL, certPath, clinic = settings.ServerURL, settings.Cert, settings.ClinicID
-			exe, _ := os.Executable()
 			u, perr := url.Parse(serverURL)
-			if perr != nil {
+			if perr != nil || !waitForServer(u.Host, 20*time.Second) {
 				fail()
-			}
-			cmd, serr := startServer(filepath.Dir(exe), dataDir(), u.Host)
-			if serr != nil {
-				fail()
-			}
-			if cmd != nil {
-				server = cmd.Process
 			}
 		} else {
 			serverURL, certPath = "https://127.0.0.1:8443", "dev/certs/cert.pem"
@@ -75,11 +65,7 @@ func main() {
 		Height: 800,
 		URL:    "/",
 	})
-	err = app.Run()
-	if server != nil {
-		_ = server.Kill()
-	}
-	if err != nil {
+	if err := app.Run(); err != nil {
 		fail()
 	}
 }

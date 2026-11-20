@@ -74,6 +74,7 @@ func (execRunner) Run(name string, args ...string) error {
 type setup struct {
 	pgDir, dataDir string
 	service        bool
+	serverExe      string // the installed bedstone-server.exe; empty skips its service (tests)
 	port           int
 	run            runner
 	out            io.Writer
@@ -224,6 +225,9 @@ func (s *setup) install(ctx context.Context) error {
 	// install.
 	if err := writeNewFile(s.envPath(), envText(appDSN, ownerDSN, fieldKey, clinicID, certs), 0o644); err != nil {
 		return errors.New("write the configuration")
+	}
+	if err := s.serverService(); err != nil {
+		return err
 	}
 	s.step("installed")
 	return nil
@@ -377,6 +381,9 @@ func (s *setup) upgrade(ctx context.Context) error {
 	if err := migrateAll(ctx, env[EnvOwnerDSN]); err != nil {
 		return err
 	}
+	if err := s.serverService(); err != nil {
+		return err
+	}
 	s.step("upgraded; records kept")
 	return nil
 }
@@ -390,6 +397,8 @@ func (s *setup) uninstall() error {
 		_ = s.run.Run(s.bin("pg_ctl.exe"), "stop", "-D", s.pgData(), "-m", "fast", "-w")
 		return nil
 	}
+	_ = s.run.Run("sc.exe", "stop", serverServiceName)
+	_ = s.run.Run("sc.exe", "delete", serverServiceName)
 	_ = s.run.Run("sc.exe", "stop", serviceName)
 	time.Sleep(3 * time.Second)
 	if err := s.run.Run(s.bin("pg_ctl.exe"), "unregister", "-N", serviceName); err != nil {
@@ -410,4 +419,38 @@ func windowJSON(clinicID, certs string) string {
 		"clinic_id":  clinicID,
 	})
 	return string(b) + "\n"
+}
+
+// serverServiceName is the Windows service of the installed server, run
+// under its own virtual account so ordinary users cannot read its secrets.
+const (
+	serverServiceName = "BedstoneServer"
+	serverAccount     = `NT SERVICE\BedstoneServer`
+)
+
+// serverService creates (once) and starts the BedstoneServer service, and
+// locks the configuration and the certificate's key to administrators,
+// SYSTEM and the service's own account. Ordinary users of the machine can
+// then reach the data only through the window's sign-in.
+func (s *setup) serverService() error {
+	if !s.service || s.serverExe == "" {
+		return nil
+	}
+	if err := s.run.Run("sc.exe", "query", serverServiceName); err != nil {
+		bin := `"` + s.serverExe + `" -env "` + s.envPath() + `" -certs "` + filepath.Join(s.dataDir, "certs") + `" -addr ` + ServerAddr
+		if err := s.run.Run("sc.exe", "create", serverServiceName, "binPath=", bin, "start=", "auto",
+			"obj=", serverAccount, "depend=", serviceName, "DisplayName=", "Bedstone server"); err != nil {
+			return errors.New("create the server service")
+		}
+		_ = s.run.Run("sc.exe", "failure", serverServiceName, "reset=", "86400", "actions=", "restart/5000/restart/5000/restart/30000")
+	}
+	for _, secret := range []string{s.envPath(), filepath.Join(s.dataDir, "certs", "key.pem")} {
+		if err := s.run.Run("icacls", secret, "/inheritance:r", "/grant:r",
+			sidAdministrators+":F", sidSystem+":F", serverAccount+":R"); err != nil {
+			return errors.New("lock the server's secrets")
+		}
+	}
+	_ = s.run.Run("sc.exe", "start", serverServiceName)
+	s.step("server service running")
+	return nil
 }

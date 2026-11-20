@@ -132,3 +132,22 @@ func TestInstallUpgradeUninstallWithRealPostgres(t *testing.T) {
 		t.Fatal("an upgrade changed the configuration")
 	}
 }
+
+func TestServerServiceLocksSecrets(t *testing.T) {
+	r := &recordRunner{fail: map[string]bool{"sc.exe query": true}}
+	s := &setup{dataDir: `C:\ProgramData\Bedstone`, service: true, serverExe: `C:\Program Files\Bedstone\bedstone-server.exe`, run: r, out: &bytes.Buffer{}}
+	if err := s.serverService(); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(r.calls, "\n")
+	for _, want := range []string{"sc.exe create BedstoneServer binPath=", `obj= NT SERVICE\BedstoneServer`, "depend= BedstoneDB",
+		`icacls C:\ProgramData\Bedstone\bedstone.env /inheritance:r`, `key.pem /inheritance:r`, `NT SERVICE\BedstoneServer:R`, "sc.exe start BedstoneServer"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("calls lack %q:\n%s", want, joined)
+		}
+	}
+	none := &setup{service: true, run: &recordRunner{}, out: &bytes.Buffer{}}
+	if err := none.serverService(); err != nil || len(none.run.(*recordRunner).calls) != 0 {
+		t.Fatal("a setup without a server binary touched services")
+	}
+}

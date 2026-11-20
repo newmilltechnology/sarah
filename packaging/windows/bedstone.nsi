@@ -8,6 +8,10 @@
 ;   C:\ProgramData\Bedstone       written by bedstone-setup: the private
 ;                                 database, its configuration, the local
 ;                                 certificate and the synthetic logins
+; Two Windows services: BedstoneDB (PostgreSQL, NetworkService) and
+; BedstoneServer (the server, its own account NT SERVICE\BedstoneServer,
+; the only non-administrator that can read the configuration and the
+; certificate key).
 ; Synthetic data only. The uninstaller removes the program and the database
 ; service and keeps C:\ProgramData\Bedstone, so no record is lost by it.
 
@@ -65,11 +69,13 @@ FunctionEnd
 Section "Bedstone" SecMain
   SetShellVarContext all
   SetOutPath "$INSTDIR"
-  ; A window or server left running would hold its files open.
+  ; A running window or server would hold its files open. An upgrade stops
+  ; the server service; setup starts it again.
   nsExec::Exec 'taskkill /F /IM Bedstone.exe'
   Pop $0
-  nsExec::Exec 'taskkill /F /IM bedstone-server.exe'
+  nsExec::Exec 'sc.exe stop BedstoneServer'
   Pop $0
+  Sleep 2000
 
   File "stage\Bedstone.exe"
   File "stage\bedstone-server.exe"
@@ -86,7 +92,7 @@ Section "Bedstone" SecMain
   ${EndIf}
 
   DetailPrint "Setting up the private database (this takes a minute)"
-  nsExec::ExecToLog '"$INSTDIR\bedstone-setup.exe" install -pg "$INSTDIR\pgsql" -data "$APPDATA\Bedstone"'
+  nsExec::ExecToLog '"$INSTDIR\bedstone-setup.exe" install -pg "$INSTDIR\pgsql" -data "$APPDATA\Bedstone" -server "$INSTDIR\bedstone-server.exe"'
   Pop $0
   ${If} $0 != "0"
     MessageBox MB_ICONSTOP "Database setup failed (step shown above). Nothing was lost; run the installer again, or send New Mill the last lines above."
