@@ -19,6 +19,8 @@ const (
 	synthClinician = "5a5a5a5a-0000-4000-8000-0000000000c1"
 	synthClinic2   = "5a5a5a5a-0000-4000-8000-0000000000c2"
 	synthClient    = "5a5a5a5a-0000-4000-8000-0000000000d1"
+	synthClient2   = "5a5a5a5a-0000-4000-8000-0000000000d2"
+	synthClient3   = "5a5a5a5a-0000-4000-8000-0000000000d3"
 )
 
 var synthStart = time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)
@@ -27,9 +29,16 @@ func admin() authz.Actor {
 	return authz.Actor{TenantID: synthTenant, UserID: synthAdmin, Role: authz.RoleAdmin, MFAVerified: true}
 }
 
+// ev is a synthetic allowed care-team event for tenantID at at.
+func ev(tenantID, action string, at time.Time) audit.Event {
+	return audit.Event{TenantID: tenantID, Action: action, ObjectType: ObjectType, ObjectID: "SYNTH-member",
+		Outcome: OutcomeAllowed, Source: "SYNTH-test", At: at}
+}
+
 func newService(t *testing.T) (*Service, *MemoryStore, *audit.MemoryStore) {
 	t.Helper()
-	store, log := NewMemoryStore(), audit.NewMemoryStore()
+	log := audit.NewMemoryStore()
+	store := NewMemoryStoreWithChain(log)
 	svc, err := NewService(store, audit.NewWriter(log), "SYNTH-test")
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
@@ -51,42 +60,61 @@ func events(t *testing.T, log *audit.MemoryStore) []audit.Event {
 	return all
 }
 
+func relay(t *testing.T, store *MemoryStore, want int) {
+	t.Helper()
+	n, err := audit.NewRelay(store).Run(context.Background(), synthTenant)
+	if err != nil || n != want {
+		t.Fatalf("relay Run = %d, %v; want %d", n, err, want)
+	}
+}
+
+func pendingCount(t *testing.T, store *MemoryStore, tenantID string) int {
+	t.Helper()
+	p, err := store.Pending(context.Background(), tenantID, 0)
+	if err != nil {
+		t.Fatalf("Pending: %v", err)
+	}
+	return len(p)
+}
+
 func TestMemoryStoreAddEndList(t *testing.T) {
 	ctx := context.Background()
 	s := NewMemoryStore()
-	m, err := s.Add(ctx, newMemberID(t), synthTenant, synthClinician, synthClient, synthStart)
+	m, err := s.Add(ctx, newMemberID(t), synthTenant, synthClinician, synthClient, synthStart, ev(synthTenant, AuditAdd, synthStart))
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}
-	if !m.Active() || m.ID == "" || !m.StartedAt.Equal(synthStart) {
+	if !m.Active() || !m.Pending() || m.ID == "" || !m.StartedAt.Equal(synthStart) {
 		t.Fatalf("Add returned %+v", m)
 	}
-	if _, err := s.Add(ctx, newMemberID(t), synthTenant, synthClinician, synthClient, synthStart); !errors.Is(err, ErrAlreadyActive) {
-		t.Fatalf("second active Add = %v; want ErrAlreadyActive", err)
+	if _, err := s.Add(ctx, newMemberID(t), synthTenant, synthClinician, synthClient, synthStart, ev(synthTenant, AuditAdd, synthStart)); !errors.Is(err, ErrAlreadyActive) {
+		t.Fatalf("second Add while one is pending = %v; want ErrAlreadyActive", err)
 	}
-	if _, err := s.Add(ctx, newMemberID(t), synthTenant, synthClinic2, synthClient, synthStart); err != nil {
+	if _, err := s.Add(ctx, newMemberID(t), synthTenant, synthClinic2, synthClient, synthStart, ev(synthTenant, AuditAdd, synthStart)); err != nil {
 		t.Fatalf("Add for a second clinician: %v", err)
 	}
-	if err := s.End(ctx, synthTenantB, m.ID, synthStart.Add(time.Hour)); !errors.Is(err, ErrNotFound) {
+	later := synthStart.Add(time.Hour)
+	if err := s.End(ctx, synthTenantB, m.ID, later, ev(synthTenantB, AuditEnd, later)); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("End from another clinic = %v; want ErrNotFound", err)
 	}
-	if err := s.End(ctx, synthTenant, m.ID, synthStart.Add(-time.Hour)); !errors.Is(err, ErrEndBeforeStart) {
+	early := synthStart.Add(-time.Hour)
+	if err := s.End(ctx, synthTenant, m.ID, early, ev(synthTenant, AuditEnd, early)); !errors.Is(err, ErrEndBeforeStart) {
 		t.Fatalf("End before start = %v; want ErrEndBeforeStart", err)
 	}
-	if err := s.End(ctx, synthTenant, m.ID, synthStart.Add(time.Hour)); err != nil {
+	if err := s.End(ctx, synthTenant, m.ID, later, ev(synthTenant, AuditEnd, later)); err != nil {
 		t.Fatalf("End: %v", err)
 	}
-	if err := s.End(ctx, synthTenant, m.ID, synthStart.Add(2*time.Hour)); !errors.Is(err, ErrAlreadyEnded) {
+	if err := s.End(ctx, synthTenant, m.ID, later, ev(synthTenant, AuditEnd, later)); !errors.Is(err, ErrAlreadyEnded) {
 		t.Fatalf("End twice = %v; want ErrAlreadyEnded", err)
 	}
 	list, err := s.ListActiveForClient(ctx, synthTenant, synthClient)
 	if err != nil {
 		t.Fatalf("ListActiveForClient: %v", err)
 	}
-	if len(list) != 1 || list[0].ClinicianID != synthClinic2 {
-		t.Fatalf("ListActiveForClient = %+v; want only the second clinician", list)
+	if len(list) != 1 || list[0].ClinicianID != synthClinic2 || list[0].ActivatedAt != nil {
+		t.Fatalf("ListActiveForClient = %+v; want only the second clinician, pending", list)
 	}
-	again, err := s.Add(ctx, newMemberID(t), synthTenant, synthClinician, synthClient, synthStart.Add(3*time.Hour))
+	again, err := s.Add(ctx, newMemberID(t), synthTenant, synthClinician, synthClient, later, ev(synthTenant, AuditAdd, later))
 	if err != nil {
 		t.Fatalf("Add again after End: %v", err)
 	}
@@ -95,49 +123,230 @@ func TestMemoryStoreAddEndList(t *testing.T) {
 	}
 }
 
-func TestMemoryStoreRefusesBadIDs(t *testing.T) {
+func TestMemoryStoreRefusesBadInput(t *testing.T) {
 	ctx := context.Background()
 	s := NewMemoryStore()
+	good := ev(synthTenant, AuditAdd, synthStart)
 	for _, bad := range []string{"", "SYNTH-not-a-uuid", "5A5A5A5A-0000-4000-8000-000000000001"} {
-		if _, err := s.Add(ctx, newMemberID(t), bad, synthClinician, synthClient, synthStart); !errors.Is(err, ErrInvalidID) {
+		if _, err := s.Add(ctx, newMemberID(t), bad, synthClinician, synthClient, synthStart, good); !errors.Is(err, ErrInvalidID) {
 			t.Errorf("Add tenant %q = %v; want ErrInvalidID", bad, err)
 		}
-		if _, err := s.Add(ctx, newMemberID(t), synthTenant, synthClinician, bad, synthStart); !errors.Is(err, ErrInvalidID) {
+		if _, err := s.Add(ctx, newMemberID(t), synthTenant, synthClinician, bad, synthStart, good); !errors.Is(err, ErrInvalidID) {
 			t.Errorf("Add client %q = %v; want ErrInvalidID", bad, err)
 		}
-		if err := s.End(ctx, synthTenant, bad, synthStart); !errors.Is(err, ErrInvalidID) {
+		if err := s.End(ctx, synthTenant, bad, synthStart, good); !errors.Is(err, ErrInvalidID) {
 			t.Errorf("End member %q = %v; want ErrInvalidID", bad, err)
 		}
 	}
-	if _, err := s.Add(ctx, newMemberID(t), synthTenant, synthClinician, synthClient, time.Time{}); !errors.Is(err, ErrNoTime) {
+	if _, err := s.Add(ctx, newMemberID(t), synthTenant, synthClinician, synthClient, time.Time{}, good); !errors.Is(err, ErrNoTime) {
 		t.Errorf("Add with a zero time = %v; want ErrNoTime", err)
+	}
+	for name, e := range map[string]audit.Event{
+		"another clinic": ev(synthTenantB, AuditAdd, synthStart),
+		"no action":      ev(synthTenant, "", synthStart),
+		"zero time":      ev(synthTenant, AuditAdd, time.Time{}),
+	} {
+		if _, err := s.Add(ctx, newMemberID(t), synthTenant, synthClinician, synthClient, synthStart, e); !errors.Is(err, ErrBadEvent) {
+			t.Errorf("Add with %s = %v; want ErrBadEvent", name, err)
+		}
+	}
+	if n := pendingCount(t, s, synthTenant); n != 0 {
+		t.Errorf("refused calls left %d pending events; want 0", n)
 	}
 }
 
-func TestAdminAddsAndEndsAudited(t *testing.T) {
+func TestAddIsPendingUntilRelayed(t *testing.T) {
 	ctx := context.Background()
-	svc, _, log := newService(t)
+	svc, store, log := newService(t)
 	m, err := svc.Add(ctx, admin(), synthClinician, synthClient)
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}
+	if !m.Pending() {
+		t.Fatalf("Add returned %+v; want pending", m)
+	}
+	if got := events(t, log); len(got) != 0 {
+		t.Fatalf("chain holds %d events before the relay; want 0", len(got))
+	}
+	pending, err := store.PendingForTenant(ctx, synthTenant)
+	if err != nil || len(pending) != 1 || pending[0].ID != m.ID {
+		t.Fatalf("PendingForTenant = %+v, %v; want the new membership", pending, err)
+	}
+	relay(t, store, 1)
+	list, err := store.ListActiveForClient(ctx, synthTenant, synthClient)
+	if err != nil || len(list) != 1 || list[0].ActivatedAt == nil || list[0].Pending() {
+		t.Fatalf("after relay ListActiveForClient = %+v, %v; want one active membership", list, err)
+	}
+	got := events(t, log)
+	if len(got) != 1 {
+		t.Fatalf("chain holds %d events after the relay; want 1", len(got))
+	}
+	e := got[0]
+	if e.Action != AuditAdd || e.ObjectType != ObjectType || e.ObjectID != m.ID || e.Outcome != OutcomeAllowed ||
+		e.ActorUserID != synthAdmin || e.Source != "SYNTH-test" {
+		t.Errorf("add audited as %+v", e)
+	}
+	if !list[0].ActivatedAt.Equal(e.At) {
+		t.Errorf("ActivatedAt = %v; want the event's At %v", list[0].ActivatedAt, e.At)
+	}
+	if pending, _ := store.PendingForTenant(ctx, synthTenant); len(pending) != 0 {
+		t.Errorf("PendingForTenant after relay = %+v; want none", pending)
+	}
+}
+
+func TestEndTakesEffectAtOnceAndItsRecordLands(t *testing.T) {
+	ctx := context.Background()
+	svc, store, log := newService(t)
+	m, err := svc.Add(ctx, admin(), synthClinician, synthClient)
+	if err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	relay(t, store, 1)
 	if err := svc.End(ctx, admin(), m.ID); err != nil {
 		t.Fatalf("End: %v", err)
 	}
-	ev := events(t, log)
-	if len(ev) != 2 {
-		t.Fatalf("audit holds %d events; want 2", len(ev))
+	if list, _ := store.ListActiveForClient(ctx, synthTenant, synthClient); len(list) != 0 {
+		t.Fatalf("ListActiveForClient after End = %+v; want none at once", list)
 	}
-	for i, want := range []string{AuditAdd, AuditEnd} {
-		e := ev[i]
-		if e.Action != want || e.ObjectType != ObjectType || e.ObjectID != m.ID || e.Outcome != OutcomeAllowed ||
-			e.ActorUserID != synthAdmin || e.Source != "SYNTH-test" {
-			t.Errorf("audit event %d = %+v; want %s on the member id, allowed", i, e, want)
+	if got := events(t, log); len(got) != 1 {
+		t.Fatalf("chain holds %d events before the end's relay; want 1", len(got))
+	}
+	pending, _ := store.PendingForTenant(ctx, synthTenant)
+	if len(pending) != 1 || pending[0].ID != m.ID || pending[0].EndedAt == nil {
+		t.Fatalf("PendingForTenant = %+v; want the ended membership", pending)
+	}
+	relay(t, store, 1)
+	got := events(t, log)
+	if len(got) != 2 || got[1].Action != AuditEnd || got[1].ObjectID != m.ID {
+		t.Fatalf("chain after the end's relay = %+v; want add then end", got)
+	}
+	if pending, _ := store.PendingForTenant(ctx, synthTenant); len(pending) != 0 {
+		t.Errorf("PendingForTenant after relay = %+v; want none", pending)
+	}
+}
+
+func TestRefusedChangeSavesNothing(t *testing.T) {
+	ctx := context.Background()
+	svc, store, log := newService(t)
+	m, err := svc.Add(ctx, admin(), synthClinician, synthClient)
+	if err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	if _, err := svc.Add(ctx, admin(), synthClinician, synthClient); !errors.Is(err, ErrAlreadyActive) {
+		t.Fatalf("double Add = %v; want ErrAlreadyActive", err)
+	}
+	if err := svc.End(ctx, admin(), newMemberID(t)); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("End of an unknown id = %v; want ErrNotFound", err)
+	}
+	if n := pendingCount(t, store, synthTenant); n != 1 {
+		t.Fatalf("pending events = %d; want only the first add's", n)
+	}
+	if list, _ := store.ListActiveForClient(ctx, synthTenant, synthClient); len(list) != 1 || list[0].ID != m.ID {
+		t.Fatalf("ListActiveForClient = %+v; want only the first membership", list)
+	}
+	// The refusals went straight to the chain, outcome error.
+	got := events(t, log)
+	if len(got) != 2 || got[0].Action != AuditAdd || got[0].Outcome != OutcomeError ||
+		got[1].Action != AuditEnd || got[1].Outcome != OutcomeError {
+		t.Fatalf("chain = %+v; want add/error then end/error", got)
+	}
+	if err := svc.End(ctx, admin(), m.ID); err != nil {
+		t.Fatalf("End: %v", err)
+	}
+	if err := svc.End(ctx, admin(), m.ID); !errors.Is(err, ErrAlreadyEnded) {
+		t.Fatalf("double End = %v; want ErrAlreadyEnded", err)
+	}
+	if n := pendingCount(t, store, synthTenant); n != 2 {
+		t.Fatalf("pending events = %d; want the add's and the one end's", n)
+	}
+	relay(t, store, 2)
+	events(t, log)
+}
+
+func TestRelayDeliversInIDOrderOnce(t *testing.T) {
+	ctx := context.Background()
+	svc, store, log := newService(t)
+	var want []string
+	for _, client := range []string{synthClient, synthClient2, synthClient3} {
+		m, err := svc.Add(ctx, admin(), synthClinician, client)
+		if err != nil {
+			t.Fatalf("Add: %v", err)
+		}
+		want = append(want, m.ID)
+	}
+	relay(t, store, 3)
+	got := events(t, log)
+	if len(got) != 3 {
+		t.Fatalf("chain holds %d events; want 3", len(got))
+	}
+	for i := range want {
+		if got[i].ObjectID != want[i] {
+			t.Errorf("chain event %d is on %s; want %s (id order)", i, got[i].ObjectID, want[i])
 		}
 	}
-	list, err := svc.ListActiveForClient(ctx, admin(), synthClient)
-	if err != nil || len(list) != 0 {
-		t.Errorf("ListActiveForClient after End = %v, %v; want none", list, err)
+	relay(t, store, 0)
+	events(t, log)
+}
+
+func TestDeliverForAnotherTenantDoesNothing(t *testing.T) {
+	ctx := context.Background()
+	svc, store, log := newService(t)
+	if _, err := svc.Add(ctx, admin(), synthClinician, synthClient); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	p, _ := store.Pending(ctx, synthTenant, 0)
+	n, err := store.Deliver(ctx, synthTenantB, []int64{p[0].ID})
+	if err != nil || n != 0 {
+		t.Fatalf("Deliver from another clinic = %d, %v; want 0", n, err)
+	}
+	if pendingCount(t, store, synthTenant) != 1 || len(events(t, log)) != 0 {
+		t.Fatal("Deliver from another clinic moved the event")
+	}
+	if n, err := store.Deliver(ctx, synthTenant, nil); err != nil || n != 0 {
+		t.Fatalf("Deliver of no ids = %d, %v; want 0", n, err)
+	}
+}
+
+func TestServicePendingListsUndelivered(t *testing.T) {
+	ctx := context.Background()
+	svc, store, log := newService(t)
+	a, err := svc.Add(ctx, admin(), synthClinician, synthClient)
+	if err != nil {
+		t.Fatalf("Add a: %v", err)
+	}
+	relay(t, store, 1)
+	b, err := svc.Add(ctx, admin(), synthClinic2, synthClient)
+	if err != nil {
+		t.Fatalf("Add b: %v", err)
+	}
+	if err := svc.End(ctx, admin(), a.ID); err != nil {
+		t.Fatalf("End a: %v", err)
+	}
+	frontDesk := authz.Actor{TenantID: synthTenant, UserID: synthClinic2, Role: authz.RoleFrontDesk, MFAVerified: true}
+	list, err := svc.Pending(ctx, frontDesk)
+	if err != nil {
+		t.Fatalf("Pending: %v", err)
+	}
+	if len(list) != 2 || list[0].ID != a.ID || list[1].ID != b.ID {
+		t.Fatalf("Pending = %+v; want the ended a and the pending b", list)
+	}
+	got := events(t, log)
+	last := got[len(got)-1]
+	if last.Action != AuditView || last.ObjectID != PendingObjectID || last.Outcome != OutcomeAllowed || last.ActorUserID != synthClinic2 {
+		t.Errorf("Pending audited as %+v", last)
+	}
+	relay(t, store, 2)
+	if list, err := svc.Pending(ctx, admin()); err != nil || len(list) != 0 {
+		t.Errorf("Pending after relay = %+v, %v; want none", list, err)
+	}
+	noMFA := authz.Actor{TenantID: synthTenant, UserID: synthClinic2, Role: authz.RoleFrontDesk}
+	if list, err := svc.Pending(ctx, noMFA); !errors.Is(err, ErrForbidden) || list != nil {
+		t.Errorf("Pending without MFA = %+v, %v; want ErrForbidden", list, err)
+	}
+	got = events(t, log)
+	last = got[len(got)-1]
+	if last.Action != AuditRefused || last.ObjectID != PendingObjectID || last.Outcome != OutcomeDenied {
+		t.Errorf("refused Pending audited as %+v", last)
 	}
 }
 
@@ -152,7 +361,7 @@ func TestNonAdminRefusedAndAudited(t *testing.T) {
 	}
 	for name, actor := range refused {
 		svc, store, log := newService(t)
-		m, err := store.Add(ctx, newMemberID(t), synthTenant, synthClinic2, synthClient, synthStart)
+		m, err := store.Add(ctx, newMemberID(t), synthTenant, synthClinic2, synthClient, synthStart, ev(synthTenant, AuditAdd, synthStart))
 		if err != nil {
 			t.Fatalf("%s: seed Add: %v", name, err)
 		}
@@ -166,72 +375,19 @@ func TestNonAdminRefusedAndAudited(t *testing.T) {
 		if len(list) != 1 || list[0].ID != m.ID {
 			t.Errorf("%s: a refused actor changed the care team: %+v", name, list)
 		}
-		ev := events(t, log)
-		if len(ev) != 2 {
-			t.Fatalf("%s: audit holds %d events; want 2 refusals", name, len(ev))
+		if n := pendingCount(t, store, synthTenant); n != 1 {
+			t.Errorf("%s: pending events = %d; want only the seed's", name, n)
+		}
+		got := events(t, log)
+		if len(got) != 2 {
+			t.Fatalf("%s: audit holds %d events; want 2 refusals", name, len(got))
 		}
 		for i, wantObj := range []string{synthClinician, m.ID} {
-			if ev[i].Action != AuditRefused || ev[i].Outcome != OutcomeDenied || ev[i].ObjectID != wantObj ||
-				ev[i].ObjectType != ObjectType {
-				t.Errorf("%s: refusal %d audited as %+v", name, i, ev[i])
+			if got[i].Action != AuditRefused || got[i].Outcome != OutcomeDenied || got[i].ObjectID != wantObj ||
+				got[i].ObjectType != ObjectType {
+				t.Errorf("%s: refusal %d audited as %+v", name, i, got[i])
 			}
 		}
-	}
-}
-
-func TestDoubleAddAndDoubleEndRefusedAndAudited(t *testing.T) {
-	ctx := context.Background()
-	svc, _, log := newService(t)
-	m, err := svc.Add(ctx, admin(), synthClinician, synthClient)
-	if err != nil {
-		t.Fatalf("Add: %v", err)
-	}
-	if _, err := svc.Add(ctx, admin(), synthClinician, synthClient); !errors.Is(err, ErrAlreadyActive) {
-		t.Fatalf("double Add = %v; want ErrAlreadyActive", err)
-	}
-	if err := svc.End(ctx, admin(), m.ID); err != nil {
-		t.Fatalf("End: %v", err)
-	}
-	if err := svc.End(ctx, admin(), m.ID); !errors.Is(err, ErrAlreadyEnded) {
-		t.Fatalf("double End = %v; want ErrAlreadyEnded", err)
-	}
-	ev := events(t, log)
-	want := []struct{ action, outcome string }{
-		// Each change is recorded before it is made; a refused change gets a
-		// second record, outcome error, on the same id.
-		{AuditAdd, OutcomeAllowed}, {AuditAdd, OutcomeAllowed}, {AuditAdd, OutcomeError},
-		{AuditEnd, OutcomeAllowed}, {AuditEnd, OutcomeAllowed}, {AuditEnd, OutcomeError},
-	}
-	if len(ev) != len(want) {
-		t.Fatalf("audit holds %d events; want %d", len(ev), len(want))
-	}
-	for i, w := range want {
-		if ev[i].Action != w.action || ev[i].Outcome != w.outcome {
-			t.Errorf("audit event %d = %s/%s; want %s/%s", i, ev[i].Action, ev[i].Outcome, w.action, w.outcome)
-		}
-	}
-}
-
-func TestListActiveForClientSkipsEnded(t *testing.T) {
-	ctx := context.Background()
-	svc, _, _ := newService(t)
-	a, err := svc.Add(ctx, admin(), synthClinician, synthClient)
-	if err != nil {
-		t.Fatalf("Add a: %v", err)
-	}
-	b, err := svc.Add(ctx, admin(), synthClinic2, synthClient)
-	if err != nil {
-		t.Fatalf("Add b: %v", err)
-	}
-	if err := svc.End(ctx, admin(), a.ID); err != nil {
-		t.Fatalf("End a: %v", err)
-	}
-	list, err := svc.ListActiveForClient(ctx, admin(), synthClient)
-	if err != nil {
-		t.Fatalf("ListActiveForClient: %v", err)
-	}
-	if len(list) != 1 || list[0].ID != b.ID {
-		t.Fatalf("ListActiveForClient = %+v; want only b", list)
 	}
 }
 
@@ -245,27 +401,24 @@ func (failingAudit) All(context.Context, string) ([]audit.Event, error) {
 	return nil, nil
 }
 
-func TestAuditFailureIsReported(t *testing.T) {
+func TestChangesDoNotWaitOnTheChain(t *testing.T) {
 	ctx := context.Background()
 	store := NewMemoryStore()
-	seeded, err := store.Add(ctx, newMemberID(t), synthTenant, synthClinic2, synthClient, synthStart)
-	if err != nil {
-		t.Fatalf("seed Add: %v", err)
-	}
 	svc, err := NewService(store, audit.NewWriter(failingAudit{}), "SYNTH-test")
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
-	if _, err := svc.Add(ctx, admin(), synthClinician, synthClient); !errors.Is(err, ErrAudit) {
-		t.Errorf("Add with audit down = %v; want ErrAudit", err)
+	// The chain is unwritable, yet an allowed change is saved with its
+	// pending record: the admin never has to retry.
+	m, err := svc.Add(ctx, admin(), synthClinician, synthClient)
+	if err != nil {
+		t.Fatalf("Add with the chain down: %v", err)
 	}
-	if err := svc.End(ctx, admin(), seeded.ID); !errors.Is(err, ErrAudit) {
-		t.Errorf("End with audit down = %v; want ErrAudit", err)
+	if err := svc.End(ctx, admin(), m.ID); err != nil {
+		t.Fatalf("End with the chain down: %v", err)
 	}
-	// Nothing changed: the add never happened and the end never happened.
-	list, _ := store.ListActiveForClient(ctx, synthTenant, synthClient)
-	if len(list) != 1 || list[0].ID != seeded.ID {
-		t.Errorf("a change went through without its record: %+v", list)
+	if n := pendingCount(t, store, synthTenant); n != 2 {
+		t.Errorf("pending events = %d; want 2", n)
 	}
 	clinician := authz.Actor{TenantID: synthTenant, UserID: synthClinician, Role: authz.RoleClinician, MFAVerified: true}
 	if _, err := svc.Add(ctx, clinician, synthClinician, synthClient); !errors.Is(err, ErrForbidden) || !errors.Is(err, ErrAudit) {
@@ -296,15 +449,15 @@ func TestWhoMayViewACareTeam(t *testing.T) {
 	}
 	for _, c := range cases {
 		svc, store, log := newService(t)
-		if _, err := store.Add(ctx, newMemberID(t), synthTenant, synthClinician, synthClient, synthStart); err != nil {
+		if _, err := store.Add(ctx, newMemberID(t), synthTenant, synthClinician, synthClient, synthStart, ev(synthTenant, AuditAdd, synthStart)); err != nil {
 			t.Fatalf("%s: seed Add: %v", c.name, err)
 		}
 		list, err := svc.ListActiveForClient(ctx, c.actor, synthClient)
-		ev := events(t, log)
-		if len(ev) != 1 {
-			t.Fatalf("%s: audit holds %d events; want 1 for the view", c.name, len(ev))
+		got := events(t, log)
+		if len(got) != 1 {
+			t.Fatalf("%s: audit holds %d events; want 1 for the view", c.name, len(got))
 		}
-		e := ev[0]
+		e := got[0]
 		if e.ObjectType != ObjectType || e.ObjectID != synthClient || e.ActorUserID != c.actor.UserID {
 			t.Errorf("%s: view audited as %+v", c.name, e)
 		}
@@ -329,7 +482,7 @@ func TestWhoMayViewACareTeam(t *testing.T) {
 func TestViewNotReturnedWhenItCannotBeAudited(t *testing.T) {
 	ctx := context.Background()
 	store := NewMemoryStore()
-	if _, err := store.Add(ctx, newMemberID(t), synthTenant, synthClinician, synthClient, synthStart); err != nil {
+	if _, err := store.Add(ctx, newMemberID(t), synthTenant, synthClinician, synthClient, synthStart, ev(synthTenant, AuditAdd, synthStart)); err != nil {
 		t.Fatalf("seed Add: %v", err)
 	}
 	svc, err := NewService(store, audit.NewWriter(failingAudit{}), "SYNTH-test")
@@ -339,6 +492,9 @@ func TestViewNotReturnedWhenItCannotBeAudited(t *testing.T) {
 	list, err := svc.ListActiveForClient(ctx, admin(), synthClient)
 	if !errors.Is(err, ErrAudit) || list != nil {
 		t.Fatalf("ListActiveForClient with audit down = %+v, %v; want ErrAudit and nothing", list, err)
+	}
+	if list, err := svc.Pending(ctx, admin()); !errors.Is(err, ErrAudit) || list != nil {
+		t.Fatalf("Pending with audit down = %+v, %v; want ErrAudit and nothing", list, err)
 	}
 }
 

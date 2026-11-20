@@ -22,6 +22,10 @@ const (
 	OutcomeAllowed = "allowed"
 	OutcomeDenied  = "denied"
 	OutcomeError   = "error"
+
+	// PendingObjectID is the ObjectID of the care_team.view record a
+	// Pending call writes.
+	PendingObjectID = "pending"
 )
 
 var (
@@ -29,14 +33,17 @@ var (
 	// only an enabled admin of the clinic who has passed MFA may. Nothing
 	// changes.
 	ErrForbidden = errors.New("careteam: actor may not manage the care team")
-	// ErrAudit is returned when an audit record could not be written. Add,
-	// End and ListActiveForClient write their record first, so when it fails
-	// nothing has changed and nothing is returned.
+	// ErrAudit is returned when an audit record could not be written
+	// straight to the chain: a refusal's or a view's. A view that cannot be
+	// audited returns nothing. Add and End save their record with the
+	// change instead, so they do not wait on the chain.
 	ErrAudit = errors.New("careteam: audit record not written")
 )
 
 // Service manages care-team memberships for an actor, auditing every Add and
-// End, allowed or refused.
+// End, allowed or refused. Allowed changes are saved with their record
+// through the store's outbox; refusals and views are written straight to
+// the chain.
 type Service struct {
 	store  Store
 	writer *audit.Writer
@@ -80,13 +87,30 @@ func (s *Service) record(ctx context.Context, a authz.Actor, action, objectID, o
 	return nil
 }
 
+// event builds the record of a change the actor is allowed to make, stamped
+// at at.
+func (s *Service) event(a authz.Actor, action, objectID string, at time.Time) audit.Event {
+	return audit.Event{
+		TenantID:    a.TenantID,
+		ActorUserID: a.UserID,
+		Action:      action,
+		ObjectType:  ObjectType,
+		ObjectID:    objectID,
+		Outcome:     OutcomeAllowed,
+		Source:      s.source,
+		At:          at,
+	}
+}
+
 // Add puts clinicianID on clientRef's care team in the actor's clinic,
-// starting now. The change is audited before it is made (Nicky, 2026-11-19:
-// no access change without its record): care_team.add, outcome allowed, on
-// the new member id. If that record cannot be written, nothing changes and
-// the error is ErrAudit. If the store then refuses the change, a second
-// record, outcome error, follows on the same id. A refused actor gets
-// ErrForbidden, audited as care_team.refused with the clinician id.
+// starting now. The membership and its care_team.add record (outcome
+// allowed, on the new member id) are saved together in one transaction
+// (Nicky, 2026-11-19: no access change without its record); the membership
+// is pending, and grants nothing, until a relay has moved the record into
+// the chain. When the store refuses, nothing is saved and a care_team.add
+// record with outcome error is written straight to the chain, best effort.
+// A refused actor gets ErrForbidden, audited as care_team.refused with the
+// clinician id.
 func (s *Service) Add(ctx context.Context, a authz.Actor, clinicianID, clientRef string) (Member, error) {
 	if !mayManage(a) {
 		if err := s.record(ctx, a, AuditRefused, clinicianID, OutcomeDenied); err != nil {
@@ -98,25 +122,21 @@ func (s *Service) Add(ctx context.Context, a authz.Actor, clinicianID, clientRef
 	if err != nil {
 		return Member{}, err
 	}
-	if err := s.record(ctx, a, AuditAdd, memberID, OutcomeAllowed); err != nil {
-		return Member{}, err
-	}
-	m, err := s.store.Add(ctx, memberID, a.TenantID, clinicianID, clientRef, s.clock())
+	at := stamp(s.clock())
+	m, err := s.store.Add(ctx, memberID, a.TenantID, clinicianID, clientRef, at, s.event(a, AuditAdd, memberID, at))
 	if err != nil {
-		if aerr := s.record(ctx, a, AuditAdd, memberID, OutcomeError); aerr != nil {
-			return Member{}, errors.Join(err, aerr)
-		}
+		_ = s.record(ctx, a, AuditAdd, memberID, OutcomeError)
 		return Member{}, err
 	}
 	return m, nil
 }
 
-// End ends membership memberID in the actor's clinic, now. Like Add, the
-// change is audited first (care_team.end, outcome allowed, on the member id);
-// if that record cannot be written, nothing changes and the error is
-// ErrAudit; if the store then refuses, a record with outcome error follows.
-// A refused actor gets ErrForbidden, audited as care_team.refused with the
-// member id.
+// End ends membership memberID in the actor's clinic, now. The end takes
+// effect at once, so access stops at once; its care_team.end record (outcome
+// allowed, on the member id) is saved in the same transaction and waits for
+// the relay. When the store refuses, nothing is saved and a record with
+// outcome error is written straight to the chain, best effort. A refused
+// actor gets ErrForbidden, audited as care_team.refused with the member id.
 func (s *Service) End(ctx context.Context, a authz.Actor, memberID string) error {
 	if !mayManage(a) {
 		if err := s.record(ctx, a, AuditRefused, memberID, OutcomeDenied); err != nil {
@@ -124,13 +144,9 @@ func (s *Service) End(ctx context.Context, a authz.Actor, memberID string) error
 		}
 		return ErrForbidden
 	}
-	if err := s.record(ctx, a, AuditEnd, memberID, OutcomeAllowed); err != nil {
-		return err
-	}
-	if err := s.store.End(ctx, a.TenantID, memberID, s.clock()); err != nil {
-		if aerr := s.record(ctx, a, AuditEnd, memberID, OutcomeError); aerr != nil {
-			return errors.Join(err, aerr)
-		}
+	at := stamp(s.clock())
+	if err := s.store.End(ctx, a.TenantID, memberID, at, s.event(a, AuditEnd, memberID, at)); err != nil {
+		_ = s.record(ctx, a, AuditEnd, memberID, OutcomeError)
 		return err
 	}
 	return nil
@@ -151,12 +167,14 @@ func mayView(a authz.Actor) bool {
 	return false
 }
 
-// ListActiveForClient returns clientRef's active memberships in the actor's
-// clinic. Admins and front desk may see any client's team; a clinician only
-// a team they are on; all after MFA. Every view is audited: care_team.view
-// (allowed, or error when the store fails) or care_team.refused, with the
-// client id as ObjectID. A refused actor gets ErrForbidden and sees nothing.
-// When the view cannot be audited, nothing is returned.
+// ListActiveForClient returns clientRef's memberships in the actor's clinic
+// that have not ended, pending ones included (ActivatedAt nil). Admins and
+// front desk may see any client's team; a clinician only a team they are on
+// (a pending membership counts, since it is shown, not used for access);
+// all after MFA. Every view is audited: care_team.view (allowed, or error
+// when the store fails) or care_team.refused, with the client id as
+// ObjectID. A refused actor gets ErrForbidden and sees nothing. When the
+// view cannot be audited, nothing is returned.
 func (s *Service) ListActiveForClient(ctx context.Context, a authz.Actor, clientRef string) ([]Member, error) {
 	refuse := func() ([]Member, error) {
 		if err := s.record(ctx, a, AuditRefused, clientRef, OutcomeDenied); err != nil {
@@ -178,6 +196,32 @@ func (s *Service) ListActiveForClient(ctx context.Context, a authz.Actor, client
 		return refuse()
 	}
 	if err := s.record(ctx, a, AuditView, clientRef, OutcomeAllowed); err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// Pending returns the actor's clinic's care-team changes not yet in the
+// audit chain: pending additions, and ended memberships whose end record is
+// still waiting, so a screen can show an alert until they land. The rule is
+// mayView's (admin, front desk or clinician after MFA) without the on-team
+// check. Audited as care_team.view (or care_team.refused) with ObjectID
+// "pending". When the view cannot be audited, nothing is returned.
+func (s *Service) Pending(ctx context.Context, a authz.Actor) ([]Member, error) {
+	if !mayView(a) {
+		if err := s.record(ctx, a, AuditRefused, PendingObjectID, OutcomeDenied); err != nil {
+			return nil, errors.Join(ErrForbidden, err)
+		}
+		return nil, ErrForbidden
+	}
+	list, err := s.store.PendingForTenant(ctx, a.TenantID)
+	if err != nil {
+		if aerr := s.record(ctx, a, AuditView, PendingObjectID, OutcomeError); aerr != nil {
+			return nil, errors.Join(err, aerr)
+		}
+		return nil, err
+	}
+	if err := s.record(ctx, a, AuditView, PendingObjectID, OutcomeAllowed); err != nil {
 		return nil, err
 	}
 	return list, nil

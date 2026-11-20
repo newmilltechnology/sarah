@@ -158,9 +158,12 @@ func TestMigration0009UpAndDownOverPostgres(t *testing.T) {
 	if up["client_ref"] != "uuid" || up["id"] != "uuid" || up["started_at"] == "" || up["ended_at"] == "" {
 		t.Fatalf("after 0009 up, care_team columns = %v", up)
 	}
-	rolled, err := migrate.Down(ctx, fx.pool, migrations.FS)
-	if err != nil || !rolled {
-		t.Fatalf("migrate.Down = %v, %v; want 0009 rolled back", rolled, err)
+	// 0012 sits above 0009 and is rolled back first.
+	for _, want := range []string{"0012", "0009"} {
+		rolled, err := migrate.Down(ctx, fx.pool, migrations.FS)
+		if err != nil || !rolled {
+			t.Fatalf("migrate.Down = %v, %v; want %s rolled back", rolled, err, want)
+		}
 	}
 	down := columns()
 	if down["client_ref"] != "text" || down["id"] != "" || down["started_at"] != "" || down["ended_at"] != "" {
@@ -177,39 +180,39 @@ func TestAddListEndAndAddAgainOverPostgres(t *testing.T) {
 	s := New(fx.pool)
 	at := time.Date(2026, 11, 17, 9, 0, 0, 123456000, time.UTC)
 
-	m, err := s.Add(ctx, newMemberID(t), fx.tenantA, fx.clinicianA, fx.client, at)
+	m, err := s.Add(ctx, newMemberID(t), fx.tenantA, fx.clinicianA, fx.client, at, synthEvent(fx.tenantA, careteam.AuditAdd, at))
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 	if !ids.IsUUID(m.ID) || !m.StartedAt.Equal(at) {
 		t.Fatalf("Add returned %+v", m)
 	}
-	if _, err := s.Add(ctx, newMemberID(t), fx.tenantA, fx.clinicianA, fx.client, at); !errors.Is(err, careteam.ErrAlreadyActive) {
+	if _, err := s.Add(ctx, newMemberID(t), fx.tenantA, fx.clinicianA, fx.client, at, synthEvent(fx.tenantA, careteam.AuditAdd, at)); !errors.Is(err, careteam.ErrAlreadyActive) {
 		t.Fatalf("second active Add = %v; want ErrAlreadyActive", err)
 	}
 	list, err := s.ListActiveForClient(ctx, fx.tenantA, fx.client)
 	if err != nil || len(list) != 1 || list[0].ID != m.ID || list[0].ClinicianID != fx.clinicianA {
 		t.Fatalf("ListActiveForClient = %+v, %v; want the one membership", list, err)
 	}
-	if err := s.End(ctx, fx.tenantB, m.ID, at.Add(time.Hour)); !errors.Is(err, careteam.ErrNotFound) {
+	if err := s.End(ctx, fx.tenantB, m.ID, at.Add(time.Hour), synthEvent(fx.tenantB, careteam.AuditEnd, at.Add(time.Hour))); !errors.Is(err, careteam.ErrNotFound) {
 		t.Fatalf("End from another clinic = %v; want ErrNotFound", err)
 	}
-	if err := s.End(ctx, fx.tenantA, newID(t), at.Add(time.Hour)); !errors.Is(err, careteam.ErrNotFound) {
+	if err := s.End(ctx, fx.tenantA, newID(t), at.Add(time.Hour), synthEvent(fx.tenantA, careteam.AuditEnd, at.Add(time.Hour))); !errors.Is(err, careteam.ErrNotFound) {
 		t.Fatalf("End of an unknown id = %v; want ErrNotFound", err)
 	}
-	if err := s.End(ctx, fx.tenantA, m.ID, at.Add(-time.Hour)); !errors.Is(err, careteam.ErrEndBeforeStart) {
+	if err := s.End(ctx, fx.tenantA, m.ID, at.Add(-time.Hour), synthEvent(fx.tenantA, careteam.AuditEnd, at.Add(-time.Hour))); !errors.Is(err, careteam.ErrEndBeforeStart) {
 		t.Fatalf("End before start = %v; want ErrEndBeforeStart", err)
 	}
-	if err := s.End(ctx, fx.tenantA, m.ID, at.Add(time.Hour)); err != nil {
+	if err := s.End(ctx, fx.tenantA, m.ID, at.Add(time.Hour), synthEvent(fx.tenantA, careteam.AuditEnd, at.Add(time.Hour))); err != nil {
 		t.Fatalf("End: %v", err)
 	}
-	if err := s.End(ctx, fx.tenantA, m.ID, at.Add(2*time.Hour)); !errors.Is(err, careteam.ErrAlreadyEnded) {
+	if err := s.End(ctx, fx.tenantA, m.ID, at.Add(2*time.Hour), synthEvent(fx.tenantA, careteam.AuditEnd, at.Add(2*time.Hour))); !errors.Is(err, careteam.ErrAlreadyEnded) {
 		t.Fatalf("End twice = %v; want ErrAlreadyEnded", err)
 	}
 	if list, err := s.ListActiveForClient(ctx, fx.tenantA, fx.client); err != nil || len(list) != 0 {
 		t.Fatalf("ListActiveForClient after End = %+v, %v; want none", list, err)
 	}
-	again, err := s.Add(ctx, newMemberID(t), fx.tenantA, fx.clinicianA, fx.client, at.Add(3*time.Hour))
+	again, err := s.Add(ctx, newMemberID(t), fx.tenantA, fx.clinicianA, fx.client, at.Add(3*time.Hour), synthEvent(fx.tenantA, careteam.AuditAdd, at.Add(3*time.Hour)))
 	if err != nil {
 		t.Fatalf("Add again after End: %v", err)
 	}

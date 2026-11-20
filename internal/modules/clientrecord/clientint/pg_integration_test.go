@@ -175,7 +175,7 @@ func insertCareTeam(ctx context.Context, t *testing.T, pool *pgxpool.Pool, tenan
 	t.Helper()
 	err := tenancy.WithTenant(ctx, pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx,
-			`INSERT INTO care_team (tenant_id, clinician_id, client_ref) VALUES ($1, $2, $3)`,
+			`INSERT INTO care_team (tenant_id, clinician_id, client_ref, activated_at) VALUES ($1, $2, $3, now())`,
 			tenantID, clinicianID, clientRef)
 		return err
 	})

@@ -33,13 +33,14 @@ func New(pool tenancy.Pool) *Source {
 const tenantSQL = `SELECT id::text, hipaa_covered, switches FROM tenants WHERE id = $1`
 
 // careTeamSQL reads the clinic's active memberships only: an ended one
-// (migration 0009) grants nothing.
-const careTeamSQL = `SELECT clinician_id::text, client_ref::text FROM care_team WHERE tenant_id = $1 AND ended_at IS NULL`
+// (migration 0009) grants nothing, and neither does one whose addition is
+// not yet in the audit chain (activated_at NULL, migration 0012).
+const careTeamSQL = `SELECT clinician_id::text, client_ref::text FROM care_team WHERE tenant_id = $1 AND activated_at IS NOT NULL AND ended_at IS NULL`
 
 // clinicianCareTeamSQL reads one clinician's active memberships, over the
 // care_team_by_clinician index.
 const clinicianCareTeamSQL = `SELECT clinician_id::text, client_ref::text FROM care_team
-	WHERE tenant_id = $1 AND clinician_id = $2 AND ended_at IS NULL`
+	WHERE tenant_id = $1 AND clinician_id = $2 AND activated_at IS NOT NULL AND ended_at IS NULL`
 
 // Policy loads the clinic's switches and every active care-team membership.
 func (s *Source) Policy(ctx context.Context, tenantID string) (authz.Policy, error) {
