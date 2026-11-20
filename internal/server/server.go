@@ -43,6 +43,14 @@ type Deps struct {
 	// either is nil those routes answer 404, as unknown routes do.
 	Keys         keys.Store
 	RelyingParty *keys.RelyingParty
+
+	// Data holds the services behind the data routes (data.go); a nil
+	// service leaves its routes unmounted.
+	Data DataDeps
+	// Relay moves pending care-team audit records into the chain (task
+	// 673). It runs after each care-team change and view; a record it
+	// cannot move stays pending and is retried on the next.
+	Relay *audit.Relay
 }
 
 type server struct {
@@ -67,6 +75,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /v1/admin/switches", s.handleSwitchesGet)
 	mux.HandleFunc("POST /v1/admin/switches", s.handleSwitchesPost)
 	s.keyRoutes(mux)
+	s.dataRoutes(mux)
 	mux.HandleFunc("/", s.handleNotFound)
 	return mux
 }

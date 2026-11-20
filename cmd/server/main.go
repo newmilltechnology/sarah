@@ -27,6 +27,7 @@ import (
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/phiguard"
 	"newmill-platform/internal/server"
+	"newmill-platform/internal/serverwire"
 	"newmill-platform/internal/tenants/pgtenants"
 )
 
@@ -112,6 +113,11 @@ func run(opts options) error {
 		return errors.New("security key relying party")
 	}
 
+	data, relay, err := serverwire.DataDeps(pool, cfg.FieldKey)
+	if err != nil {
+		return err
+	}
+
 	deps := server.Deps{
 		Users:    pgusers.New(pool),
 		Sessions: session.NewManager(pgsession.New(pool), time.Now),
@@ -123,6 +129,8 @@ func run(opts options) error {
 
 		Keys:         pgkeys.New(pool),
 		RelyingParty: rp,
+		Data:         data,
+		Relay:        relay,
 	}
 
 	srv := &http.Server{

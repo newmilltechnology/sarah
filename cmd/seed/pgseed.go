@@ -7,9 +7,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"newmill-platform/internal/allmigrations"
 	"newmill-platform/internal/migrate"
 	"newmill-platform/internal/tenancy"
-	"newmill-platform/server/migrations"
 )
 
 // pgseed is the real database side of run. A password never enters a printed
@@ -24,7 +24,11 @@ func (p *pgseed) ApplyCore(ctx context.Context, ownerDSN string) error {
 		return fmt.Errorf("seed: connect as owner: %w", err)
 	}
 	defer conn.Close(ctx)
-	return migrate.Up(ctx, conn, migrations.FS)
+	all, err := allmigrations.FS()
+	if err != nil {
+		return err
+	}
+	return migrate.Up(ctx, conn, all)
 }
 
 func (p *pgseed) Seed(ctx context.Context, appDSN, clinicID, userID, passwordHash string, sealedSecret []byte, switchesJSON string) error {

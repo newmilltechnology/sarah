@@ -333,3 +333,15 @@ func (s *Service) IsOnCareTeam(ctx context.Context, tenantID string, actor authz
 	}
 	return policy.CareTeam != nil && policy.CareTeam.OnCareTeam(tenantID, clinicianID, clientID), nil
 }
+
+// GetClient returns the whole record of clientID to an actor the same check
+// as every other read lets see it, audited the same way. A denial and a
+// missing client both return clientapi.ErrNotFound. The record is P1 PHI:
+// never log it.
+func (s *Service) GetClient(ctx context.Context, tenantID string, actor authz.Actor, clientID string) (clientrecord.Client, error) {
+	c, _, err := s.resolve(ctx, tenantID, actor, clientID)
+	if err != nil {
+		return clientrecord.Client{}, err
+	}
+	return cloneClient(c), nil
+}

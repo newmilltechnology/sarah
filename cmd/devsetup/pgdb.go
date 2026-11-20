@@ -5,8 +5,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"newmill-platform/internal/allmigrations"
 	"newmill-platform/internal/migrate"
-	"newmill-platform/server/migrations"
 )
 
 // pgdb is the real database side of run. A superuser password never enters a
@@ -62,7 +62,11 @@ func (p *pgdb) MigrateAs(owner, password string) error {
 		return err
 	}
 	defer conn.Close(context.Background())
-	return migrate.Up(context.Background(), conn, migrations.FS)
+	all, err := allmigrations.FS()
+	if err != nil {
+		return err
+	}
+	return migrate.Up(context.Background(), conn, all)
 }
 
 func (p *pgdb) Close() error {
