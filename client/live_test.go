@@ -410,3 +410,76 @@ func TestFiveFailedSecondStepsStartOver(t *testing.T) {
 		t.Fatal("a fresh sign-in did not start the count again")
 	}
 }
+
+// A window left alone locks itself: the page's watcher learns it from
+// /session/state with no click, and every later request goes to sign-in.
+func TestIdleWindowLocksWithoutAClick(t *testing.T) {
+	h, f := signedIn(t, "clinician")
+	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+	h.clock = func() time.Time { return now }
+	send(h, http.MethodGet, "/", nil) // activity at 12:00
+	if body := send(h, http.MethodGet, "/", nil).Body.String(); !strings.Contains(body, `src="/ui/session.js"`) {
+		t.Fatal("a signed-in page does not load the watcher")
+	}
+	now = now.Add(lockIdle - time.Minute)
+	if body := send(h, http.MethodGet, "/session/state", nil).Body.String(); !strings.Contains(body, `"locked":false`) {
+		t.Fatalf("locked too early: %s", body)
+	}
+	// A poll is not activity: the clock keeps running.
+	now = now.Add(time.Minute)
+	if body := send(h, http.MethodGet, "/session/state", nil).Body.String(); !strings.Contains(body, `"locked":true`) {
+		t.Fatalf("did not lock after %v idle: %s", lockIdle, body)
+	}
+	if !strings.Contains(strings.Join(f.calls, ","), "logout") {
+		t.Fatal("the lock did not sign out of the server")
+	}
+	if rec := send(h, http.MethodGet, "/clients/"+fakeClient, nil); rec.Header().Get("Location") != "/signin" {
+		t.Fatal("a locked window still served a client page")
+	}
+	if body := send(h, http.MethodGet, "/signin?locked=1", nil).Body.String(); !strings.Contains(body, "Signed out to protect client information") {
+		t.Fatal("the sign-in page does not say why")
+	}
+	if strings.Contains(send(h, http.MethodGet, "/signin", nil).Body.String(), "session.js") {
+		t.Fatal("the sign-in page loads the watcher")
+	}
+}
+
+func TestActivityKeepsTheWindowOpen(t *testing.T) {
+	h, _ := signedIn(t, "clinician")
+	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+	h.clock = func() time.Time { return now }
+	send(h, http.MethodGet, "/", nil)
+	for i := 0; i < 5; i++ {
+		now = now.Add(10 * time.Minute)
+		if body := sendJSON(h, "/session/state", "").Body.String(); !strings.Contains(body, `"locked":false`) {
+			t.Fatalf("activity at step %d did not keep it open: %s", i, body)
+		}
+	}
+}
+
+func TestRequestAfterIdleLocksEvenWithoutTheWatcher(t *testing.T) {
+	h, _ := signedIn(t, "admin")
+	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+	h.clock = func() time.Time { return now }
+	send(h, http.MethodGet, "/", nil)
+	now = now.Add(lockIdle)
+	if rec := send(h, http.MethodGet, "/", nil); rec.Header().Get("Location") != "/signin?locked=1" {
+		t.Fatalf("an idle request went to %q", rec.Header().Get("Location"))
+	}
+}
+
+func TestSignInLifetimeLocks(t *testing.T) {
+	h, _ := signedIn(t, "admin")
+	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+	h.clock = func() time.Time { return now }
+	h.mu.Lock()
+	h.signedInAt, h.lastActive = now, now
+	h.mu.Unlock()
+	for elapsed := time.Duration(0); elapsed < lockLife; elapsed += 10 * time.Minute {
+		now = now.Add(10 * time.Minute)
+		sendJSON(h, "/session/state", "")
+	}
+	if body := send(h, http.MethodGet, "/session/state", nil).Body.String(); !strings.Contains(body, `"locked":true`) {
+		t.Fatalf("did not lock at the sign-in's limit: %s", body)
+	}
+}

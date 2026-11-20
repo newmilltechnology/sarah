@@ -10,6 +10,7 @@ const liveLayout = `{{define "layout"}}<!DOCTYPE html>
 <title>Bedstone - {{.Title}}</title>
 <link rel="stylesheet" href="/ui/workshop.css">
 <script src="/ui/key.js" defer></script>
+{{if .Me.UserID}}<script src="/ui/session.js" defer></script>{{end}}
 </head>
 {{if .Me.UserID}}<body>
 <aside class="side">

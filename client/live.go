@@ -26,6 +26,9 @@ import (
 //go:embed ui/key.js
 var keyJS []byte
 
+//go:embed ui/session.js
+var sessionJS []byte
+
 // liveSecurityPolicy allows the one script the window serves itself, for
 // the security-key ceremonies; nothing else runs.
 const liveSecurityPolicy = "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'"
@@ -90,6 +93,10 @@ type liveHandler struct {
 	phase livePhase
 	me    coreclient.Me
 	fails int // failed second steps since the password step; the server ends the sign-in at 5
+
+	// The lock (Nicky, 2026-11-20: a stale page must not stay on screen).
+	lastActive time.Time // last thing the user did
+	signedInAt time.Time
 }
 
 // secondFailLimit mirrors the server's limit: five failed second steps end
@@ -212,6 +219,9 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/ui/key.js":
 		serveBytes(w, r, "text/javascript; charset=utf-8", keyJS)
 		return
+	case "/ui/session.js":
+		serveBytes(w, r, "text/javascript; charset=utf-8", sessionJS)
+		return
 	case "/brand/lockup.svg":
 		serveBytes(w, r, "image/svg+xml", assets.LockupColorSVG)
 		return
@@ -235,7 +245,20 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.URL.Path == "/session/state" {
+		h.sessionState(w, r)
+		return
+	}
+	if reason := h.lockedReason(h.clock()); reason != "" {
+		h.lock()
+		redirect(w, "/signin?locked=1")
+		return
+	}
+
 	phase, _ := h.state()
+	if phase == liveSignedIn {
+		h.touch(h.clock())
+	}
 	switch {
 	case r.URL.Path == "/signin":
 		h.signin(w, r)
@@ -274,7 +297,11 @@ type signinView struct{ Clinic, Email string }
 
 func (h *liveHandler) signin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		h.render(w, r, "signin", pageView{Title: "Sign in", Data: signinView{Clinic: h.clinic}})
+		msg := ""
+		if r.URL.Query().Get("locked") == "1" {
+			msg = lockedMessage
+		}
+		h.render(w, r, "signin", pageView{Title: "Sign in", Error: msg, Data: signinView{Clinic: h.clinic}})
 		return
 	}
 	if err := r.ParseForm(); err != nil {
@@ -311,6 +338,10 @@ func (h *liveHandler) finishSignin(ctx context.Context) error {
 		return err
 	}
 	h.setPhase(liveSignedIn, me)
+	now := h.clock()
+	h.mu.Lock()
+	h.lastActive, h.signedInAt = now, now
+	h.mu.Unlock()
 	return nil
 }
 
@@ -938,3 +969,64 @@ func (h *liveHandler) backupPage(w http.ResponseWriter, r *http.Request) {
 // endedMsg tells staff the server has ended the sign-in after too many
 // failed second steps.
 const endedMsg = "Too many tries: that sign-in has ended. Sign in again with your password."
+
+// The window locks itself a little before the server would end the
+// session, so client data never stays on screen past it: after
+// lockIdle with no activity, or lockLife after sign-in. Locking signs out
+// and clears the page; no click is needed (session.js polls /session/state).
+const (
+	lockIdle = 14 * time.Minute // the server's idle limit is 15 minutes
+	lockLife = 12*time.Hour - 5*time.Minute
+)
+
+// lockedReason reports why a signed-in window must lock now, or "".
+func (h *liveHandler) lockedReason(now time.Time) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.phase != liveSignedIn {
+		return ""
+	}
+	if now.Sub(h.lastActive) >= lockIdle {
+		return "idle"
+	}
+	if now.Sub(h.signedInAt) >= lockLife {
+		return "life"
+	}
+	return ""
+}
+
+// lock signs out, best effort, and leaves the window signed out.
+func (h *liveHandler) lock() {
+	_ = h.api.Logout(context.Background())
+	h.setPhase(liveSignedOut, coreclient.Me{})
+}
+
+// touch records user activity.
+func (h *liveHandler) touch(now time.Time) {
+	h.mu.Lock()
+	h.lastActive = now
+	h.mu.Unlock()
+}
+
+// sessionState answers the page's watcher: whether the window is locked.
+// GET only reads; POST (sent on keys, clicks and scrolling, at most once a
+// minute) counts as activity and keeps the server session alive. A poll
+// never keeps a session alive by itself.
+func (h *liveHandler) sessionState(w http.ResponseWriter, r *http.Request) {
+	now := h.clock()
+	if h.lockedReason(now) != "" {
+		h.lock()
+	}
+	phase, _ := h.state()
+	if phase == liveSignedIn && r.Method == http.MethodPost {
+		h.touch(now)
+		if _, err := h.api.Me(r.Context()); err != nil {
+			h.signedOutOn(err)
+			phase, _ = h.state()
+		}
+	}
+	writeJSONReply(w, http.StatusOK, map[string]bool{"locked": phase != liveSignedIn})
+}
+
+// lockedMessage is shown on the sign-in page after a lock.
+const lockedMessage = "Signed out to protect client information: no activity for a while, or the sign-in reached its limit. Sign in again."
