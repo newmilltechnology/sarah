@@ -153,3 +153,31 @@ func TestSubstituteOnePass(t *testing.T) {
 		t.Fatalf("substitute rescanned a value: %q", got)
 	}
 }
+
+func TestRentNotices(t *testing.T) {
+	vars := map[string]string{VarSenderName: "SYNTH Properties", VarDate: "Tue 1 Dec"}
+	for _, id := range []TemplateID{TemplatePropertyRentDue, TemplatePropertyRentLate} {
+		for _, c := range []Channel{ChannelEmail, ChannelSMS} {
+			for _, level := range []switches.Level{switches.Full, switches.Lower} {
+				r, err := Fill(id, c, level, vars)
+				if err != nil {
+					t.Fatalf("%s %s %v: %v", id, c, level, err)
+				}
+				if !strings.Contains(r.Body, "SYNTH Properties") || !strings.Contains(r.Body, "Tue 1 Dec") || strings.Contains(r.Body, "{{") {
+					t.Errorf("%s %s %v body not filled", id, c, level)
+				}
+				if (c == ChannelEmail) != (r.Subject != "") {
+					t.Errorf("%s %s %v subject = %q", id, c, level, r.Subject)
+				}
+				extra := map[string]string{VarSenderName: "SYNTH Properties", VarDate: "Tue 1 Dec", VarTime: "3:00 pm"}
+				if _, err := Fill(id, c, level, extra); !errors.Is(err, ErrVarNotAllowed) {
+					t.Errorf("%s %s %v took a time: %v", id, c, level, err)
+				}
+			}
+		}
+	}
+	r, _ := Fill(TemplatePropertyRentLate, ChannelEmail, switches.Full, vars)
+	if want := "Hello,\n\nThis is a reminder from SYNTH Properties that rent due on Tue 1 Dec has not been received.\n\nTo pay or ask about it, please contact the office.\n"; r.Body != want {
+		t.Errorf("rent late email = %q", r.Body)
+	}
+}
