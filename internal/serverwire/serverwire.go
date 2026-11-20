@@ -34,6 +34,7 @@ import (
 	"newmill-platform/internal/modules/portal/portalpg"
 	"newmill-platform/internal/modules/portal/portalwire"
 	"newmill-platform/internal/modules/progressnotes"
+	"newmill-platform/internal/modules/property"
 	"newmill-platform/internal/modules/scheduling/availpg"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/modules/scheduling/schedpg"
@@ -152,6 +153,7 @@ func ModuleSettings() [][]settings.Def {
 		progressnotes.Settings(),
 		estimates.Settings(),
 		portal.Settings(),
+		property.Settings(),
 	}
 }
 

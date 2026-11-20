@@ -17,6 +17,13 @@ type TemplateID string
 // TemplateAppointmentReminder is the appointment reminder.
 const TemplateAppointmentReminder TemplateID = "appointment.reminder"
 
+// Property management's tenant notices: rent due, and rent not received.
+// They use only sender_name and date, at every level.
+const (
+	TemplatePropertyRentDue  TemplateID = "property.rent_due"
+	TemplatePropertyRentLate TemplateID = "property.rent_late"
+)
+
 // Placeholders a template may use, with their class. Nothing above P1 is a
 // placeholder at any level, and there is no way to add one at run time.
 const (
@@ -75,7 +82,30 @@ var texts = map[textKey]text{
 	{TemplateAppointmentReminder, ChannelSMS, switches.Lower}: {
 		body: "{{sender_name}}: reminder of your appointment with {{clinician_name}} {{date}} at {{time}}. Reply C to confirm.",
 	},
+	{TemplatePropertyRentDue, ChannelEmail, switches.Full}:   rentDueEmail,
+	{TemplatePropertyRentDue, ChannelEmail, switches.Lower}:  rentDueEmail,
+	{TemplatePropertyRentDue, ChannelSMS, switches.Full}:     rentDueSMS,
+	{TemplatePropertyRentDue, ChannelSMS, switches.Lower}:    rentDueSMS,
+	{TemplatePropertyRentLate, ChannelEmail, switches.Full}:  rentLateEmail,
+	{TemplatePropertyRentLate, ChannelEmail, switches.Lower}: rentLateEmail,
+	{TemplatePropertyRentLate, ChannelSMS, switches.Full}:    rentLateSMS,
+	{TemplatePropertyRentLate, ChannelSMS, switches.Lower}:   rentLateSMS,
 }
+
+// The rent notices read the same at both levels: they carry nothing beyond
+// the sender and the date.
+var (
+	rentDueEmail = text{
+		subject: "Rent reminder",
+		body:    "Hello,\n\nThis is a reminder from {{sender_name}} that rent is due on {{date}}.\n\nTo pay or ask about it, please contact the office.\n",
+	}
+	rentDueSMS    = text{body: "{{sender_name}}: reminder that rent is due {{date}}. To pay or ask about it, please contact the office."}
+	rentLateEmail = text{
+		subject: "Rent not received",
+		body:    "Hello,\n\nThis is a reminder from {{sender_name}} that rent due on {{date}} has not been received.\n\nTo pay or ask about it, please contact the office.\n",
+	}
+	rentLateSMS = text{body: "{{sender_name}}: rent due {{date}} has not been received. To pay or ask about it, please contact the office."}
+)
 
 // Errors returned by Fill. Each is a *phiguard.ClientError with the invalid
 // code; its text is the code only and never names a placeholder or a value.

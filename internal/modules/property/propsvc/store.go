@@ -1,0 +1,106 @@
+// Package propsvc is the property module's service: properties and units,
+// residents, leases, the rent ledger, maintenance requests and documents,
+// each behind the core's decision (internal/guard) and audited by id only,
+// plus the system job that posts monthly rent and late fees.
+package propsvc
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"newmill-platform/internal/modules/payments"
+	"newmill-platform/internal/modules/property"
+)
+
+// Errors a Store returns.
+var (
+	ErrNotFound       = errors.New("propsvc: not found")
+	ErrDuplicate      = errors.New("propsvc: duplicate")
+	ErrConflict       = errors.New("propsvc: conflicts with the current state")
+	ErrAlreadyVoided  = errors.New("propsvc: charge already voided")
+	ErrNotPending     = errors.New("propsvc: payment is not pending")
+	ErrRefundTooLarge = errors.New("propsvc: refund larger than what is left")
+	ErrNotRefundable  = errors.New("propsvc: payment cannot be refunded")
+)
+
+// Store keeps the module's records. Every call names its tenant, and an
+// implementation never returns or changes another tenant's rows. by is the
+// acting user's id, empty for a system job. Nothing is ever deleted.
+type Store interface {
+	InsertProperty(ctx context.Context, p property.Property, by string) error
+	// UpdateProperty saves name, address, kind and archived.
+	UpdateProperty(ctx context.Context, p property.Property) error
+	GetProperty(ctx context.Context, tenantID, id string) (property.Property, error)
+	ListProperties(ctx context.Context, tenantID string) ([]property.Property, error)
+
+	// InsertUnit is ErrDuplicate for a label already used in the property.
+	InsertUnit(ctx context.Context, u property.Unit, by string) error
+	// UpdateUnit saves label, rooms, size, market rent and status.
+	UpdateUnit(ctx context.Context, u property.Unit) error
+	GetUnit(ctx context.Context, tenantID, id string) (property.Unit, error)
+	ListUnits(ctx context.Context, tenantID, propertyID string) ([]property.Unit, error)
+
+	InsertResident(ctx context.Context, r property.Resident, by string) error
+	// UpdateResident saves names, addresses, consents and archived.
+	UpdateResident(ctx context.Context, r property.Resident) error
+	GetResident(ctx context.Context, tenantID, id string) (property.Resident, error)
+	ListResidents(ctx context.Context, tenantID string) ([]property.Resident, error)
+
+	// InsertLease saves a draft lease and its residents.
+	InsertLease(ctx context.Context, l property.Lease, by string) error
+	GetLease(ctx context.Context, tenantID, id string) (property.Lease, error)
+	// ListLeases returns a unit's leases, or every lease when unitID is
+	// empty, newest first.
+	ListLeases(ctx context.Context, tenantID, unitID string) ([]property.Lease, error)
+	// ActiveLeases returns every active lease.
+	ActiveLeases(ctx context.Context, tenantID string) ([]property.Lease, error)
+	// ActivateLease moves a draft lease to active and its unit to occupied,
+	// at once. ErrNotFound; ErrConflict when the lease is not a draft or
+	// the unit already has an active lease.
+	ActivateLease(ctx context.Context, tenantID, leaseID string) error
+	// EndLease moves a draft or active lease to ended on the date given
+	// and, when it was active, its unit to vacant, at once. ErrNotFound;
+	// ErrConflict when it already ended.
+	EndLease(ctx context.Context, tenantID, leaseID string, on time.Time) error
+
+	// InsertCharge is ErrDuplicate for a second non-voided rent or late fee
+	// of the same period on the same lease.
+	InsertCharge(ctx context.Context, c property.Charge, by string) error
+	GetCharge(ctx context.Context, tenantID, id string) (property.Charge, error)
+	VoidCharge(ctx context.Context, tenantID, id, by string, at time.Time) error
+	// InsertPayment is ErrDuplicate for a reused idempotency key.
+	InsertPayment(ctx context.Context, p property.Payment, processorName, by string) error
+	FinishPayment(ctx context.Context, tenantID, id string, status payments.PaymentStatus, processorRef, declineCode string, at time.Time) (property.Payment, error)
+	GetPayment(ctx context.Context, tenantID, id string) (property.Payment, error)
+	AddRefund(ctx context.Context, r Refund) (property.Payment, error)
+	// Ledger returns a lease's charges and payments, oldest first.
+	Ledger(ctx context.Context, tenantID, leaseID string) ([]property.Charge, []property.Payment, error)
+
+	InsertRequest(ctx context.Context, r property.Request, by string) error
+	GetRequest(ctx context.Context, tenantID, id string) (property.Request, error)
+	// UpdateRequest saves status, priority, scheduled_for, closed_at,
+	// details and updated_at, only while the stored status is still from.
+	// ErrConflict when it has moved on.
+	UpdateRequest(ctx context.Context, r property.Request, from property.RequestStatus) error
+	// ListRequests returns requests newest first; open only when openOnly.
+	ListRequests(ctx context.Context, tenantID string, openOnly bool) ([]property.Request, error)
+
+	// InsertDocument saves a document and its bytes; the store seals the
+	// bytes before they reach the database.
+	InsertDocument(ctx context.Context, d property.Document, content []byte, by string) error
+	GetDocument(ctx context.Context, tenantID, id string) (property.Document, []byte, error)
+	ListDocuments(ctx context.Context, tenantID string, owner property.OwnerType, ownerID string) ([]property.Document, error)
+}
+
+// Refund is one refund as the store records it.
+type Refund struct {
+	ID             string
+	TenantID       string
+	PaymentID      string
+	Amount         payments.Money
+	RefundRef      string
+	IdempotencyKey string
+	By             string
+	At             time.Time
+}

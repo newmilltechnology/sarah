@@ -1,0 +1,117 @@
+package property
+
+import (
+	"context"
+	"strconv"
+
+	"newmill-platform/internal/modules/payments"
+	"newmill-platform/internal/settings"
+)
+
+// The keys of the property settings. The core stores, locks and audits the
+// values; this module only declares and reads them.
+const (
+	KeyEnabled            = "property.enabled"
+	KeyRentDueDay         = "property.rent_due_day"
+	KeyGraceDays          = "property.grace_days"
+	KeyLateFee            = "property.late_fee_cents"
+	KeyReminderDaysBefore = "property.reminder_days_before"
+	KeyReminderChannel    = "property.reminder_channel"
+	KeyLateNotice         = "property.late_notice"
+	KeyTakeCards          = "property.take_card_payments"
+	KeySenderName         = "property.sender_name"
+)
+
+// The choices of the reminder channel.
+const (
+	ChannelOff   = "off"
+	ChannelEmail = "email"
+	ChannelSMS   = "sms"
+)
+
+// MaxLateFeeCents is the largest late fee: USD 10,000.00.
+const MaxLateFeeCents = 1000000
+
+// Config is one business's property settings, read from the core.
+type Config struct {
+	Enabled            bool
+	RentDueDay         int // the default due day of a new lease
+	GraceDays          int
+	LateFee            payments.Money
+	ReminderDaysBefore int
+	ReminderChannel    string // off, email or sms
+	LateNotice         bool
+	TakeCards          bool
+	SenderName         string // signs reminders; reminders wait until it is set
+}
+
+// DefaultConfig is the settings of a business that has set nothing: the
+// module off, rent due on the 1st, 5 grace days, no late fee, no reminders,
+// no card payments.
+func DefaultConfig() Config {
+	return Config{RentDueDay: 1, GraceDays: 5, LateFee: payments.Dollars(0), ReminderDaysBefore: 3, ReminderChannel: ChannelOff}
+}
+
+// Settings declares the property settings for the core's Settings page, in
+// a fixed order. Serverwire registers it with the core.
+func Settings() []settings.Def {
+	return []settings.Def{
+		{Key: KeyEnabled, Label: "Property management", Kind: settings.Bool, Default: "false",
+			Help: "Turns the property management module on: properties, units, residents, leases, rent and maintenance."},
+		{Key: KeyRentDueDay, Label: "Rent due day", Kind: settings.Int, Default: "1", Min: 1, Max: 28,
+			Help: "The day of the month rent is due on a new lease. Each lease keeps its own due day."},
+		{Key: KeyGraceDays, Label: "Grace days", Kind: settings.Int, Default: "5", Min: 0, Max: 30,
+			Help: "Days after the due day before rent counts as late."},
+		{Key: KeyLateFee, Label: "Late fee (cents)", Kind: settings.Int, Default: "0", Min: 0, Max: MaxLateFeeCents,
+			Help: "Added once a month to a lease that still owes after the grace days. 0 means no late fee."},
+		{Key: KeyReminderDaysBefore, Label: "Rent reminder, days before", Kind: settings.Int, Default: "3", Min: 0, Max: 14,
+			Help: "How many days before the due day the rent reminder goes out."},
+		{Key: KeyReminderChannel, Label: "Rent reminders by", Kind: settings.Choice, Default: ChannelOff,
+			Choices: []string{ChannelOff, ChannelEmail, ChannelSMS},
+			Help:    "Sends rent reminders to residents who agreed to that channel. Off sends none."},
+		{Key: KeyLateNotice, Label: "Send a late notice", Kind: settings.Bool, Default: "false",
+			Help: "Sends residents a notice, on the reminder channel, the day after the grace days end while rent is owed."},
+		{Key: KeyTakeCards, Label: "Take card payments", Kind: settings.Bool, Default: "false",
+			Help: "Lets the office take card payments through the payment processor. Cash and check are always allowed."},
+		{Key: KeySenderName, Label: "Reminders signed as", Kind: settings.Text, Default: "",
+			Help: "The business name rent reminders are signed with, up to 64 characters. No reminder goes out while it is empty."},
+	}
+}
+
+// LoadConfig reads one business's property settings through the core.
+func LoadConfig(ctx context.Context, s *settings.Settings, tenantID string) (Config, error) {
+	out := DefaultConfig()
+	var err error
+	if out.Enabled, err = s.Bool(ctx, tenantID, KeyEnabled); err != nil {
+		return Config{}, err
+	}
+	if out.LateNotice, err = s.Bool(ctx, tenantID, KeyLateNotice); err != nil {
+		return Config{}, err
+	}
+	if out.TakeCards, err = s.Bool(ctx, tenantID, KeyTakeCards); err != nil {
+		return Config{}, err
+	}
+	if out.ReminderChannel, err = s.Get(ctx, tenantID, KeyReminderChannel); err != nil {
+		return Config{}, err
+	}
+	if out.SenderName, err = s.Get(ctx, tenantID, KeySenderName); err != nil {
+		return Config{}, err
+	}
+	var fee int
+	for _, f := range []struct {
+		key string
+		dst *int
+	}{{KeyRentDueDay, &out.RentDueDay}, {KeyGraceDays, &out.GraceDays}, {KeyLateFee, &fee}, {KeyReminderDaysBefore, &out.ReminderDaysBefore}} {
+		v, err := s.Get(ctx, tenantID, f.key)
+		if err != nil {
+			return Config{}, err
+		}
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return Config{}, settings.ErrInvalid
+		}
+		*f.dst = n
+	}
+	out.LateFee = payments.Dollars(int64(fee))
+	return out, nil
+}
