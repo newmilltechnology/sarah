@@ -119,6 +119,7 @@ func run(ctx context.Context, opts options) error {
 		go servePortal(ctx, portalSrv, opts.Certs)
 		fmt.Printf("portal listening on %s\n", portalSrv.Addr)
 	}
+	server.RunJobs(ctx, deps, serverwire.Jobs(pool, deps), m[envClinicID])
 
 	srv := &http.Server{
 		Addr:              opts.Addr,

@@ -22,19 +22,26 @@ import (
 	"newmill-platform/internal/identity/session"
 	"newmill-platform/internal/identity/session/pgsession"
 	"newmill-platform/internal/identity/users/pgusers"
+	"newmill-platform/internal/modules/claims"
 	"newmill-platform/internal/modules/clientrecord/clientpg"
 	"newmill-platform/internal/modules/clientrecord/clientsvc"
 	"newmill-platform/internal/modules/clientrecord/notes"
 	"newmill-platform/internal/modules/clientrecord/notes/notespg"
+	"newmill-platform/internal/modules/estimates"
+	"newmill-platform/internal/modules/payments"
 	"newmill-platform/internal/modules/portal"
 	"newmill-platform/internal/modules/portal/portalfixtures"
 	"newmill-platform/internal/modules/portal/portalpg"
 	"newmill-platform/internal/modules/portal/portalwire"
+	"newmill-platform/internal/modules/progressnotes"
 	"newmill-platform/internal/modules/scheduling/availpg"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/modules/scheduling/schedpg"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/modules/scheduling/slots"
+	"newmill-platform/internal/modules/telehealth"
+	"newmill-platform/internal/notify/reminderjob"
+	"newmill-platform/internal/notify/reminders"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/settings"
 	"newmill-platform/internal/settings/pgsettings"
@@ -131,6 +138,12 @@ func Deps(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger) (server.Deps
 // own line here: modules.<name>.Settings().
 func ModuleSettings() [][]settings.Def {
 	return [][]settings.Def{
+		reminders.Settings(),
+		payments.Settings(),
+		claims.Settings(),
+		telehealth.Settings(),
+		progressnotes.Settings(),
+		estimates.Settings(),
 		portal.Settings(),
 	}
 }
@@ -225,4 +238,16 @@ func PortalSampleForm(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, 
 		return errors.New("sample form")
 	}
 	return nil
+}
+
+// The scheduling catalog gives a system job each clinician's time zone.
+var _ schedsvc.Zones = (*catalogpg.Store)(nil)
+
+// Jobs is every module's periodic background job. A module adds its own
+// line here; it may use the concrete services in deps.Data (for example
+// deps.Data.Clients, deps.Data.Schedule) and build its own stores over pool.
+func Jobs(pool *pgxpool.Pool, deps server.Deps) []server.Job {
+	return []server.Job{
+		reminderjob.Job(pool, deps),
+	}
 }

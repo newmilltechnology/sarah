@@ -167,10 +167,17 @@ func (p Policy) Decide(a Actor, act Action, o Object, c phiguard.Class) Decision
 			return deny(ReasonDenied)
 		}
 		if a.Role == RoleAdmin {
-			if act == ActionWrite {
+			// The one narrow allowance (Nicky, 2026-11-20): an admin, who
+			// does the billing for now, may write the diagnosis codes on a
+			// claim. No other P2 write by an admin is allowed.
+			if act == ActionWrite && o.Type != ObjectClaimDiagnosis {
 				return deny(ReasonDenied)
 			}
 			return allow()
+		}
+		// Only admin (later a billing role) writes claim diagnosis codes.
+		if o.Type == ObjectClaimDiagnosis && act == ActionWrite {
+			return deny(ReasonDenied)
 		}
 		if p.clinicianMay(act, onTeam) {
 			return allow()
@@ -200,3 +207,8 @@ func (p Policy) clinicianMay(act Action, onTeam bool) bool {
 	}
 	return act == ActionRead && p.Tenant.Switches.MinNecessary == switches.Lower
 }
+
+// ObjectClaimDiagnosis is the object type of the diagnosis codes on an
+// insurance claim (P2). It carries the one narrow P2 write allowance: an
+// admin may write it (billing, for now); every other role may not.
+const ObjectClaimDiagnosis = "claim_diagnosis"
