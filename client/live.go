@@ -254,7 +254,7 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		limit := int64(4096)
-		if strings.HasSuffix(r.URL.Path, "/notes") || strings.HasPrefix(r.URL.Path, "/signin/key") || strings.HasPrefix(r.URL.Path, "/keys/") {
+		if strings.HasSuffix(r.URL.Path, "/notes") || strings.HasPrefix(r.URL.Path, "/signin/key") || strings.HasPrefix(r.URL.Path, "/keys/") || strings.HasPrefix(r.URL.Path, "/visit/") {
 			limit = 160 << 10
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
@@ -274,7 +274,7 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	phase, _ := h.state()
-	if phase == liveSignedIn {
+	if phase == liveSignedIn && !visitPollPath(r.URL.Path) {
 		h.touch(h.clock())
 	}
 	switch {
@@ -477,6 +477,8 @@ func (h *liveHandler) signedIn(w http.ResponseWriter, r *http.Request) {
 		h.keyAction(w, r, strings.TrimPrefix(path, "/keys/"))
 	case path == "/portal" || strings.HasPrefix(path, "/portal/"):
 		h.portalRoutes(w, r)
+	case strings.HasPrefix(path, "/visit/"):
+		h.visitRoutes(w, r)
 	default:
 		writePlain(w, http.StatusNotFound, "not found\n")
 	}

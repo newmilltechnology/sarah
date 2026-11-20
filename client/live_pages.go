@@ -208,6 +208,7 @@ var livePages = map[string]string{
     <td class="when">{{clock .Start}} to {{clock .End}}</td><td class="who"><a href="/clients/{{.ClientID}}">{{.Client}}</a></td><td class="who">{{.Clinician}}</td><td>{{.Type}}</td>
     <td><span class="pill {{.Status}}">{{.Status}}</span></td>
     <td>{{if not .Final}}
+      {{if and (eq .ClinicianID $.Me.UserID) (or (eq .Status "booked") (eq .Status "confirmed"))}}<form class="inline" method="post" action="/visit/open"><input type="hidden" name="appointment_id" value="{{.ID}}"><button type="submit">Video visit</button></form>{{end}}
       <form class="inline" method="post" action="/appointments/{{.ID}}/move"><input type="hidden" name="day" value="{{$d.Day}}"><input type="hidden" name="back_clinician" value="{{$d.Clinician}}"><input type="date" name="date" value="{{$d.Day}}"><input type="time" name="time" value="{{clock .Start}}"><input type="hidden" name="minutes" value="50"><button type="submit">Move</button></form>
       <form class="inline" method="post" action="/appointments/{{.ID}}/cancel"><input type="hidden" name="day" value="{{$d.Day}}"><input type="hidden" name="back_clinician" value="{{$d.Clinician}}"><button type="submit">Cancel</button></form>
       <form class="inline" method="post" action="/appointments/{{.ID}}/attendance"><input type="hidden" name="day" value="{{$d.Day}}"><input type="hidden" name="back_clinician" value="{{$d.Clinician}}"><button type="submit" name="attended" value="yes">Attended</button><button type="submit" name="attended" value="no">No-show</button></form>
