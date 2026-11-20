@@ -11,12 +11,11 @@ import (
 
 // Setting keys this module declares with the core's settings mechanism.
 const (
-	SettingEnabled             = "portal.enabled"
-	SettingSelfBooking         = "portal.self_booking"
-	SettingBookingConfirmation = "portal.booking_needs_confirmation"
-	SettingBirthDateCheck      = "portal.birthdate_check"
-	SettingLinkLifetimeDays    = "portal.link_lifetime_days"
-	SettingLockAfterTries      = "portal.lock_after_tries"
+	SettingEnabled          = "portal.enabled"
+	SettingSelfBooking      = "portal.self_booking"
+	SettingBirthDateCheck   = "portal.birthdate_check"
+	SettingLinkLifetimeDays = "portal.link_lifetime_days"
+	SettingLockAfterTries   = "portal.lock_after_tries"
 )
 
 // Settings returns the portal's per-clinic settings. The core's Settings
@@ -31,12 +30,7 @@ func Settings() []settings.Def {
 		{
 			Key: SettingSelfBooking, Kind: settings.Bool, Default: "false",
 			Label: "Clients can ask for appointments",
-			Help:  "Shows open slots on the portal so a client can ask for one. A request never books by itself.",
-		},
-		{
-			Key: SettingBookingConfirmation, Kind: settings.Bool, Default: "true",
-			Label: "Staff confirm every request",
-			Help:  "A client's appointment request waits in the staff queue until someone confirms or declines it.",
+			Help:  "Shows open slots on the portal so a client can ask for one. A request never books by itself: staff confirm or decline every request.",
 		},
 		{
 			Key: SettingBirthDateCheck, Kind: settings.Bool, Default: "true",

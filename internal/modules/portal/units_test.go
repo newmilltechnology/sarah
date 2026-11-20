@@ -227,11 +227,11 @@ func TestNothingPrintsData(t *testing.T) {
 
 func TestSettingsDefs(t *testing.T) {
 	defs := portal.Settings()
-	if len(defs) != 6 {
+	if len(defs) != 5 {
 		t.Fatalf("%d defs", len(defs))
 	}
 	want := map[string]string{
-		portal.SettingEnabled: "false", portal.SettingSelfBooking: "false", portal.SettingBookingConfirmation: "true",
+		portal.SettingEnabled: "false", portal.SettingSelfBooking: "false",
 		portal.SettingBirthDateCheck: "true", portal.SettingLinkLifetimeDays: "7", portal.SettingLockAfterTries: "5",
 	}
 	for _, d := range defs {
