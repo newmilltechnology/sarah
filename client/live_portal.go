@@ -535,3 +535,15 @@ func init() {
   {{end}}</dl>
 </section>{{end}}`
 }
+
+// forgetMadeLinks drops every link held for this window, so one made
+// before a sign-out or lock is never shown to whoever signs in next.
+func (h *liveHandler) forgetMadeLinks() {
+	madeMu.Lock()
+	defer madeMu.Unlock()
+	for id, e := range madeHeld {
+		if e.owner == h {
+			delete(madeHeld, id)
+		}
+	}
+}

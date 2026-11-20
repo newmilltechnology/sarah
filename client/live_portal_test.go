@@ -294,3 +294,28 @@ func TestPortalScript(t *testing.T) {
 		t.Fatal("the portal page is open while signed out")
 	}
 }
+
+func TestSignOutForgetsHeldLinks(t *testing.T) {
+	h := &liveHandler{clock: time.Now}
+	other := &liveHandler{clock: time.Now}
+	id, err := h.holdMadeLink("SYNTH-user", "SYNTH-client", madeLink{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep, err := other.holdMadeLink("SYNTH-user", "SYNTH-client", madeLink{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.setPhase(liveSignedOut, coreclient.Me{})
+	madeMu.Lock()
+	_, stillMine := madeHeld[id]
+	_, stillOther := madeHeld[keep]
+	delete(madeHeld, keep)
+	madeMu.Unlock()
+	if stillMine {
+		t.Error("a held link survived sign-out")
+	}
+	if !stillOther {
+		t.Error("another window's held link was dropped")
+	}
+}

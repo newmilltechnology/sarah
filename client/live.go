@@ -165,8 +165,11 @@ func (h *liveHandler) state() (livePhase, coreclient.Me) {
 
 func (h *liveHandler) setPhase(p livePhase, me coreclient.Me) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	h.phase, h.me = p, me
+	h.mu.Unlock()
+	if p != liveSignedIn {
+		h.forgetMadeLinks() // a held one-time portal link never outlives the sign-in
+	}
 }
 
 // pageData is what every page gets; Data is the page's own.
