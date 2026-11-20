@@ -10,6 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"newmill-platform/internal/build"
+	"newmill-platform/internal/fieldweb"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/serverwire"
 )
@@ -35,7 +37,15 @@ func portalListener(ctx context.Context, env map[string]string, pool *pgxpool.Po
 	if err != nil {
 		return nil, err
 	}
-	routes, public, err := serverwire.Portal(pool, fieldKey, "https://"+addr, deps.Settings.Locks, relay)
+	// Field workers sign in on the portal only in a property build.
+	var field *fieldweb.Field
+	if deps.Build == build.Property {
+		field, err = serverwire.Field(pool, fieldKey, deps.Data.Files, env[envClinicID])
+		if err != nil {
+			return nil, err
+		}
+	}
+	routes, public, err := serverwire.Portal(pool, fieldKey, "https://"+addr, deps.Settings.Locks, relay, field)
 	if err != nil {
 		return nil, err
 	}

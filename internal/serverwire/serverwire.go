@@ -17,6 +17,7 @@ import (
 	"newmill-platform/internal/authz/pgpolicy"
 	"newmill-platform/internal/careteam"
 	"newmill-platform/internal/careteam/pgcareteam"
+	"newmill-platform/internal/fieldweb"
 	"newmill-platform/internal/identity/keys"
 	"newmill-platform/internal/identity/keys/pgkeys"
 	"newmill-platform/internal/identity/session"
@@ -170,7 +171,7 @@ func ModuleSettings() [][]settings.Def {
 // publicBaseURL is that listener's address as clients reach it; links carry
 // it. locks are the build's locked settings; relay, when not nil, is the
 // video visits' TURN relay.
-func Portal(pool *pgxpool.Pool, fieldKey []byte, publicBaseURL string, locks settings.Locks, relay *turnrelay.Relay) ([]server.ModuleRoute, http.Handler, error) {
+func Portal(pool *pgxpool.Pool, fieldKey []byte, publicBaseURL string, locks settings.Locks, relay *turnrelay.Relay, field *fieldweb.Field) ([]server.ModuleRoute, http.Handler, error) {
 	registry := settings.NewRegistry()
 	for _, defs := range ModuleSettings() {
 		if err := registry.Register(defs...); err != nil {
@@ -233,6 +234,11 @@ func Portal(pool *pgxpool.Pool, fieldKey []byte, publicBaseURL string, locks set
 	}
 	for _, r := range teleRoutes {
 		routes = append(routes, server.ModuleRoute{Pattern: r.Pattern, Handler: r.Handler})
+	}
+	if field != nil {
+		if err := built.Public.Mount(field.Section()); err != nil {
+			return nil, nil, errors.New("field pages")
+		}
 	}
 	return routes, built.Public, nil
 }

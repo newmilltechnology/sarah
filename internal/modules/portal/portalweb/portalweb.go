@@ -56,6 +56,9 @@ type Policy struct {
 	// Camera and Microphone allow the page itself to ask for them.
 	Camera     bool
 	Microphone bool
+	// Geolocation lets the page ask for the device's location (the field
+	// pages stamp a job update with where it was made; Nicky's property scope).
+	Geolocation bool
 	// RatePerMinutePerIP is how many requests one address may make to the
 	// section a minute; zero is DefaultRatePerMinutePerIP.
 	RatePerMinutePerIP int
@@ -83,7 +86,11 @@ func (p Policy) PermissionsPolicy() string {
 	if p.Microphone {
 		mic = "microphone=(self)"
 	}
-	return camera + ", " + mic + ", geolocation=()"
+	geo := "geolocation=()"
+	if p.Geolocation {
+		geo = "geolocation=(self)"
+	}
+	return camera + ", " + mic + ", " + geo
 }
 
 func (p Policy) rate() int {

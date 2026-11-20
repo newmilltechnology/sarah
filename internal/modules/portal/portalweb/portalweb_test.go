@@ -54,6 +54,8 @@ func TestPolicyHeaders(t *testing.T) {
 			"camera=(), microphone=(), geolocation=()"},
 		{Policy{Camera: true}, "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
 			"camera=(self), microphone=(), geolocation=()"},
+		{Policy{Geolocation: true}, "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+			"camera=(), microphone=(), geolocation=(self)"},
 	}
 	for i, c := range cases {
 		s := NewServer(nil)
