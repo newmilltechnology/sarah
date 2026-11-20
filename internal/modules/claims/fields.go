@@ -135,3 +135,19 @@ func RegisterFields() {
 		}
 	}
 }
+
+// LogAllowList returns the log keys this module may emit through
+// phiguard.NewAllowHandler: the coarse labels every log line carries and the
+// P0 fields of the table above, never a P1 or higher field. The caller gets a
+// fresh slice.
+func LogAllowList() []string {
+	keys := []string{"action", "outcome", "code", "tenant_id", "user_id", "object_type", "object_id"}
+	for _, t := range specs {
+		for _, f := range t.fields {
+			if f.class == phiguard.P0 {
+				keys = append(keys, prefix+t.segment+f.name)
+			}
+		}
+	}
+	return keys
+}
