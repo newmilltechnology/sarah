@@ -251,6 +251,9 @@ func (s *setup) install(ctx context.Context) error {
 		return errors.New("write the window settings")
 	}
 
+	if err := s.createServerService(); err != nil {
+		return err
+	}
 	if err := s.recoverySheet(clinicID, fieldKey, backupKey); err != nil {
 		return err
 	}
@@ -415,12 +418,48 @@ func (s *setup) roles(ctx context.Context, superPW, ownerPW, appPW, backupPW str
 	if err := conn.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)`, databaseName).Scan(&dbFound); err != nil {
 		return errors.New("check database")
 	}
-	if !dbFound {
-		if _, err := conn.Exec(ctx, `CREATE DATABASE `+databaseName+` OWNER `+ownerRole); err != nil {
-			return errors.New("create database")
+	if dbFound {
+		// roles runs only on a fresh install (no configuration yet), so a
+		// database already here was left by an install that stopped part
+		// way, whose keys were never saved. It is rebuilt from empty, but
+		// only when every clinic in it is synthetic: real records are never
+		// dropped by setup.
+		real, err := hasRealClinic(ctx, dsn(superRole, superPW, databaseName, s.port))
+		if err != nil {
+			return errors.New("check the unfinished database")
 		}
+		if real {
+			return errors.New("an unfinished database holds a non-synthetic clinic; setup stops and changes nothing")
+		}
+		if _, err := conn.Exec(ctx, `DROP DATABASE `+databaseName+` WITH (FORCE)`); err != nil {
+			return errors.New("clear the unfinished database")
+		}
+		s.step("unfinished database cleared (synthetic only)")
+	}
+	if _, err := conn.Exec(ctx, `CREATE DATABASE `+databaseName+` OWNER `+ownerRole); err != nil {
+		return errors.New("create database")
 	}
 	return nil
+}
+
+// hasRealClinic reports whether the database holds any clinic not marked
+// synthetic. A database with no tenants table yet holds none.
+func hasRealClinic(ctx context.Context, superDSN string) (bool, error) {
+	conn, err := connectRetry(ctx, superDSN)
+	if err != nil {
+		return false, err
+	}
+	defer conn.Close(ctx)
+	var hasTable bool
+	if err := conn.QueryRow(ctx, `SELECT to_regclass('public.tenants') IS NOT NULL`).Scan(&hasTable); err != nil {
+		return false, err
+	}
+	if !hasTable {
+		return false, nil
+	}
+	var real bool
+	err = conn.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tenants WHERE NOT synthetic)`).Scan(&real)
+	return real, err
 }
 
 func migrateAll(ctx context.Context, ownerDSN string) error {
@@ -506,13 +545,8 @@ func (s *setup) serverService() error {
 	if !s.service || s.serverExe == "" {
 		return nil
 	}
-	if err := s.run.Run("sc.exe", "query", serverServiceName); err != nil {
-		bin := `"` + s.serverExe + `" -env "` + s.envPath() + `" -certs "` + filepath.Join(s.dataDir, "certs") + `" -addr ` + ServerAddr
-		if err := s.run.Run("sc.exe", "create", serverServiceName, "binPath=", bin, "start=", "auto",
-			"obj=", serverAccount, "depend=", serviceName, "DisplayName=", "Bedstone server"); err != nil {
-			return errors.New("create the server service")
-		}
-		_ = s.run.Run("sc.exe", "failure", serverServiceName, "reset=", "86400", "actions=", "restart/5000/restart/5000/restart/30000")
+	if err := s.createServerService(); err != nil {
+		return err
 	}
 	for _, secret := range []string{s.envPath(), filepath.Join(s.dataDir, "certs", "key.pem")} {
 		if err := s.run.Run("icacls", secret, "/inheritance:r", "/grant:r",
@@ -707,4 +741,23 @@ func currentSID() string {
 		return ""
 	}
 	return u.Uid
+}
+
+// createServerService creates the BedstoneServer service once. Its virtual
+// account, NT SERVICE\BedstoneServer, exists only once the service does, so
+// this runs before any permission names that account.
+func (s *setup) createServerService() error {
+	if !s.service || s.serverExe == "" {
+		return nil
+	}
+	if s.run.Run("sc.exe", "query", serverServiceName) == nil {
+		return nil
+	}
+	bin := `"` + s.serverExe + `" -env "` + s.envPath() + `" -certs "` + filepath.Join(s.dataDir, "certs") + `" -addr ` + ServerAddr
+	if err := s.run.Run("sc.exe", "create", serverServiceName, "binPath=", bin, "start=", "auto",
+		"obj=", serverAccount, "depend=", serviceName, "DisplayName=", "Bedstone server"); err != nil {
+		return errors.New("create the server service")
+	}
+	_ = s.run.Run("sc.exe", "failure", serverServiceName, "reset=", "86400", "actions=", "restart/5000/restart/5000/restart/30000")
+	return nil
 }

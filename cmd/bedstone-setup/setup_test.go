@@ -258,3 +258,61 @@ func TestInitdbPasswordFileIsOutsideTheAdminFolder(t *testing.T) {
 	}
 	t.Fatal("initdb was not called")
 }
+
+// The service's own account exists only once the service does, so the
+// service is created before the backup folder's rights name it (the second
+// install on Frigg failed there).
+func TestServerServiceIsCreatedBeforeItsAccountIsNamed(t *testing.T) {
+	r := &recordRunner{fail: map[string]bool{"sc.exe query": true}}
+	s := &setup{dataDir: t.TempDir(), service: true, serverExe: `C:\Program Files\Bedstone\bedstone-server.exe`, run: r, out: &bytes.Buffer{},
+		now: time.Now}
+	_ = os.MkdirAll(s.adminDir(), 0o700)
+	if err := s.createServerService(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.recoverySheet("SYNTH", make([]byte, 32), make([]byte, 32)); err != nil {
+		t.Fatal(err)
+	}
+	created, named := -1, -1
+	for i, c := range r.calls {
+		if strings.HasPrefix(c, "sc.exe create BedstoneServer") && created < 0 {
+			created = i
+		}
+		if strings.Contains(c, serverAccount) && strings.HasPrefix(c, "icacls") && named < 0 {
+			named = i
+		}
+	}
+	if created < 0 || named < 0 || created > named {
+		t.Fatalf("created at %d, account named at %d:\n%s", created, named, strings.Join(r.calls, "\n"))
+	}
+}
+
+// An install that stopped part way (no configuration written) is finished
+// by running the installer again: the synthetic database it left is
+// rebuilt from empty under fresh keys.
+func TestRerunAfterAnUnfinishedInstall(t *testing.T) {
+	pg := os.Getenv("NEWMILL_TEST_PG_DIR")
+	if pg == "" {
+		pg = `C:\Program Files\PostgreSQL\18`
+	}
+	if _, err := os.Stat(filepath.Join(pg, "bin", "initdb.exe")); err != nil || testing.Short() {
+		t.Skip("PostgreSQL binaries not found, or short mode")
+	}
+	var out bytes.Buffer
+	s := &setup{pgDir: pg, dataDir: t.TempDir(), port: 54395, run: execRunner{}, out: &out, now: time.Now}
+	t.Cleanup(func() { _ = s.uninstall() })
+	ctx := context.Background()
+	if err := s.install(ctx); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	if err := os.Remove(s.envPath()); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := s.install(ctx); err != nil {
+		t.Fatalf("rerun: %v (%s)", err, out.String())
+	}
+	if !strings.Contains(out.String(), "unfinished database cleared") || !strings.Contains(out.String(), "installed") {
+		t.Fatalf("rerun steps = %s", out.String())
+	}
+}
