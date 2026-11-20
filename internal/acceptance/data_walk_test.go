@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"newmill-platform/client/coreclient"
 	"newmill-platform/internal/allmigrations"
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/audit/pgstore"
@@ -167,6 +168,38 @@ func TestDataWalkOverPostgres(t *testing.T) {
 	must(http.StatusOK, http.MethodPost, "/v1/appointments/"+apptID+"/cancel", adminTok, nil)
 	if out := must(http.StatusOK, http.MethodGet, "/v1/appointment-types", clinTok, nil); !strings.Contains(string(out), typeID) {
 		t.Fatalf("types = %s", out)
+	}
+
+	// The window's own client speaks the same wire forms.
+	cc, err := coreclient.New(srv.URL, srv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock.Add(31 * time.Second)
+	if _, err := cc.Login(ctx, tenantID, clin.email, pw); err != nil {
+		t.Fatalf("coreclient Login: %v", err)
+	}
+	f.secret = clin.secret
+	if err := cc.VerifyMFA(ctx, f.otpCode(t)); err != nil {
+		t.Fatalf("coreclient VerifyMFA: %v", err)
+	}
+	if list, err := cc.Clients(ctx); err != nil || len(list) != 1 || list[0].ID != clientID {
+		t.Fatalf("coreclient Clients = %v, %v", list, err)
+	}
+	if rec, err := cc.GetClient(ctx, clientID); err != nil || rec.Pronouns != "SYNTH they" || rec.DateOfBirth != "1988-01-15" {
+		t.Fatalf("coreclient GetClient = %v", err)
+	}
+	if ns, err := cc.Notes(ctx, clientID); err != nil || len(ns) != 2 || ns[1].AmendsNoteID != noteID {
+		t.Fatalf("coreclient Notes = %d, %v", len(ns), err)
+	}
+	if team, err := cc.CareTeam(ctx, clientID); err != nil || len(team) != 1 || team[0].ClinicianID != clin.id || team[0].Pending {
+		t.Fatalf("coreclient CareTeam = %v, %v", team, err)
+	}
+	if sched, err := cc.ScheduleRange(ctx, "", start.Add(-time.Hour), start.Add(5*time.Hour)); err != nil || len(sched.Appointments) != 1 || sched.Appointments[0].ClientID != clientID {
+		t.Fatalf("coreclient ScheduleRange = %v, %v", sched, err)
+	}
+	if types, err := cc.AppointmentTypes(ctx); err != nil || len(types) != 1 || types[0].Minutes != 50 {
+		t.Fatalf("coreclient AppointmentTypes = %v, %v", types, err)
 	}
 
 	events, err := pgstore.New(pool).All(ctx, tenantID)
