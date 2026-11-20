@@ -38,6 +38,7 @@ type Staff struct {
 	hub     *Hub
 	baseURL string
 	ice     []ICEServer
+	source  ICESource
 	poll    time.Duration
 }
 
@@ -78,7 +79,8 @@ type visitJSON struct {
 }
 
 func (s *Staff) view(v telehealth.Visit) visitJSON {
-	return visitJSON{ID: v.ID, AppointmentID: v.AppointmentID, Status: string(v.Status), ICEServers: s.ice}
+	return visitJSON{ID: v.ID, AppointmentID: v.AppointmentID, Status: string(v.Status),
+		ICEServers: iceFor(s.ice, s.source, v.ID, telehealth.ClinicianRole)}
 }
 
 // fail maps a service error to its status and code; the body never holds
@@ -130,6 +132,10 @@ func (s *Staff) get(w http.ResponseWriter, r *http.Request, a authz.Actor) {
 	}
 	writeJSON(w, http.StatusOK, s.view(v))
 }
+
+// SetICE has the routes make each visit's ICE servers with src. Call it
+// before serving.
+func (s *Staff) SetICE(src ICESource) { s.source = src }
 
 // find returns the open visit of ?appointment_id=, for its own clinician.
 func (s *Staff) find(w http.ResponseWriter, r *http.Request, a authz.Actor) {

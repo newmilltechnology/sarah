@@ -41,6 +41,7 @@ import (
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/modules/scheduling/slots"
 	"newmill-platform/internal/modules/telehealth"
+	"newmill-platform/internal/modules/telehealth/turnrelay"
 	"newmill-platform/internal/notify/reminderjob"
 	"newmill-platform/internal/notify/reminders"
 	"newmill-platform/internal/server"
@@ -161,8 +162,9 @@ func ModuleSettings() [][]settings.Def {
 // server.Deps.Data.Modules, and the handler of its own public listener.
 // Telehealth's clinician routes and client video page ride along with it.
 // publicBaseURL is that listener's address as clients reach it; links carry
-// it. locks are the build's locked settings.
-func Portal(pool *pgxpool.Pool, fieldKey []byte, publicBaseURL string, locks settings.Locks) ([]server.ModuleRoute, http.Handler, error) {
+// it. locks are the build's locked settings; relay, when not nil, is the
+// video visits' TURN relay.
+func Portal(pool *pgxpool.Pool, fieldKey []byte, publicBaseURL string, locks settings.Locks, relay *turnrelay.Relay) ([]server.ModuleRoute, http.Handler, error) {
 	registry := settings.NewRegistry()
 	for _, defs := range ModuleSettings() {
 		if err := registry.Register(defs...); err != nil {
@@ -212,7 +214,7 @@ func Portal(pool *pgxpool.Pool, fieldKey []byte, publicBaseURL string, locks set
 	if err != nil {
 		return nil, nil, errors.New("portal")
 	}
-	teleRoutes, teleSection, err := Telehealth(pool, appts, publicBaseURL, locks)
+	teleRoutes, teleSection, err := Telehealth(pool, appts, publicBaseURL, locks, relay)
 	if err != nil {
 		return nil, nil, errors.New("telehealth")
 	}

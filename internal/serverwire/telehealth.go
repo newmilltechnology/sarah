@@ -15,6 +15,7 @@ import (
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/schedpg"
 	"newmill-platform/internal/modules/telehealth"
+	"newmill-platform/internal/modules/telehealth/turnrelay"
 	"newmill-platform/internal/modules/telehealth/visitpg"
 	"newmill-platform/internal/modules/telehealth/visitsvc"
 	"newmill-platform/internal/modules/telehealth/visitweb"
@@ -78,7 +79,7 @@ func portalShell(w http.ResponseWriter, status int, title string, main template.
 // page, a section for the portal's public listener. appts is the Scheduling
 // store; publicBaseURL is the portal listener's address as clients reach it;
 // locks are the build's locked settings. Both sides share one signaling hub.
-func Telehealth(pool tenancy.Pool, appts appointmentGetter, publicBaseURL string, locks settings.Locks) ([]visitweb.StaffRoute, portalweb.Section, error) {
+func Telehealth(pool tenancy.Pool, appts appointmentGetter, publicBaseURL string, locks settings.Locks, relay *turnrelay.Relay) ([]visitweb.StaffRoute, portalweb.Section, error) {
 	registry := settings.NewRegistry()
 	for _, defs := range ModuleSettings() {
 		if err := registry.Register(defs...); err != nil {
@@ -100,7 +101,7 @@ func Telehealth(pool tenancy.Pool, appts appointmentGetter, publicBaseURL string
 		return nil, portalweb.Section{}, errors.New("telehealth service")
 	}
 	hub := visitweb.NewHub()
-	// No STUN or TURN server yet: the relay waits on pion/turn (D3).
+	// The relay, when the server runs one, is handed to both sides below.
 	public, err := visitweb.New(svc, store, hub, portalShell, nil, time.Now)
 	if err != nil {
 		return nil, portalweb.Section{}, errors.New("telehealth page")
@@ -108,6 +109,14 @@ func Telehealth(pool tenancy.Pool, appts appointmentGetter, publicBaseURL string
 	staff, err := visitweb.NewStaff(svc, store, hub, publicBaseURL, nil)
 	if err != nil {
 		return nil, portalweb.Section{}, errors.New("telehealth staff routes")
+	}
+	if relay != nil {
+		src := func(id string, role telehealth.Role) []visitweb.ICEServer {
+			c := relay.For(id, string(role))
+			return []visitweb.ICEServer{{URLs: c.URLs, Username: c.Username, Credential: c.Credential}}
+		}
+		public.SetICE(src)
+		staff.SetICE(src)
 	}
 	return staff.Routes(), portalweb.Section{Prefix: visitweb.Prefix, Handler: public, Policy: telehealthPolicy}, nil
 }

@@ -111,7 +111,7 @@ func run(ctx context.Context, opts options) error {
 		deps.Backup = bm
 		go server.NightlyBackup(ctx, deps, m[envClinicID])
 	}
-	portalSrv, err := portalListener(m, pool, &deps, cfg.FieldKey)
+	portalSrv, err := portalListener(ctx, m, pool, &deps, cfg.FieldKey)
 	if err != nil {
 		return errors.New("portal")
 	}

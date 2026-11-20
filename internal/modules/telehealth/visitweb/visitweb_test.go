@@ -358,3 +358,39 @@ func TestEventsNeedSession(t *testing.T) {
 		t.Fatalf("%d", rec.Code)
 	}
 }
+
+func TestICESourceGivesEachSideItsOwn(t *testing.T) {
+	r := newRig(t)
+	var asked []string
+	src := func(visitID string, role telehealth.Role) []ICEServer {
+		asked = append(asked, visitID+"/"+string(role))
+		return []ICEServer{{URLs: []string{"turn:203.0.113.7:3478?transport=udp"}, Username: "SYNTH-" + string(role), Credential: "SYNTH-pw"}}
+	}
+	r.h.SetICE(src)
+	body := `{"link":"` + link(r.opened.ClientSecret) + `"}`
+	rec := r.do("POST", Prefix+"join", body, jsonHdr, nil)
+	var st state
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil || len(st.ICEServers) != 1 || st.ICEServers[0].Username != "SYNTH-client" {
+		t.Fatalf("join state %+v %v", st, err)
+	}
+	me := r.do("GET", Prefix+"me", "", nil, rec.Result().Cookies()[0])
+	if err := json.Unmarshal(me.Body.Bytes(), &st); err != nil || len(st.ICEServers) != 1 || st.ICEServers[0].Username != "SYNTH-client" {
+		t.Fatalf("me state %+v %v", st, err)
+	}
+	s := r.staff(t)
+	s.SetICE(src)
+	got := staffDo(s, clinicianActor(), "GET", "/v1/telehealth/visits/"+r.opened.Visit.ID, "")
+	if !strings.Contains(got.Body.String(), `"username":"SYNTH-clinician"`) {
+		t.Fatalf("staff view: %s", got.Body.String())
+	}
+	want := r.opened.Visit.ID + "/client"
+	if len(asked) != 3 || asked[0] != want || asked[1] != want || asked[2] != r.opened.Visit.ID+"/clinician" {
+		t.Fatalf("asked %q", asked)
+	}
+	// A source that gives nothing still gives a list.
+	r.h.SetICE(func(string, telehealth.Role) []ICEServer { return nil })
+	me = r.do("GET", Prefix+"me", "", nil, rec.Result().Cookies()[0])
+	if !strings.Contains(me.Body.String(), `"iceServers":[]`) {
+		t.Fatalf("nil source: %s", me.Body.String())
+	}
+}

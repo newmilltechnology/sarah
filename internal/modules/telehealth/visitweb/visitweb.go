@@ -80,6 +80,11 @@ type ICEServer struct {
 	Credential string   `json:"credential,omitempty"`
 }
 
+// ICESource makes the STUN and TURN servers for one side of one visit, with
+// credentials of their own. It is optional; without it the fixed list is
+// used.
+type ICESource func(visitID string, role telehealth.Role) []ICEServer
+
 // Handler serves the client's visit page and signaling.
 type Handler struct {
 	joiner   Joiner
@@ -87,6 +92,7 @@ type Handler struct {
 	hub      *Hub
 	shell    ShellFunc
 	ice      []ICEServer
+	source   ICESource
 	clock    func() time.Time
 	sessions *sessions
 	script   []byte
@@ -186,12 +192,25 @@ type state struct {
 	ICEServers []ICEServer     `json:"iceServers"`
 }
 
-func (h *Handler) state(role telehealth.Role, st telehealth.Status) state {
-	ice := h.ice
-	if ice == nil {
-		ice = []ICEServer{}
+// SetICE has the handler make each visit's ICE servers with src. Call it
+// before serving.
+func (h *Handler) SetICE(src ICESource) { h.source = src }
+
+func (h *Handler) state(visitID string, role telehealth.Role, st telehealth.Status) state {
+	return state{Role: role, Status: string(st), ICEServers: iceFor(h.ice, h.source, visitID, role)}
+}
+
+// iceFor is the visit's ICE servers: from src when there is one, else the
+// fixed list; never nil.
+func iceFor(fixed []ICEServer, src ICESource, visitID string, role telehealth.Role) []ICEServer {
+	out := fixed
+	if src != nil {
+		out = src(visitID, role)
 	}
-	return state{Role: role, Status: string(st), ICEServers: ice}
+	if out == nil {
+		out = []ICEServer{}
+	}
+	return out
 }
 
 func (h *Handler) join(w http.ResponseWriter, r *http.Request) {
@@ -225,7 +244,7 @@ func (h *Handler) join(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: CookieName, Value: v, Path: Prefix, MaxAge: int(SessionTTL / time.Second),
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
-	writeJSON(w, http.StatusOK, h.state(j.Role, j.Visit.Status))
+	writeJSON(w, http.StatusOK, h.state(j.Visit.ID, j.Role, j.Visit.Status))
 }
 
 // current returns the request's session and its visit, or false.
@@ -251,7 +270,7 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no session", http.StatusUnauthorized)
 		return
 	}
-	writeJSON(w, http.StatusOK, h.state(sess.role, v.Status))
+	writeJSON(w, http.StatusOK, h.state(v.ID, sess.role, v.Status))
 }
 
 func (h *Handler) signal(w http.ResponseWriter, r *http.Request) {
