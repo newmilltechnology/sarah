@@ -351,3 +351,35 @@ func TestKeysPageAndSessionLoss(t *testing.T) {
 		t.Fatal("the window stayed signed in after the session ended")
 	}
 }
+
+func (f *fakeAPI) Backup(ctx context.Context) (coreclient.BackupStatus, error) {
+	return coreclient.BackupStatus{Dir: `C:\ProgramData\Bedstone\backups`, IsDefault: true, Copies: []string{"2026-11-20 08:00 (UTC)"}}, nil
+}
+func (f *fakeAPI) BackupNow(ctx context.Context) (coreclient.BackupStatus, error) {
+	f.log("backupnow")
+	return f.Backup(ctx)
+}
+func (f *fakeAPI) SetBackupFolder(ctx context.Context, dir string) (coreclient.BackupStatus, error) {
+	f.log("folder:" + dir)
+	return coreclient.BackupStatus{Dir: dir}, nil
+}
+
+func TestBackupPage(t *testing.T) {
+	h, f := signedIn(t, "admin")
+	body := send(h, http.MethodGet, "/backup", nil).Body.String()
+	if !strings.Contains(body, "this computer's own disk") || !strings.Contains(body, "1 of 14") {
+		t.Fatalf("backup page = %s", body)
+	}
+	send(h, http.MethodPost, "/backup", url.Values{"action": {"now"}})
+	body = send(h, http.MethodPost, "/backup", url.Values{"action": {"folder"}, "dir": {`E:\SYNTH`}}).Body.String()
+	if strings.Contains(body, "own disk") || !strings.Contains(strings.Join(f.calls, ","), `folder:E:\SYNTH`) || !strings.Contains(strings.Join(f.calls, ","), "backupnow") {
+		t.Fatalf("calls = %v", f.calls)
+	}
+	hc, _ := signedIn(t, "clinician")
+	if rec := send(hc, http.MethodGet, "/backup", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("a clinician reached the backup page: %d", rec.Code)
+	}
+	if strings.Contains(send(hc, http.MethodGet, "/", nil).Body.String(), `href="/backup"`) {
+		t.Fatal("a clinician was shown the Backup link")
+	}
+}

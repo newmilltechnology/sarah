@@ -44,7 +44,7 @@ VIAddVersionKey "LegalCopyright" "New Mill Technology"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Bedstone (synthetic data)"
 !define MUI_WELCOMEPAGE_TEXT "This installs Bedstone with its own private database on this computer.$\r$\n$\r$\nThis build holds synthetic data only. Do not enter real client information.$\r$\n$\r$\nSetup takes a minute or two."
-!define MUI_FINISHPAGE_TEXT "Bedstone is installed.$\r$\n$\r$\nThe sign-in details for the synthetic clinic are in:$\r$\nC:\ProgramData\Bedstone\synthetic-logins.txt"
+!define MUI_FINISHPAGE_TEXT "Bedstone is installed.$\r$\n$\r$\nThe sign-in details for the synthetic clinic are in:$\r$\nC:\ProgramData\Bedstone\synthetic-logins.txt$\r$\n$\r$\nPrint the recovery sheet now, lock it away, then delete the file (administrators only):$\r$\nC:\ProgramData\Bedstone\admin\recovery-sheet.txt$\r$\n$\r$\nThen choose a backup folder in Bedstone (Backup page, as the admin)."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Bedstone.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Open Bedstone"
 !define MUI_FINISHPAGE_SHOWREADME "C:\ProgramData\Bedstone\synthetic-logins.txt"

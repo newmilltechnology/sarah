@@ -12,6 +12,7 @@ import (
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
+	"newmill-platform/internal/backup"
 	"newmill-platform/internal/fieldcrypt"
 	"newmill-platform/internal/identity/keys"
 	"newmill-platform/internal/identity/password"
@@ -51,6 +52,9 @@ type Deps struct {
 	// 673). It runs after each care-team change and view; a record it
 	// cannot move stays pending and is retried on the next.
 	Relay *audit.Relay
+	// Backup runs and reports the encrypted copies (backup.go); nil leaves
+	// the backup routes unmounted.
+	Backup *backup.Manager
 }
 
 type server struct {
@@ -76,6 +80,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /v1/admin/switches", s.handleSwitchesPost)
 	s.keyRoutes(mux)
 	s.dataRoutes(mux)
+	s.backupRoutes(mux)
 	mux.HandleFunc("/", s.handleNotFound)
 	return mux
 }

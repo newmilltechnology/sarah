@@ -56,3 +56,20 @@ func TestKeyRelyingPartyBuilds(t *testing.T) {
 		t.Fatalf("NewRelyingParty: %v", err)
 	}
 }
+
+func TestBackupManagerNeedsEveryKey(t *testing.T) {
+	if _, ok := backupManager(map[string]string{}); ok {
+		t.Fatal("a development configuration got backups")
+	}
+	env := map[string]string{
+		envBackupKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", envPgBin: `C:\pg\bin`,
+		envBackupDSN: "postgres://o@127.0.0.1/b", envDataDir: t.TempDir(), envClinicID: "SYNTH",
+	}
+	if _, ok := backupManager(env); !ok {
+		t.Fatal("a full configuration got no backups")
+	}
+	env[envBackupKey] = "short"
+	if _, ok := backupManager(env); ok {
+		t.Fatal("a bad key was accepted")
+	}
+}

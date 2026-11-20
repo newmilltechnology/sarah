@@ -323,3 +323,36 @@ func (c *Client) Keys(ctx context.Context) ([]KeyInfo, error) {
 func (c *Client) RemoveKey(ctx context.Context, id string) error {
 	return c.call(ctx, http.MethodPost, "/v1/keys/remove", map[string]string{"id": id}, nil, nil)
 }
+
+// BackupResult is the outcome of one backup run.
+type BackupResult struct {
+	At   time.Time `json:"at"`
+	File string    `json:"file"`
+	OK   bool      `json:"ok"`
+}
+
+// BackupStatus is the admin's view of backups: no key, no connection.
+type BackupStatus struct {
+	Dir       string        `json:"dir"`
+	IsDefault bool          `json:"is_default"`
+	Last      *BackupResult `json:"last"`
+	Copies    []string      `json:"copies"`
+}
+
+// Backup reports the backup folder, the last run and the copies (admin).
+func (c *Client) Backup(ctx context.Context) (BackupStatus, error) {
+	var out BackupStatus
+	return out, c.call(ctx, http.MethodGet, "/v1/admin/backup", nil, nil, &out)
+}
+
+// BackupNow makes a copy now (admin).
+func (c *Client) BackupNow(ctx context.Context) (BackupStatus, error) {
+	var out BackupStatus
+	return out, c.call(ctx, http.MethodPost, "/v1/admin/backup/now", nil, nil, &out)
+}
+
+// SetBackupFolder chooses where copies go (admin).
+func (c *Client) SetBackupFolder(ctx context.Context, dir string) (BackupStatus, error) {
+	var out BackupStatus
+	return out, c.call(ctx, http.MethodPost, "/v1/admin/backup/folder", map[string]string{"dir": dir}, nil, &out)
+}

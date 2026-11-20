@@ -62,6 +62,9 @@ type liveAPI interface {
 	KeyRegisterFinish(ctx context.Context, name string, credential json.RawMessage) (string, error)
 	Keys(ctx context.Context) ([]coreclient.KeyInfo, error)
 	RemoveKey(ctx context.Context, id string) error
+	Backup(ctx context.Context) (coreclient.BackupStatus, error)
+	BackupNow(ctx context.Context) (coreclient.BackupStatus, error)
+	SetBackupFolder(ctx context.Context, dir string) (coreclient.BackupStatus, error)
 }
 
 var _ liveAPI = (*coreclient.Client)(nil)
@@ -368,6 +371,8 @@ func (h *liveHandler) signedIn(w http.ResponseWriter, r *http.Request) {
 		h.schedulePage(w, r)
 	case strings.HasPrefix(path, "/appointments/") && r.Method == http.MethodPost:
 		h.appointmentAction(w, r, strings.TrimPrefix(path, "/appointments/"))
+	case path == "/backup":
+		h.backupPage(w, r)
 	case path == "/keys":
 		h.keysPage(w, r, "", "")
 	case strings.HasPrefix(path, "/keys/") && r.Method == http.MethodPost:
@@ -848,4 +853,50 @@ func (h *liveHandler) keyAction(w http.ResponseWriter, r *http.Request, action s
 	default:
 		writePlain(w, http.StatusNotFound, "not found\n")
 	}
+}
+
+// --- backup (admin).
+
+func (h *liveHandler) backupPage(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	_, me := h.state()
+	if me.Role != "admin" {
+		writePlain(w, http.StatusNotFound, "not found\n")
+		return
+	}
+	var (
+		st     coreclient.BackupStatus
+		err    error
+		notice string
+	)
+	if r.Method == http.MethodPost {
+		if perr := r.ParseForm(); perr != nil {
+			writePlain(w, http.StatusBadRequest, "bad request\n")
+			return
+		}
+		switch r.FormValue("action") {
+		case "now":
+			st, err = h.api.BackupNow(ctx)
+			notice = "Backup made."
+		case "folder":
+			st, err = h.api.SetBackupFolder(ctx, strings.TrimSpace(r.FormValue("dir")))
+			notice = "Backup folder saved."
+		default:
+			writePlain(w, http.StatusBadRequest, "bad request\n")
+			return
+		}
+		if err != nil {
+			if h.signedOutOn(err) {
+				redirect(w, "/signin")
+				return
+			}
+			st, _ = h.api.Backup(ctx)
+			h.render(w, r, "backup", pageView{Title: "Backup", Me: me, Nav: "backup", Error: friendly(err), Data: st})
+			return
+		}
+	} else if st, err = h.api.Backup(ctx); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	h.render(w, r, "backup", pageView{Title: "Backup", Me: me, Nav: "backup", Notice: notice, Data: st})
 }

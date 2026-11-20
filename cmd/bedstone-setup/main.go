@@ -2,17 +2,20 @@
 // installer: a private PostgreSQL 18 cluster (the bundled EnterpriseDB
 // binaries) listening on 127.0.0.1 only, as the Windows service BedstoneDB,
 // with Bedstone's roles, database and every migration; the server's
-// configuration and TLS certificate; and, on a first install, one synthetic
-// clinic to try. The installer runs it elevated. It prints step names only,
-// never a password, key or connection string.
+// configuration, TLS certificate and its own service; the backup folder and
+// the recovery sheet; and, on a first install, one synthetic clinic to try.
+// The installer runs it elevated. It prints step names only, never a
+// password, key or connection string.
 //
-//	bedstone-setup install   -pg <bundled pgsql dir> -data <data dir>
-//	bedstone-setup uninstall -pg <bundled pgsql dir> -data <data dir>
+//	bedstone-setup install   -pg DIR -data DIR -server EXE
+//	bedstone-setup uninstall -pg DIR -data DIR
+//	bedstone-setup restore   -pg DIR -data DIR -file COPY [-recovery SHEET]
 //
 // install is safe to run again: when the data directory already holds a
 // configuration it only starts the database and applies any new migrations,
-// so an upgrade keeps every record. uninstall stops and removes the service
-// and leaves the data directory in place.
+// so an upgrade keeps every record. uninstall stops and removes the services
+// and leaves the data directory in place. restore puts an encrypted copy
+// back; with the recovery sheet it works on a new machine.
 package main
 
 import (
@@ -24,7 +27,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: bedstone-setup install|uninstall -pg DIR -data DIR")
+		fmt.Fprintln(os.Stderr, "usage: bedstone-setup install|uninstall|restore -pg DIR -data DIR")
 		os.Exit(2)
 	}
 	fs := flag.NewFlagSet(os.Args[1], flag.ContinueOnError)
@@ -33,8 +36,10 @@ func main() {
 	service := fs.Bool("service", true, "run PostgreSQL as the BedstoneDB Windows service; false starts it with pg_ctl (tests)")
 	port := fs.Int("port", defaultPort, "the PostgreSQL port on 127.0.0.1")
 	server := fs.String("server", "", "the installed bedstone-server.exe, run as the BedstoneServer service")
+	file := fs.String("file", "", "restore: the backup copy (.bsbk)")
+	recovery := fs.String("recovery", "", "restore: the recovery sheet, on a new machine")
 	if err := fs.Parse(os.Args[2:]); err != nil || *pg == "" || *data == "" {
-		fmt.Fprintln(os.Stderr, "usage: bedstone-setup install|uninstall -pg DIR -data DIR")
+		fmt.Fprintln(os.Stderr, "usage: bedstone-setup install|uninstall|restore -pg DIR -data DIR")
 		os.Exit(2)
 	}
 	s := &setup{pgDir: *pg, dataDir: *data, service: *service, serverExe: *server, port: *port, run: execRunner{}, out: os.Stdout}
@@ -44,8 +49,14 @@ func main() {
 		err = s.install(context.Background())
 	case "uninstall":
 		err = s.uninstall()
+	case "restore":
+		if *file == "" {
+			fmt.Fprintln(os.Stderr, "usage: bedstone-setup restore -pg DIR -data DIR -file COPY [-recovery SHEET]")
+			os.Exit(2)
+		}
+		err = s.restore(context.Background(), *file, *recovery)
 	default:
-		fmt.Fprintln(os.Stderr, "usage: bedstone-setup install|uninstall -pg DIR -data DIR")
+		fmt.Fprintln(os.Stderr, "usage: bedstone-setup install|uninstall|restore -pg DIR -data DIR")
 		os.Exit(2)
 	}
 	if err != nil {

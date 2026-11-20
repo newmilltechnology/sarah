@@ -21,6 +21,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"newmill-platform/internal/allmigrations"
+	"newmill-platform/internal/audit"
+	"newmill-platform/internal/audit/pgstore"
+	"newmill-platform/internal/backup"
 	"newmill-platform/internal/config"
 	"newmill-platform/internal/devcert"
 	"newmill-platform/internal/migrate"
@@ -33,6 +36,7 @@ const (
 	databaseName = "bedstone"
 	ownerRole    = "newmill_owner"
 	appRole      = "newmill_app"
+	backupRole   = "newmill_backup"
 	superRole    = "postgres"
 
 	envFile    = "bedstone.env"
@@ -45,9 +49,13 @@ const (
 
 	// EnvOwnerDSN, EnvClinicID and EnvCerts are the keys bedstone.env adds
 	// to the server's own.
-	EnvOwnerDSN = "NEWMILL_OWNER_DB_DSN"
-	EnvClinicID = "NEWMILL_CLINIC_ID"
-	EnvCerts    = "NEWMILL_CERTS"
+	EnvOwnerDSN  = "NEWMILL_OWNER_DB_DSN"
+	EnvClinicID  = "NEWMILL_CLINIC_ID"
+	EnvCerts     = "NEWMILL_CERTS"
+	EnvBackupKey = "NEWMILL_BACKUP_KEY"
+	EnvPgBin     = "NEWMILL_PG_BIN"
+	EnvDataDir   = "NEWMILL_DATA_DIR"
+	EnvBackupDSN = "NEWMILL_BACKUP_DB_DSN"
 
 	// SIDs, so the ACLs hold on any Windows language.
 	sidNetworkService = "*S-1-5-20"
@@ -125,13 +133,17 @@ func confText(port int) string {
 }
 
 // envText is bedstone.env.
-func envText(appDSN, ownerDSN string, fieldKey []byte, clinicID, certs string) string {
+func envText(appDSN, ownerDSN string, fieldKey []byte, clinicID, certs string, backupKey []byte, pgBin, dataDir, backupDSN string) string {
 	return strings.Join([]string{
 		config.EnvDBDSN + "=" + appDSN,
 		EnvOwnerDSN + "=" + ownerDSN,
 		config.EnvFieldKey + "=" + base64.StdEncoding.EncodeToString(fieldKey),
 		EnvClinicID + "=" + clinicID,
 		EnvCerts + "=" + certs,
+		EnvBackupKey + "=" + base64.StdEncoding.EncodeToString(backupKey),
+		EnvPgBin + "=" + pgBin,
+		EnvDataDir + "=" + dataDir,
+		EnvBackupDSN + "=" + backupDSN,
 	}, "\n") + "\n"
 }
 
@@ -179,7 +191,15 @@ func (s *setup) install(ctx context.Context) error {
 	if _, err := rand.Read(fieldKey); err != nil {
 		return errors.New("generate field key")
 	}
-	if err := s.roles(ctx, superPW, ownerPW, appPW); err != nil {
+	backupKey := make([]byte, 32)
+	if _, err := rand.Read(backupKey); err != nil {
+		return errors.New("generate backup key")
+	}
+	backupPW, err := hexSecret()
+	if err != nil {
+		return errors.New("generate passwords")
+	}
+	if err := s.roles(ctx, superPW, ownerPW, appPW, backupPW); err != nil {
 		return err
 	}
 	ownerDSN := dsn(ownerRole, ownerPW, databaseName, s.port)
@@ -221,9 +241,13 @@ func (s *setup) install(ctx context.Context) error {
 		return errors.New("write the window settings")
 	}
 
+	if err := s.recoverySheet(clinicID, fieldKey, backupKey); err != nil {
+		return err
+	}
+
 	// The configuration is written last: its presence means a finished
 	// install.
-	if err := writeNewFile(s.envPath(), envText(appDSN, ownerDSN, fieldKey, clinicID, certs), 0o644); err != nil {
+	if err := writeNewFile(s.envPath(), envText(appDSN, ownerDSN, fieldKey, clinicID, certs, backupKey, s.bin(""), s.dataDir, dsn(backupRole, backupPW, databaseName, s.port)), 0o644); err != nil {
 		return errors.New("write the configuration")
 	}
 	if err := s.serverService(); err != nil {
@@ -319,7 +343,7 @@ func connectRetry(ctx context.Context, url string) (*pgx.Conn, error) {
 
 // roles creates (or resets the passwords of) Bedstone's two roles and its
 // database.
-func (s *setup) roles(ctx context.Context, superPW, ownerPW, appPW string) error {
+func (s *setup) roles(ctx context.Context, superPW, ownerPW, appPW, backupPW string) error {
 	conn, err := connectRetry(ctx, dsn(superRole, superPW, "postgres", s.port))
 	if err != nil {
 		return errors.New("connect as the database superuser")
@@ -341,6 +365,22 @@ func (s *setup) roles(ctx context.Context, superPW, ownerPW, appPW string) error
 		}
 	}
 	_, _ = conn.Exec(ctx, `GRANT `+appRole+` TO `+ownerRole)
+	// The backup role reads everything and writes nothing: pg_dump must see
+	// every clinic's rows, which forced row security hides from the owner.
+	var backupFound bool
+	if err := conn.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)`, backupRole).Scan(&backupFound); err != nil {
+		return errors.New("check roles")
+	}
+	verb := "CREATE"
+	if backupFound {
+		verb = "ALTER"
+	}
+	if _, err := conn.Exec(ctx, verb+` ROLE `+backupRole+` LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE BYPASSRLS PASSWORD '`+backupPW+`'`); err != nil {
+		return errors.New("create the backup role")
+	}
+	if _, err := conn.Exec(ctx, `GRANT pg_read_all_data TO `+backupRole); err != nil {
+		return errors.New("grant the backup role")
+	}
 	var dbFound bool
 	if err := conn.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)`, databaseName).Scan(&dbFound); err != nil {
 		return errors.New("check database")
@@ -452,5 +492,180 @@ func (s *setup) serverService() error {
 	}
 	_ = s.run.Run("sc.exe", "start", serverServiceName)
 	s.step("server service running")
+	return nil
+}
+
+const recoveryFile = "recovery-sheet.txt"
+
+// recoverySheet writes the one-page sheet with the two keys a restore on a
+// new machine needs, in the admin folder (administrators and SYSTEM only).
+// Print it, lock it away, then delete the file.
+func (s *setup) recoverySheet(clinicID string, fieldKey, backupKey []byte) error {
+	text := strings.Join([]string{
+		"BEDSTONE RECOVERY SHEET (synthetic-data build)",
+		"Print this page, keep it locked away, then delete this file.",
+		"Without both keys a backup cannot be restored and session notes cannot be read.",
+		"",
+		"clinic: " + clinicID,
+		"backup key: " + base64.StdEncoding.EncodeToString(backupKey),
+		"field key: " + base64.StdEncoding.EncodeToString(fieldKey),
+		"made: " + s.now().UTC().Format("2006-01-02 15:04") + " UTC",
+		"",
+		"Restore on this or a new machine (as an administrator, after installing Bedstone):",
+		`  "C:\Program Files\Bedstone\bedstone-setup.exe" restore -pg "C:\Program Files\Bedstone\pgsql" -data "C:\ProgramData\Bedstone" -file <copy.bsbk> -recovery <this sheet as a text file>`,
+		"",
+	}, "\r\n")
+	path := filepath.Join(s.adminDir(), recoveryFile)
+	_ = os.Remove(path)
+	if err := writeNewFile(path, text, 0o600); err != nil {
+		return errors.New("write the recovery sheet")
+	}
+	// The backup folder and its settings: the server's own account writes
+	// them; ordinary users cannot open them.
+	backups := filepath.Join(s.dataDir, "backups")
+	if err := os.MkdirAll(backups, 0o700); err != nil {
+		return errors.New("create the backup folder")
+	}
+	if s.service && s.serverExe != "" {
+		if err := s.run.Run("icacls", backups, "/inheritance:r", "/grant:r",
+			sidAdministrators+":(OI)(CI)F", sidSystem+":(OI)(CI)F", serverAccount+":(OI)(CI)M"); err != nil {
+			return errors.New("protect the backup folder")
+		}
+	}
+	return nil
+}
+
+// readRecovery reads the backup and field keys from a recovery sheet.
+func readRecovery(path string) (backupKey, fieldKey []byte, err error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, errors.New("read the recovery sheet")
+	}
+	for _, line := range strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "backup key: "):
+			backupKey, _ = base64.StdEncoding.DecodeString(strings.TrimPrefix(line, "backup key: "))
+		case strings.HasPrefix(line, "field key: "):
+			fieldKey, _ = base64.StdEncoding.DecodeString(strings.TrimPrefix(line, "field key: "))
+		}
+	}
+	if len(backupKey) != 32 || len(fieldKey) != 32 {
+		return nil, nil, errors.New("the recovery sheet does not hold both keys")
+	}
+	return backupKey, fieldKey, nil
+}
+
+// restore puts a copy back: the server service is stopped, the copy is
+// restored in one transaction, the configuration takes the sheet's keys
+// when one is given (a new machine), the clinic is read back from the
+// restored database, the restore is audited, and the server starts again.
+func (s *setup) restore(ctx context.Context, file, recovery string) error {
+	if s.now == nil {
+		s.now = time.Now
+	}
+	env, err := config.Load(s.envPath())
+	if err != nil || env[EnvOwnerDSN] == "" {
+		return errors.New("Bedstone is not installed here; install it first")
+	}
+	backupKey, _ := base64.StdEncoding.DecodeString(env[EnvBackupKey])
+	fieldKey, _ := base64.StdEncoding.DecodeString(env[config.EnvFieldKey])
+	if recovery != "" {
+		if backupKey, fieldKey, err = readRecovery(recovery); err != nil {
+			return err
+		}
+	}
+	if len(backupKey) != 32 {
+		return errors.New("no backup key; pass -recovery with the recovery sheet")
+	}
+	if s.service {
+		_ = s.run.Run("sc.exe", "stop", serverServiceName)
+		time.Sleep(2 * time.Second)
+	}
+	if err := s.start(); err != nil {
+		return err
+	}
+	// A restore writes into tables under forced row security and sets their
+	// owners, so it runs as the database superuser (administrators only).
+	superPW, err := os.ReadFile(s.superFile())
+	if err != nil {
+		return errors.New("read the superuser file (run as an administrator)")
+	}
+	cfg := backup.Config{PgBin: s.bin(""), OwnerDSN: dsn(superRole, strings.TrimSpace(string(superPW)), databaseName, s.port), Dir: s.dataDir, Key: backupKey}
+	if err := backup.Restore(ctx, cfg, file); err != nil {
+		if s.service {
+			_ = s.run.Run("sc.exe", "start", serverServiceName)
+		}
+		return errors.New("restore the copy: " + err.Error())
+	}
+	s.step("copy restored")
+	if err := migrateAll(ctx, env[EnvOwnerDSN]); err != nil {
+		return err
+	}
+	pool, err := pgxpool.New(ctx, env[config.EnvDBDSN])
+	if err != nil {
+		return errors.New("open app pool")
+	}
+	defer pool.Close()
+	clinicID, err := restoredClinic(ctx, env[EnvOwnerDSN])
+	if err != nil {
+		return err
+	}
+	env[config.EnvFieldKey] = base64.StdEncoding.EncodeToString(fieldKey)
+	env[EnvBackupKey] = base64.StdEncoding.EncodeToString(backupKey)
+	env[EnvClinicID] = clinicID
+	if err := rewriteEnv(s.envPath(), env); err != nil {
+		return err
+	}
+	_ = os.Remove(filepath.Join(s.dataDir, windowFile))
+	if err := writeNewFile(filepath.Join(s.dataDir, windowFile), windowJSON(clinicID, env[EnvCerts]), 0o644); err != nil {
+		return errors.New("write the window settings")
+	}
+	if err := audit.NewWriter(pgstore.New(pool)).Record(ctx, audit.Event{
+		TenantID: clinicID, Action: "backup.restore", ObjectType: "backup", ObjectID: filepath.Base(file),
+		Outcome: "allow", Source: "bedstone-setup",
+	}); err != nil {
+		return errors.New("audit the restore")
+	}
+	if err := s.serverService(); err != nil {
+		return err
+	}
+	s.step("restored")
+	return nil
+}
+
+// restoredClinic reads the one clinic in the restored database. A clinic
+// table is under row security, so it is read as the owner with no tenant:
+// the tenants table itself has no row security.
+func restoredClinic(ctx context.Context, ownerDSN string) (string, error) {
+	conn, err := connectRetry(ctx, ownerDSN)
+	if err != nil {
+		return "", errors.New("connect as the database owner")
+	}
+	defer conn.Close(ctx)
+	var id string
+	var n int
+	if err := conn.QueryRow(ctx, `SELECT count(*), coalesce(min(id::text), '') FROM tenants`).Scan(&n, &id); err != nil || n != 1 {
+		return "", errors.New("the restored database does not hold exactly one clinic")
+	}
+	return id, nil
+}
+
+// rewriteEnv replaces the configuration in place, keeping its permissions.
+func rewriteEnv(path string, env map[string]string) error {
+	keys := []string{config.EnvDBDSN, EnvOwnerDSN, config.EnvFieldKey, EnvClinicID, EnvCerts, EnvBackupKey, EnvPgBin, EnvDataDir, EnvBackupDSN}
+	var b strings.Builder
+	for _, k := range keys {
+		b.WriteString(k + "=" + env[k] + "\n")
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		return errors.New("rewrite the configuration")
+	}
+	_, werr := f.WriteString(b.String())
+	cerr := f.Close()
+	if werr != nil || cerr != nil {
+		return errors.New("rewrite the configuration")
+	}
 	return nil
 }

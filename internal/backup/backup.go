@@ -51,7 +51,7 @@ var (
 // Config says where the tools, the database and the copies are.
 type Config struct {
 	PgBin    string // folder holding pg_dump.exe and pg_restore.exe
-	OwnerDSN string // the database owner's connection string
+	OwnerDSN string // Run: a role that reads past row security (newmill_backup); Restore: the superuser
 	Dir      string // where copies go
 	Key      []byte // 32-byte backup key
 }
@@ -185,7 +185,9 @@ func Prune(dir string, keep int) error {
 }
 
 // Restore opens a copy and restores it over the database cfg.OwnerDSN names,
-// in one transaction: on any error the database is left as it was.
+// in one transaction: on any error the database is left as it was. It runs
+// as a role that may set owners and write past row security: the
+// superuser.
 func Restore(ctx context.Context, cfg Config, path string) error {
 	if err := cfg.check(); err != nil {
 		return err
@@ -202,7 +204,7 @@ func Restore(ctx context.Context, cfg Config, path string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, tool(cfg.PgBin, "pg_restore"), "--clean", "--if-exists", "--no-owner",
+	cmd := exec.CommandContext(ctx, tool(cfg.PgBin, "pg_restore"), "--clean", "--if-exists",
 		"--single-transaction", "--exit-on-error", "-w", "--dbname="+conn)
 	cmd.Env = append(os.Environ(), "PGPASSWORD="+pw)
 	cmd.Stdin = bytes.NewReader(dump)

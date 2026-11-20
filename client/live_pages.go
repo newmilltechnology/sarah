@@ -18,6 +18,7 @@ const liveLayout = `{{define "layout"}}<!DOCTYPE html>
   <a class="nav{{if eq .Nav "clients"}} on{{end}}" href="/">Clients</a>
   <a class="nav{{if eq .Nav "schedule"}} on{{end}}" href="/schedule">Schedule</a>
   <a class="nav{{if eq .Nav "keys"}} on{{end}}" href="/keys">Security keys</a>
+  {{if eq .Me.Role "admin"}}<a class="nav{{if eq .Nav "backup"}} on{{end}}" href="/backup">Backup</a>{{end}}
   <span class="side-preview">Signed in as {{.Me.DisplayName}}</span>
   <form class="signout" method="post" action="/signout"><button type="submit">Sign out</button></form>
 </aside>
@@ -216,4 +217,24 @@ var livePages = map[string]string{
 <label for="key-name">Name for this key</label>
 <input id="key-name" maxlength="40" value="My key">
 <button type="button" id="add-key">Add key</button>{{end}}`,
+}
+
+func init() {
+	livePages["backup"] = `{{define "content"}}<h1>Backup</h1>
+<p class="hint">A sealed copy of the whole database is made every night at 02:00. Only the backup key on the recovery sheet opens it.</p>
+{{if .Data.IsDefault}}<p class="error">Copies are going to this computer's own disk. Choose an external drive or a network folder, or a dead disk takes the copies with it.</p>{{end}}
+<dl class="details">
+  <dt>Folder</dt><dd>{{.Data.Dir}}</dd>
+  <dt>Last run</dt><dd>{{if .Data.Last}}{{stamp .Data.Last.At}} - {{if .Data.Last.OK}}made{{else}}FAILED{{end}}{{else}}not since the server started{{end}}</dd>
+  <dt>Copies kept</dt><dd>{{len .Data.Copies}} of 14</dd>
+</dl>
+<form class="inline" method="post" action="/backup"><input type="hidden" name="action" value="now"><button type="submit">Back up now</button></form>
+<h2>Backup folder</h2>
+<form class="record" method="post" action="/backup">
+  <input type="hidden" name="action" value="folder">
+  <label>Folder (for example E:\Bedstone backups or \nas\backups\bedstone) <input name="dir" value="{{.Data.Dir}}"></label>
+  <button type="submit">Save folder</button>
+</form>
+<h2>Copies</h2>
+<ul class="list">{{range .Data.Copies}}<li>{{.}}</li>{{else}}<li class="empty">No copies yet.</li>{{end}}</ul>{{end}}`
 }

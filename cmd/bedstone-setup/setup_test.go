@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,8 +12,14 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
+	"newmill-platform/internal/audit"
+	"newmill-platform/internal/audit/pgstore"
+	"newmill-platform/internal/backup"
 	"newmill-platform/internal/config"
+	"newmill-platform/internal/modules/clientrecord/notes/notespg"
+	"newmill-platform/internal/tenancy"
 )
 
 type recordRunner struct {
@@ -39,7 +46,7 @@ func TestTextsAndDSN(t *testing.T) {
 	if !strings.Contains(conf, "listen_addresses = '127.0.0.1'") || !strings.Contains(conf, "port = 54329") {
 		t.Fatalf("conf = %q", conf)
 	}
-	env := envText("a", "o", make([]byte, 32), "c", `C:\x`)
+	env := envText("a", "o", make([]byte, 32), "c", `C:\x`, make([]byte, 32), `C:\pg\bin`, `C:\data`, "b")
 	for _, k := range []string{"NEWMILL_DB_DSN=a", "NEWMILL_OWNER_DB_DSN=o", "NEWMILL_FIELD_KEY=", "NEWMILL_CLINIC_ID=c", `NEWMILL_CERTS=C:\x`} {
 		if !strings.Contains(env, k) {
 			t.Errorf("env lacks %q", k)
@@ -149,5 +156,82 @@ func TestServerServiceLocksSecrets(t *testing.T) {
 	none := &setup{service: true, run: &recordRunner{}, out: &bytes.Buffer{}}
 	if err := none.serverService(); err != nil || len(none.run.(*recordRunner).calls) != 0 {
 		t.Fatal("a setup without a server binary touched services")
+	}
+}
+
+// TestBackupAndRestoreOnANewMachine installs a clinic, copies it, installs
+// a second, separate one (a "new machine": its own cluster, keys and
+// synthetic clinic), restores the copy there with the first one's recovery
+// sheet, and reads the first clinic's sealed notes back on the second.
+func TestBackupAndRestoreOnANewMachine(t *testing.T) {
+	pg := os.Getenv("NEWMILL_TEST_PG_DIR")
+	if pg == "" {
+		pg = `C:\Program Files\PostgreSQL\18`
+	}
+	if _, err := os.Stat(filepath.Join(pg, "bin", "initdb.exe")); err != nil {
+		t.Skip("PostgreSQL binaries not found; set NEWMILL_TEST_PG_DIR")
+	}
+	if testing.Short() {
+		t.Skip("short mode")
+	}
+	ctx := context.Background()
+	now := func() time.Time { return time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC) }
+	mk := func(port int) *setup {
+		s := &setup{pgDir: pg, dataDir: t.TempDir(), port: port, run: execRunner{}, out: &bytes.Buffer{}, now: now}
+		t.Cleanup(func() { _ = s.uninstall() })
+		if err := s.install(ctx); err != nil {
+			t.Fatalf("install on %d: %v", port, err)
+		}
+		return s
+	}
+	a, b := mk(54393), mk(54394)
+	envA, _ := config.Load(a.envPath())
+	key, _ := base64.StdEncoding.DecodeString(envA[EnvBackupKey])
+	copyPath, err := backup.Run(ctx, backup.Config{PgBin: a.bin(""), OwnerDSN: envA[EnvBackupDSN], Dir: t.TempDir(), Key: key}, now())
+	if err != nil {
+		t.Fatalf("backup: %v", err)
+	}
+	if err := b.restore(ctx, copyPath, filepath.Join(a.adminDir(), recoveryFile)); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	envB, _ := config.Load(b.envPath())
+	if envB[EnvClinicID] != envA[EnvClinicID] || envB[config.EnvFieldKey] != envA[config.EnvFieldKey] {
+		t.Fatal("the new machine did not take the restored clinic and its field key")
+	}
+	if envB[config.EnvDBDSN] == envA[config.EnvDBDSN] {
+		t.Fatal("the new machine's own database login was replaced")
+	}
+	fieldKey, _ := base64.StdEncoding.DecodeString(envB[config.EnvFieldKey])
+	pool, err := pgxpool.New(ctx, envB[config.EnvDBDSN])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	var clients []string
+	if err := tenancy.WithTenant(ctx, pool, envB[EnvClinicID], func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT DISTINCT client_id::text FROM client_notes`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			clients = append(clients, id)
+		}
+		return rows.Err()
+	}); err != nil || len(clients) == 0 {
+		t.Fatalf("restored notes = %v, %v", clients, err)
+	}
+	store, _ := notespg.New(pool, fieldKey)
+	list, err := store.ListForClient(ctx, envB[EnvClinicID], clients[0])
+	if err != nil || len(list) == 0 || !strings.Contains(list[0].Body, "SYNTH") {
+		t.Fatalf("the first clinic's notes did not open on the new machine: %v", err)
+	}
+	events, _ := pgstore.New(pool).All(ctx, envB[EnvClinicID])
+	if ok, bad := audit.Verify(events); !ok || events[len(events)-1].Action != "backup.restore" {
+		t.Fatalf("chain after restore: ok=%v bad=%d last=%s", ok, bad, events[len(events)-1].Action)
 	}
 }
