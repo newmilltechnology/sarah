@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -70,12 +71,21 @@ type runner interface {
 	Run(name string, args ...string) error
 }
 
-type execRunner struct{}
+// execRunner runs programs. With log set, their output is appended to that
+// file (no command here prints a secret); a file, unlike a pipe, is not held
+// open by a postgres the command starts. Without it, output goes to NUL.
+type execRunner struct{ log string }
 
-func (execRunner) Run(name string, args ...string) error {
+func (r execRunner) Run(name string, args ...string) error {
 	cmd := exec.Command(name, args...)
-	// Nil means the NUL device: no pipe a started postgres could hold open.
 	cmd.Stdout, cmd.Stderr = nil, nil
+	if r.log != "" {
+		if f, err := os.OpenFile(r.log, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
+			defer f.Close()
+			fmt.Fprintf(f, "\n> %s\n", filepath.Base(name))
+			cmd.Stdout, cmd.Stderr = f, f
+		}
+	}
 	return cmd.Run()
 }
 
@@ -294,7 +304,7 @@ func (s *setup) cluster() (string, error) {
 		return "", errors.New("write postgresql.conf")
 	}
 	if s.service {
-		if err := s.run.Run("icacls", s.pgData(), "/grant", sidNetworkService+":(OI)(CI)M"); err != nil {
+		if err := s.run.Run("icacls", s.pgData(), "/grant", sidNetworkService+":(OI)(CI)M", "/T"); err != nil {
 			return "", errors.New("let the database service write its folder")
 		}
 	}
@@ -668,4 +678,13 @@ func rewriteEnv(path string, env map[string]string) error {
 		return errors.New("rewrite the configuration")
 	}
 	return nil
+}
+
+// currentSID is the security id of the user running setup, or "".
+func currentSID() string {
+	u, err := user.Current()
+	if err != nil || !strings.HasPrefix(u.Uid, "S-") {
+		return ""
+	}
+	return u.Uid
 }

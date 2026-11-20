@@ -23,6 +23,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 )
 
 func main() {
@@ -42,7 +43,9 @@ func main() {
 		fmt.Fprintln(os.Stderr, "usage: bedstone-setup install|uninstall|restore -pg DIR -data DIR")
 		os.Exit(2)
 	}
-	s := &setup{pgDir: *pg, dataDir: *data, service: *service, serverExe: *server, port: *port, run: execRunner{}, out: os.Stdout}
+	_ = os.MkdirAll(*data, 0o755)
+	s := &setup{pgDir: *pg, dataDir: *data, service: *service, serverExe: *server, port: *port,
+		run: execRunner{log: filepath.Join(*data, "setup.log")}, out: os.Stdout}
 	var err error
 	switch os.Args[1] {
 	case "install":
