@@ -38,7 +38,14 @@ var allowedLiterals = map[string]bool{
 	"discharged":    true,
 	"archived":      true,
 	"app.tenant_id": true,
+	"session":       true,
+	"addendum":      true,
 }
+
+// insertOnly names the tables whose rows are final once written: the app
+// role gets SELECT and INSERT only (client_notes: a saved note is never
+// changed; a correction is an addendum).
+var insertOnly = map[string]bool{"client_notes": true}
 
 func loadMigrations(t *testing.T) []migrate.Migration {
 	t.Helper()
@@ -168,6 +175,9 @@ func TestGrantsLiveWithTheirTable(t *testing.T) {
 	for _, mig := range loadMigrations(t) {
 		for _, table := range createdTables(mig.UpSQL) {
 			want := fmt.Sprintf("GRANT SELECT, INSERT, UPDATE ON %s TO newmill_app;", table)
+			if insertOnly[table] {
+				want = fmt.Sprintf("GRANT SELECT, INSERT ON %s TO newmill_app;", table)
+			}
 			if !strings.Contains(mig.UpSQL, want) {
 				t.Errorf("version %d (%s) does not grant SELECT, INSERT, UPDATE on %s to newmill_app in the same file",
 					mig.Version, mig.Name, table)
@@ -229,7 +239,7 @@ func TestDownDropsUpTables(t *testing.T) {
 
 // TestMergesWithCoreMigrations checks that this module's files and the core's
 // merge into one set internal/migrate can order on its own: every core version
-// first, in the core's own order, then this module's 1001, 1002 and 1003, with
+// first, in the core's own order, then this module's 1001 to 1004, with
 // no version appearing twice. The core's migrations are imported under a
 // different name because both packages are called migrations.
 func TestMergesWithCoreMigrations(t *testing.T) {
@@ -261,11 +271,11 @@ func TestMergesWithCoreMigrations(t *testing.T) {
 		got = append(got, mig.Version)
 	}
 
-	own := make([]int64, 0, 3)
+	own := make([]int64, 0, 4)
 	for _, mig := range loadMigrations(t) {
 		own = append(own, mig.Version)
 	}
-	if wantOwn := []int64{minVersion, minVersion + 1, minVersion + 2}; !slices.Equal(own, wantOwn) {
+	if wantOwn := []int64{minVersion, minVersion + 1, minVersion + 2, minVersion + 3}; !slices.Equal(own, wantOwn) {
 		t.Fatalf("this module's versions = %v, want %v", own, wantOwn)
 	}
 
