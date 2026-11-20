@@ -20,7 +20,7 @@ func TestMergedInOrder(t *testing.T) {
 		if i > 0 && m.Version <= migs[i-1].Version {
 			t.Fatalf("migration %d out of order", m.Version)
 		}
-		sawClient = sawClient || m.Version == 1004
+		sawClient = sawClient || m.Version == 1005
 		sawSched = sawSched || m.Version == 2005
 		sawPayments = sawPayments || m.Version == 4002
 		sawNotify = sawNotify || m.Version == 6001
