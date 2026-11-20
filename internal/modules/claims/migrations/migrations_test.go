@@ -49,12 +49,15 @@ func TestVersionsInRangeWithDowns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FromFS: %v", err)
 	}
-	if len(migs) != 6 {
-		t.Fatalf("%d migrations, want 6", len(migs))
+	if len(migs) == 0 {
+		t.Fatal("no migrations")
 	}
-	for _, m := range migs {
+	for i, m := range migs {
 		if m.Version < minVersion || m.Version > maxVersion {
 			t.Errorf("version %d outside 9001-9999", m.Version)
+		}
+		if want := minVersion + int64(i); m.Version != want {
+			t.Errorf("migration %d is version %d; want %d, numbered from 9001 with no gaps", i, m.Version, want)
 		}
 	}
 	f := files(t)
@@ -76,8 +79,15 @@ func TestMergesAfterCore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if migs[len(migs)-1].Version != 9006 {
-		t.Fatalf("last merged version = %d", migs[len(migs)-1].Version)
+	own, err := migrate.FromFS(FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(own) == 0 {
+		t.Fatal("no migrations")
+	}
+	if last, want := migs[len(migs)-1].Version, own[len(own)-1].Version; last != want {
+		t.Fatalf("last merged version = %d; want this module's last, %d", last, want)
 	}
 }
 
@@ -105,14 +115,18 @@ func TestEveryTableIsTenantScoped(t *testing.T) {
 }
 
 func TestGrantsNeverDeleteExceptDraftLines(t *testing.T) {
-	seen := 0
+	created := map[string]bool{}
+	granted := map[string]int{}
 	for name, sql := range files(t) {
 		if !strings.HasSuffix(name, ".up.sql") {
 			continue
 		}
+		for _, m := range createTableRE.FindAllStringSubmatch(sql, -1) {
+			created[m[1]] = true
+		}
 		for _, g := range grantRE.FindAllStringSubmatch(sql, -1) {
-			seen++
 			privs, table := strings.ToUpper(g[1]), g[2]
+			granted[table]++
 			if strings.Contains(privs, "TRUNCATE") || strings.Contains(privs, "ALL") {
 				t.Errorf("%s: %s grants %s", name, table, privs)
 			}
@@ -124,8 +138,20 @@ func TestGrantsNeverDeleteExceptDraftLines(t *testing.T) {
 			}
 		}
 	}
-	if seen != 8 {
-		t.Errorf("%d grants, want 8", seen)
+	if len(created) == 0 {
+		t.Fatal("no CREATE TABLE found")
+	}
+	// One grant to newmill_app per table this module creates, and none on a
+	// table it does not create.
+	for table := range created {
+		if granted[table] != 1 {
+			t.Errorf("%s has %d grants to newmill_app, want 1", table, granted[table])
+		}
+	}
+	for table := range granted {
+		if !created[table] {
+			t.Errorf("grant on %s, which no claims migration creates", table)
+		}
 	}
 }
 

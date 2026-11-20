@@ -2,7 +2,10 @@ package claimspg
 
 import (
 	"context"
+	"io/fs"
 	"os"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -103,7 +106,11 @@ func TestStoreContractAsAppRoleOverPostgres(t *testing.T) {
 func TestAppRoleCannotDeleteClaimsOverPostgres(t *testing.T) {
 	ctx := context.Background()
 	pool := setup(ctx, t)
-	for _, table := range []string{"claims", "claim_payers", "claim_coverages", "claim_remittances", "claim_submissions"} {
+	for _, table := range claimsTables(t) {
+		if table == "claim_lines" {
+			// A draft claim's lines are replaced on edit, so the app may delete them.
+			continue
+		}
 		tx, err := appRolePool{pool}.Begin(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -119,6 +126,35 @@ func TestAppRoleCannotDeleteClaimsOverPostgres(t *testing.T) {
 	}
 }
 
+var createTableRE = regexp.MustCompile(`(?i)\bCREATE TABLE (\w+)`)
+
+// claimsTables lists every table the claims module's own up migrations
+// create, read from its embedded FS so a new migration is covered unasked.
+func claimsTables(t *testing.T) []string {
+	t.Helper()
+	entries, err := fs.ReadDir(claimmigrations.FS, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tables []string
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".up.sql") {
+			continue
+		}
+		b, err := fs.ReadFile(claimmigrations.FS, e.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range createTableRE.FindAllStringSubmatch(string(b), -1) {
+			tables = append(tables, m[1])
+		}
+	}
+	if len(tables) == 0 {
+		t.Fatal("no CREATE TABLE found in the claims migrations")
+	}
+	return tables
+}
+
 func TestMigrationsGoDownAndUpOverPostgres(t *testing.T) {
 	ctx := context.Background()
 	pool := setup(ctx, t)
@@ -126,18 +162,43 @@ func TestMigrationsGoDownAndUpOverPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 5; i++ {
+	// Step down exactly the claims module's own migrations, counted from its
+	// embedded FS, so the core's stay applied.
+	own, err := migrate.FromFS(claimmigrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(own) == 0 {
+		t.Fatal("the claims module has no migrations")
+	}
+	for i := range own {
 		if _, err := migrate.Down(ctx, pool, merged); err != nil {
 			t.Fatalf("Down %d: %v", i, err)
 		}
 	}
+	tables := claimsTables(t)
 	var n int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'
-		AND table_name IN ('claims', 'claim_lines', 'claim_payers', 'claim_coverages', 'claim_submissions', 'claim_remittances')`).Scan(&n); err != nil {
+		AND table_name = ANY($1)`, tables).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != 0 {
-		t.Fatalf("%d claims tables left after five downs", n)
+		t.Fatalf("%d of %d claims tables left after %d downs", n, len(tables), len(own))
+	}
+	var left int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM schema_migrations WHERE version BETWEEN 9001 AND 9999`).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != 0 {
+		t.Fatalf("%d claims versions still recorded after %d downs", left, len(own))
+	}
+	var tenants bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.tables
+		WHERE table_schema = 'public' AND table_name = 'tenants')`).Scan(&tenants); err != nil {
+		t.Fatal(err)
+	}
+	if !tenants {
+		t.Fatalf("%d downs went past the claims module into the core", len(own))
 	}
 	if err := migrate.Up(ctx, pool, merged); err != nil {
 		t.Fatalf("Up again: %v", err)
