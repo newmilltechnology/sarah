@@ -111,6 +111,7 @@ func run(ctx context.Context, opts options) error {
 		deps.Backup = bm
 		go server.NightlyBackup(ctx, deps, m[envClinicID])
 	}
+	server.RunJobs(ctx, deps, serverwire.Jobs(pool, deps), m[envClinicID])
 
 	srv := &http.Server{
 		Addr:              opts.Addr,

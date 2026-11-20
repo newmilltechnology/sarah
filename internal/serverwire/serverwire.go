@@ -137,3 +137,10 @@ func ModuleSettings() [][]settings.Def {
 
 // The scheduling catalog gives a system job each clinician's time zone.
 var _ schedsvc.Zones = (*catalogpg.Store)(nil)
+
+// Jobs is every module's periodic background job. A module adds its own
+// line here; it may use the concrete services in deps.Data (for example
+// deps.Data.Clients, deps.Data.Schedule) and build its own stores over pool.
+func Jobs(pool *pgxpool.Pool, deps server.Deps) []server.Job {
+	return []server.Job{}
+}
