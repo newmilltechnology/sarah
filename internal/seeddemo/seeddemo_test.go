@@ -100,7 +100,7 @@ func TestSeedClinicOverPostgres(t *testing.T) {
 		t.Fatalf("migrate.Up: %v", err)
 	}
 	key := make([]byte, 32)
-	clinicID, people, err := seedClinic(ctx, pool, key, chicago(t), time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC))
+	clinicID, people, err := seedClinic(ctx, pool, key, chicago(t), time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC), true)
 	if err != nil {
 		t.Fatalf("seedClinic: %v", err)
 	}

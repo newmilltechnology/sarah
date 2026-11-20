@@ -130,7 +130,7 @@ func credentialsText(clinicID string, people []staff) string {
 }
 
 // writeNewFile creates path with mode 0600 and refuses a file that exists.
-func seedClinic(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, loc *time.Location, now time.Time) (string, []staff, error) {
+func seedClinic(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, loc *time.Location, now time.Time, hipaa bool) (string, []staff, error) {
 	clinicID, err := ids.NewUUID()
 	if err != nil {
 		return "", nil, errors.New("generate ids")
@@ -152,8 +152,8 @@ func seedClinic(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, loc *t
 
 	sw, _ := json.Marshal(switches.Defaults())
 	if err := tenancy.WithTenant(ctx, pool, clinicID, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO tenants (id, name, hipaa_covered, switches, synthetic) VALUES ($1, $2, true, $3, true)`,
-			clinicID, "SYNTH Clinic "+suffix, string(sw))
+		_, err := tx.Exec(ctx, `INSERT INTO tenants (id, name, hipaa_covered, switches, synthetic) VALUES ($1, $2, $4, $3, true)`,
+			clinicID, "SYNTH Clinic "+suffix, string(sw), hipaa)
 		return err
 	}); err != nil {
 		return "", nil, errors.New("insert clinic")
@@ -263,7 +263,14 @@ func chainStore(pool *pgxpool.Pool) audit.Store { return pgstore.New(pool) }
 // holds passwords and TOTP secrets: write it only to a file the caller
 // creates, never to a log.
 func Clinic(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, loc *time.Location, now time.Time) (string, string, error) {
-	id, people, err := seedClinic(ctx, pool, fieldKey, loc, now)
+	return ClinicWith(ctx, pool, fieldKey, loc, now, true)
+}
+
+// ClinicWith is Clinic with the clinic's HIPAA flag chosen: a clinic build
+// is covered; the core demo the installer makes is not, so every setting can
+// be tried (Nicky, 2026-11-20).
+func ClinicWith(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, loc *time.Location, now time.Time, hipaa bool) (string, string, error) {
+	id, people, err := seedClinic(ctx, pool, fieldKey, loc, now, hipaa)
 	if err != nil {
 		return "", "", err
 	}

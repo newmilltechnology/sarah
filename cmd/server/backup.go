@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/base64"
 	"path/filepath"
+	"strings"
 
 	"newmill-platform/internal/backup"
 )
@@ -32,4 +33,15 @@ func backupManager(env map[string]string) (*backup.Manager, bool) {
 		return nil, false
 	}
 	return m, true
+}
+
+// lockedSettings splits the configuration's locked-switch list.
+func lockedSettings(v string) []string {
+	var out []string
+	for _, s := range strings.Split(v, ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
 }

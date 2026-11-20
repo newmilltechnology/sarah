@@ -105,6 +105,7 @@ func run(ctx context.Context, opts options) error {
 	if err != nil {
 		return err
 	}
+	deps.LockedSettings = lockedSettings(m["NEWMILL_LOCKED_SETTINGS"])
 	if bm, ok := backupManager(m); ok {
 		deps.Backup = bm
 		go server.NightlyBackup(ctx, deps, m[envClinicID])

@@ -55,6 +55,11 @@ type Deps struct {
 	// Backup runs and reports the encrypted copies (backup.go); nil leaves
 	// the backup routes unmounted.
 	Backup *backup.Manager
+	// LockedSettings are the security switches a shipped clinic build has
+	// locked ("all" locks every one); the Settings page shows them read-only
+	// and the server refuses a change (Nicky, 2026-11-20: the core keeps
+	// every setting; a clinic build locks them).
+	LockedSettings []string
 }
 
 type server struct {
@@ -121,6 +126,9 @@ type meResponse struct {
 type switchesResponse struct {
 	HIPAACovered bool         `json:"hipaa_covered"`
 	Switches     switches.Set `json:"switches"`
+	// Locked lists the switches this install has locked (ship-time
+	// setting); they show but cannot be changed.
+	Locked []string `json:"locked"`
 }
 
 type switchBody struct {
@@ -165,7 +173,10 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ok, _ := password.Verify(body.Password, hash)
-	valid := err == nil && ok && u.DisabledAt == nil && u.MFAEnabled && len(u.TOTPSecretEnc) > 0
+	// A clinic that has turned the second step off (its mfa switch lowered;
+	// never possible for a HIPAA-covered clinic) signs in on the password.
+	lowered := isCanonicalTenantID(body.TenantID) && s.mfaLowered(r.Context(), body.TenantID)
+	valid := err == nil && ok && u.DisabledAt == nil && (lowered || (u.MFAEnabled && len(u.TOTPSecretEnc) > 0))
 	if !valid {
 		s.limiter.fail(key, now)
 		if isCanonicalTenantID(body.TenantID) {
@@ -193,6 +204,20 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if lowered {
+		if err := s.deps.Sessions.VerifyMFA(r.Context(), token); err != nil {
+			_ = s.deps.Sessions.Logout(r.Context(), token)
+			writeError(w, http.StatusInternalServerError, phiguard.ErrInternal)
+			return
+		}
+		if aerr := s.auditEvent(r.Context(), u.TenantID, "auth.mfa.skipped", u.ID, session.HashToken(token), "allow"); aerr != nil {
+			_ = s.deps.Sessions.Logout(r.Context(), token)
+			writeError(w, http.StatusInternalServerError, phiguard.ErrInternal)
+			return
+		}
+		writeJSON(w, http.StatusOK, loginResponse{Token: token, MFARequired: false})
+		return
+	}
 	writeJSON(w, http.StatusOK, loginResponse{Token: token, MFARequired: true})
 }
 
@@ -412,6 +437,7 @@ func (s *server) handleSwitchesGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, switchesResponse{
 		HIPAACovered: t.HIPAACovered,
 		Switches:     t.Switches,
+		Locked:       s.lockedList(),
 	})
 }
 
@@ -435,6 +461,13 @@ func (s *server) handleSwitchesPost(w http.ResponseWriter, r *http.Request) {
 	level, ok := parseLevel(body.Level)
 	if !ok {
 		writeError(w, http.StatusBadRequest, phiguard.ErrInvalid)
+		return
+	}
+	if s.locked(body.Switch) {
+		if aerr := s.auditTenantEvent(ctx, sess, "admin.switches.locked", "deny"); aerr != nil {
+			s.logAttr("admin.switches.locked", "deny", phiguard.ErrInternal)
+		}
+		writeError(w, http.StatusForbidden, phiguard.ErrForbidden)
 		return
 	}
 
@@ -481,6 +514,7 @@ func (s *server) handleSwitchesPost(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, switchesResponse{
 		HIPAACovered: updated.HIPAACovered,
 		Switches:     updated.Switches,
+		Locked:       s.lockedList(),
 	})
 }
 

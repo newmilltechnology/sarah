@@ -46,7 +46,7 @@ func TestTextsAndDSN(t *testing.T) {
 	if !strings.Contains(conf, "listen_addresses = '127.0.0.1'") || !strings.Contains(conf, "port = 54329") {
 		t.Fatalf("conf = %q", conf)
 	}
-	env := envText("a", "o", make([]byte, 32), "c", `C:\x`, make([]byte, 32), `C:\pg\bin`, `C:\data`, "b")
+	env := envText("a", "o", make([]byte, 32), "c", `C:\x`, make([]byte, 32), `C:\pg\bin`, `C:\data`, "b", "")
 	for _, k := range []string{"NEWMILL_DB_DSN=a", "NEWMILL_OWNER_DB_DSN=o", "NEWMILL_FIELD_KEY=", "NEWMILL_CLINIC_ID=c", `NEWMILL_CERTS=C:\x`} {
 		if !strings.Contains(env, k) {
 			t.Errorf("env lacks %q", k)

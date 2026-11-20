@@ -57,6 +57,10 @@ const (
 	EnvPgBin     = "NEWMILL_PG_BIN"
 	EnvDataDir   = "NEWMILL_DATA_DIR"
 	EnvBackupDSN = "NEWMILL_BACKUP_DB_DSN"
+	// EnvLocked lists the security switches a clinic build locks ("all", or
+	// names joined by commas); empty in the core, where every setting stays
+	// open (Nicky, 2026-11-20).
+	EnvLocked = "NEWMILL_LOCKED_SETTINGS"
 
 	// SIDs, so the ACLs hold on any Windows language.
 	sidNetworkService = "*S-1-5-20"
@@ -93,6 +97,8 @@ type setup struct {
 	pgDir, dataDir string
 	service        bool
 	serverExe      string // the installed bedstone-server.exe; empty skips its service (tests)
+	hipaa          bool   // a clinic build: the synthetic clinic is HIPAA-covered
+	locked         string // EnvLocked for a clinic build
 	port           int
 	run            runner
 	out            io.Writer
@@ -143,7 +149,7 @@ func confText(port int) string {
 }
 
 // envText is bedstone.env.
-func envText(appDSN, ownerDSN string, fieldKey []byte, clinicID, certs string, backupKey []byte, pgBin, dataDir, backupDSN string) string {
+func envText(appDSN, ownerDSN string, fieldKey []byte, clinicID, certs string, backupKey []byte, pgBin, dataDir, backupDSN, locked string) string {
 	return strings.Join([]string{
 		config.EnvDBDSN + "=" + appDSN,
 		EnvOwnerDSN + "=" + ownerDSN,
@@ -154,6 +160,7 @@ func envText(appDSN, ownerDSN string, fieldKey []byte, clinicID, certs string, b
 		EnvPgBin + "=" + pgBin,
 		EnvDataDir + "=" + dataDir,
 		EnvBackupDSN + "=" + backupDSN,
+		EnvLocked + "=" + locked,
 	}, "\n") + "\n"
 }
 
@@ -234,7 +241,7 @@ func (s *setup) install(ctx context.Context) error {
 		return errors.New("open app pool")
 	}
 	defer pool.Close()
-	clinicID, logins, err := seeddemo.Clinic(ctx, pool, fieldKey, time.Local, s.now())
+	clinicID, logins, err := seeddemo.ClinicWith(ctx, pool, fieldKey, time.Local, s.now(), s.hipaa)
 	if err != nil {
 		return errors.New("make the synthetic clinic: " + err.Error())
 	}
@@ -260,7 +267,7 @@ func (s *setup) install(ctx context.Context) error {
 
 	// The configuration is written last: its presence means a finished
 	// install.
-	if err := writeNewFile(s.envPath(), envText(appDSN, ownerDSN, fieldKey, clinicID, certs, backupKey, s.bin(""), s.dataDir, dsn(backupRole, backupPW, databaseName, s.port)), 0o644); err != nil {
+	if err := writeNewFile(s.envPath(), envText(appDSN, ownerDSN, fieldKey, clinicID, certs, backupKey, s.bin(""), s.dataDir, dsn(backupRole, backupPW, databaseName, s.port), s.locked), 0o644); err != nil {
 		return errors.New("write the configuration")
 	}
 	if err := s.serverService(); err != nil {
@@ -717,7 +724,7 @@ func restoredClinic(ctx context.Context, ownerDSN string) (string, error) {
 
 // rewriteEnv replaces the configuration in place, keeping its permissions.
 func rewriteEnv(path string, env map[string]string) error {
-	keys := []string{config.EnvDBDSN, EnvOwnerDSN, config.EnvFieldKey, EnvClinicID, EnvCerts, EnvBackupKey, EnvPgBin, EnvDataDir, EnvBackupDSN}
+	keys := []string{config.EnvDBDSN, EnvOwnerDSN, config.EnvFieldKey, EnvClinicID, EnvCerts, EnvBackupKey, EnvPgBin, EnvDataDir, EnvBackupDSN, EnvLocked}
 	var b strings.Builder
 	for _, k := range keys {
 		b.WriteString(k + "=" + env[k] + "\n")

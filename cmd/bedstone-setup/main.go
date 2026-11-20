@@ -39,12 +39,14 @@ func main() {
 	server := fs.String("server", "", "the installed bedstone-server.exe, run as the BedstoneServer service")
 	file := fs.String("file", "", "restore: the backup copy (.bsbk)")
 	recovery := fs.String("recovery", "", "restore: the recovery sheet, on a new machine")
+	hipaa := fs.Bool("hipaa", false, "install: a clinic build; its clinic is HIPAA-covered (the core demo is not)")
+	locked := fs.String("locked", "", "install: the security switches a clinic build locks (all, or names joined by commas)")
 	if err := fs.Parse(os.Args[2:]); err != nil || *pg == "" || *data == "" {
 		fmt.Fprintln(os.Stderr, "usage: bedstone-setup install|uninstall|restore -pg DIR -data DIR")
 		os.Exit(2)
 	}
 	_ = os.MkdirAll(*data, 0o755)
-	s := &setup{pgDir: *pg, dataDir: *data, service: *service, serverExe: *server, port: *port,
+	s := &setup{pgDir: *pg, dataDir: *data, service: *service, serverExe: *server, hipaa: *hipaa, locked: *locked, port: *port,
 		run: execRunner{log: filepath.Join(*data, "setup.log")}, out: os.Stdout}
 	var err error
 	switch os.Args[1] {
