@@ -436,3 +436,20 @@ func (m *MemoryStore) Forms(ctx context.Context, tenantID string) ([]Form, error
 	})
 	return out, nil
 }
+
+// LinksForClient implements LinkStore.
+func (m *MemoryStore) LinksForClient(ctx context.Context, tenantID, clientID string) ([]Link, error) {
+	if !ids.IsUUID(tenantID) || !ids.IsUUID(clientID) {
+		return nil, ErrInvalid
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []Link
+	for _, l := range m.links {
+		if l.TenantID == tenantID && l.ClientID == clientID {
+			out = append(out, copyLink(l))
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	return out, nil
+}

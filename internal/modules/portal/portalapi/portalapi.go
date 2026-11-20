@@ -55,6 +55,7 @@ func Routes(svc *portal.Service, c Config) []Route {
 		{"GET /v1/portal/forms", a.formsList},
 		{"POST /v1/portal/forms", a.formAdd},
 		{"POST /v1/portal/clients/{id}/links", a.linkMake},
+		{"GET /v1/portal/clients/{id}/links", a.linksList},
 		{"POST /v1/portal/links/{id}/revoke", a.linkRevoke},
 		{"GET /v1/portal/clients/{id}/submissions", a.submissionsList},
 		{"GET /v1/portal/submissions/{id}", a.submissionGet},
@@ -346,4 +347,36 @@ func (a *api) bookingDecline(w http.ResponseWriter, r *http.Request, actor authz
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+type linkStatusJSON struct {
+	LinkID    string    `json:"link_id"`
+	ClientID  string    `json:"client_id"`
+	FormID    string    `json:"form_id"`
+	CreatedAt time.Time `json:"created_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+	// State is open, used, locked, revoked or expired.
+	State string `json:"state"`
+}
+
+func (a *api) linksList(w http.ResponseWriter, r *http.Request, actor authz.Actor) {
+	clientID, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	list, err := a.svc.Links(r.Context(), actor, clientID)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	out := make([]linkStatusJSON, 0, len(list))
+	for _, l := range list {
+		state := l.State
+		if state == portal.ReasonOK {
+			state = "open"
+		}
+		out = append(out, linkStatusJSON{LinkID: l.ID, ClientID: l.ClientID, FormID: l.FormID, CreatedAt: l.CreatedAt,
+			ExpiresAt: l.ExpiresAt, State: state})
+	}
+	writeJSON(w, http.StatusOK, out)
 }

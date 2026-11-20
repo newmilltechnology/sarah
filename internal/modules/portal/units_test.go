@@ -465,3 +465,27 @@ func apptFor(status string) string {
 	}
 	return ""
 }
+
+func TestLinksForClientIsolation(t *testing.T) {
+	ctx := context.Background()
+	m, _ := portal.NewMemoryStore(fieldKey(t))
+	tenant, other, client := portalfixtures.NewID(), portalfixtures.NewID(), portalfixtures.NewID()
+	now := time.Now()
+	f := portalfixtures.SampleForm(tenant, now)
+	_ = m.InsertForm(ctx, f)
+	for i := 0; i < 2; i++ {
+		l, _ := portalfixtures.Link(tenant, client, f.ID, portalfixtures.NewID(), now.Add(time.Duration(i)*time.Minute), time.Hour)
+		if err := m.InsertLink(ctx, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := m.LinksForClient(ctx, tenant, client); err != nil || len(got) != 2 || !got[0].CreatedAt.Before(got[1].CreatedAt) {
+		t.Fatalf("links: %v %d", err, len(got))
+	}
+	if got, _ := m.LinksForClient(ctx, other, client); len(got) != 0 {
+		t.Fatal("other clinic sees links")
+	}
+	if _, err := m.LinksForClient(ctx, tenant, "x"); !errors.Is(err, portal.ErrInvalid) {
+		t.Fatal("bad client id")
+	}
+}

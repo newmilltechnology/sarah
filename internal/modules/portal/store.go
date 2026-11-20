@@ -14,6 +14,9 @@ type LinkStore interface {
 	LinkByTokenHash(ctx context.Context, tenantID string, hash []byte) (Link, error)
 	// LinkByID returns the clinic's link with that id.
 	LinkByID(ctx context.Context, tenantID, id string) (Link, error)
+	// LinksForClient returns the clinic's links for the client, oldest
+	// first.
+	LinksForClient(ctx context.Context, tenantID, clientID string) ([]Link, error)
 	// RecordFailedCheck counts one wrong answer on a link that is unused,
 	// unlocked, unrevoked and unexpired at now, atomically, and locks it at
 	// now when the count reaches lockAt. It returns the new count and

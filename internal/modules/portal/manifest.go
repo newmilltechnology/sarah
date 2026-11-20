@@ -36,7 +36,7 @@ func Manifest() ModuleManifest {
 		m.Fields = append(m.Fields, ManifestField{Name: name, Class: classOf(name)})
 	}
 	m.Events = []string{
-		AuditLinkMade, AuditLinkCheck, AuditLinkLocked, AuditLinkUsed, AuditLinkRevoked,
+		AuditLinkMade, AuditLinkCheck, AuditLinkLocked, AuditLinkUsed, AuditLinkRevoked, AuditLinkList,
 		AuditSubmissionStored, AuditSubmissionRead, AuditSubmissionList, AuditBookingRequested, AuditBookingDecided,
 		AuditBookingList, AuditFormAdded,
 	}

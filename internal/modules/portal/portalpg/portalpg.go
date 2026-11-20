@@ -564,3 +564,31 @@ func (s *Store) Forms(ctx context.Context, tenantID string) ([]portal.Form, erro
 	}
 	return out, nil
 }
+
+// LinksForClient implements portal.LinkStore.
+func (s *Store) LinksForClient(ctx context.Context, tenantID, clientID string) ([]portal.Link, error) {
+	if !ids.IsUUID(tenantID) || !ids.IsUUID(clientID) {
+		return nil, portal.ErrInvalid
+	}
+	var out []portal.Link
+	err := tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT `+linkCols+` FROM portal_links WHERE tenant_id = $1 AND client_id = $2 ORDER BY created_at, id`, tenantID, clientID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		out = nil
+		for rows.Next() {
+			l, err := scanLink(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, l)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, classify(err, "links for client")
+	}
+	return out, nil
+}

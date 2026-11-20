@@ -20,6 +20,7 @@ const (
 	AuditLinkLocked       = "portal_link.locked"
 	AuditLinkUsed         = "portal_link.used"
 	AuditLinkRevoked      = "portal_link.revoked"
+	AuditLinkList         = "portal_link.list"
 	AuditSubmissionStored = "portal_submission.stored"
 	AuditSubmissionRead   = "portal_submission.read"
 	AuditBookingRequested = "portal_booking_request.made"
@@ -702,4 +703,45 @@ func (s *Service) EnsureForm(ctx context.Context, a authz.Actor, f Form) (Form, 
 		}
 	}
 	return s.AddForm(ctx, a, f)
+}
+
+// LinkStatus is what staff see of a link: never its token or hash.
+type LinkStatus struct {
+	ID        string
+	ClientID  string
+	FormID    string
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	// State is ReasonOK ("allowed") for an open link, else why it cannot
+	// be used: used, locked, revoked or expired.
+	State string
+}
+
+// Links lists the clinic's links for clientID, oldest first, to an actor
+// the gate allows OpRevokeLink for that client. The list is audited.
+func (s *Service) Links(ctx context.Context, a authz.Actor, clientID string) ([]LinkStatus, error) {
+	if !ids.IsUUID(a.TenantID) {
+		return nil, ErrForbidden
+	}
+	if !ids.IsUUID(clientID) {
+		return nil, ErrBadRequest
+	}
+	if err := s.gateStaff(ctx, a, OpRevokeLink, clientID, AuditLinkList, ObjectLink, ""); err != nil {
+		return nil, err
+	}
+	links, err := s.store.LinksForClient(ctx, a.TenantID, clientID)
+	if err != nil {
+		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditLinkList, ObjectLink, "", OutcomeError))
+		return nil, ErrInternal
+	}
+	if err := s.record(ctx, event(a.TenantID, a.UserID, AuditLinkList, ObjectLink, "", OutcomeAllowed)); err != nil {
+		return nil, err
+	}
+	now := s.clock()
+	out := make([]LinkStatus, 0, len(links))
+	for _, l := range links {
+		out = append(out, LinkStatus{ID: l.ID, ClientID: l.ClientID, FormID: l.FormID, CreatedAt: l.CreatedAt,
+			ExpiresAt: l.ExpiresAt, State: l.State(now)})
+	}
+	return out, nil
 }

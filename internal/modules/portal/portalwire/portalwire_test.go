@@ -306,3 +306,28 @@ func TestLargeFormFitsBodyCap(t *testing.T) {
 	huge := `{"name":"SYNTH","version":1,"fields":[],"x":"` + strings.Repeat("a", 64<<10) + `"}`
 	status(t, w.call(w.admin, http.MethodPost, "/v1/portal/forms", huge), 400, "oversize form")
 }
+
+func TestLinkListByRole(t *testing.T) {
+	w := newWorld(t)
+	_, out := w.makeLink(w.desk)
+	linkID, _ := out["link_id"].(string)
+	w.makeLink(w.admin)
+	status(t, w.call(w.desk, http.MethodPost, "/v1/portal/links/"+linkID+"/revoke", nil), 204, "revoke")
+	path := "/v1/portal/clients/" + w.client + "/links"
+	for name, c := range map[string]struct {
+		a    authz.Actor
+		want int
+	}{"admin": {w.admin, 200}, "front desk": {w.desk, 200}, "clinician on team": {w.onTeam, 403}} {
+		rec := w.call(c.a, http.MethodGet, path, nil)
+		status(t, rec, c.want, "links "+name)
+		if rec.Code != 200 {
+			continue
+		}
+		body := rec.Body.String()
+		if strings.Count(body, `"link_id"`) != 2 || !strings.Contains(body, `"state":"revoked"`) || !strings.Contains(body, `"state":"open"`) ||
+			strings.Contains(body, "/portal/intake/") || strings.Contains(body, "token") {
+			t.Errorf("links %s: %s", name, body)
+		}
+	}
+	status(t, w.call(w.desk, http.MethodGet, "/v1/portal/clients/"+w.other+"/links", nil), 403, "unseen client")
+}
