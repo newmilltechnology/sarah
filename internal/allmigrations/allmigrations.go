@@ -11,10 +11,11 @@ import (
 	clientmigrations "newmill-platform/internal/modules/clientrecord/migrations"
 	paymigrations "newmill-platform/internal/modules/payments/migrations"
 	schedmigrations "newmill-platform/internal/modules/scheduling/migrations"
+	notifymigrations "newmill-platform/internal/notify/migrations"
 	coremigrations "newmill-platform/server/migrations"
 )
 
 // FS returns the merged set.
 func FS() (fs.FS, error) {
-	return migrate.Merge(coremigrations.FS, clientmigrations.FS, schedmigrations.FS, paymigrations.FS)
+	return migrate.Merge(coremigrations.FS, clientmigrations.FS, schedmigrations.FS, paymigrations.FS, notifymigrations.FS)
 }
