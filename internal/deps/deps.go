@@ -11,4 +11,7 @@ import (
 
 	_ "github.com/go-webauthn/webauthn/protocol"
 	_ "github.com/go-webauthn/webauthn/webauthn"
+
+	// pion/turn v4.1.4: the telehealth TURN relay (Nicky, 2026-11-20).
+	_ "github.com/pion/turn/v4"
 )
