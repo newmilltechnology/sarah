@@ -14,6 +14,7 @@ import (
 	"newmill-platform/internal/modules/clientrecord/clientapi"
 	"newmill-platform/internal/modules/clientrecord/clientsvc"
 	"newmill-platform/internal/modules/clientrecord/notes"
+	"newmill-platform/internal/modules/estimates/esthttp"
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/phiguard"
@@ -40,6 +41,7 @@ type DataDeps struct {
 	CareTeam  *careteam.Service
 	Schedule  *schedsvc.Service
 	ApptTypes AppointmentTypes
+	Estimates *esthttp.Deps // Good Faith Estimates and superbills; nil mounts nothing
 }
 
 func (s *server) dataRoutes(mux *http.ServeMux) {
@@ -72,6 +74,7 @@ func (s *server) dataRoutes(mux *http.ServeMux) {
 	if d.ApptTypes != nil {
 		mux.HandleFunc("GET /v1/appointment-types", s.withActor(s.handleApptTypes))
 	}
+	d.Estimates.Mount(mux, func(h esthttp.ActorHandler) http.HandlerFunc { return s.withActor(h) })
 }
 
 // actorHandler is a handler that runs with the caller's actor.

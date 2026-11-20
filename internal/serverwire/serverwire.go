@@ -107,8 +107,15 @@ func Deps(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger) (server.Deps
 	if err != nil {
 		return server.Deps{}, err
 	}
+	set := &settings.Settings{Registry: registry, Store: pgsettings.New(pool)}
+	userStore := pgusers.New(pool)
+	// The server runs at the clinic, so its local zone is the clinic's.
+	data.Estimates, err = Estimates(pool, data.Clients, data.Schedule, set, userStore, time.Local)
+	if err != nil {
+		return server.Deps{}, err
+	}
 	return server.Deps{
-		Users:        pgusers.New(pool),
+		Users:        userStore,
 		Sessions:     session.NewManager(pgsession.New(pool), time.Now),
 		Audit:        audit.NewWriter(pgstore.New(pool)),
 		Tenants:      pgtenants.New(pool),
@@ -119,7 +126,7 @@ func Deps(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger) (server.Deps
 		RelyingParty: rp,
 		Data:         data,
 		Relay:        relay,
-		Settings:     &settings.Settings{Registry: registry, Store: pgsettings.New(pool)},
+		Settings:     set,
 	}, nil
 }
 
