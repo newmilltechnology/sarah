@@ -173,3 +173,17 @@ func TestDuplicateStaffEmailIsAConflict(t *testing.T) {
 	rec = call(t, f, http.MethodPost, "/v1/admin/staff", admin, map[string]string{"display_name": "SYNTH Bad", "email": "x@y.test", "role": "owner"})
 	assertStatus(t, rec, http.StatusBadRequest)
 }
+
+// A clinic build (the default) cannot give a property role.
+func TestClinicBuildRefusesPropertyRoles(t *testing.T) {
+	f := newFixture(t)
+	admin := loginVerified(t, f, tenantID, adminEmail)
+	for _, role := range []string{"maintenance_tech", "vendor"} {
+		rec := call(t, f, http.MethodPost, "/v1/admin/staff", admin, map[string]string{"display_name": "SYNTH Tech", "email": "synth.tech@example.test", "role": role})
+		assertStatus(t, rec, http.StatusBadRequest)
+	}
+	rec := call(t, f, http.MethodGet, "/v1/me", admin, nil)
+	if !strings.Contains(rec.Body.String(), `"build":"clinic"`) {
+		t.Errorf("me = %s, want build clinic", rec.Body.String())
+	}
+}

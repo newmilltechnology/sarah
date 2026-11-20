@@ -31,6 +31,7 @@ type Me struct {
 	TenantID    string `json:"tenant_id"`
 	Role        string `json:"role"`
 	DisplayName string `json:"display_name"`
+	Build       string `json:"build"` // "clinic" or "property"
 }
 
 // APIError is a non-2xx answer from the server. Code is the server's "error"

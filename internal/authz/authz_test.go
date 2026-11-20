@@ -458,3 +458,34 @@ func TestMFAFullRequiresVerificationEvenForP0(t *testing.T) {
 		t.Errorf("mfa Full with MFAVerified true = %+v, want allowed", verified)
 	}
 }
+
+// The property roles are known but get no core object, at any class, for
+// any action, whatever the switches or care team say.
+func TestPropertyRolesDeniedEverything(t *testing.T) {
+	for _, role := range []Role{RoleMaintenanceTech, RoleVendor} {
+		if !PropertyRole(role) || !KnownRole(role) {
+			t.Fatalf("%s is not a known property role", role)
+		}
+		for _, c := range []phiguard.Class{phiguard.P0, phiguard.P1, phiguard.P2, phiguard.P3} {
+			for _, act := range []Action{ActionRead, ActionWrite} {
+				a := Actor{TenantID: propTenant, UserID: "SYNTH-user", Role: role, MFAVerified: true}
+				o := Object{TenantID: propTenant, Type: "client", ID: "SYNTH-obj", ClientRef: "SYNTH-client"}
+				p := Policy{Tenant: switches.Tenant{ID: propTenant}, CareTeam: allOnTeam{}}
+				if d := p.Decide(a, act, o, c); d.Allowed || d.Reason != ReasonDenied {
+					t.Errorf("%s %s %v = %+v", role, act, c, d)
+				}
+			}
+		}
+	}
+	for _, r := range []Role{RoleAdmin, RoleClinician, RoleFrontDesk} {
+		if PropertyRole(r) {
+			t.Errorf("%s counted as a property role", r)
+		}
+	}
+}
+
+const propTenant = "SYNTH-tenant"
+
+type allOnTeam struct{}
+
+func (allOnTeam) OnCareTeam(string, string, string) bool { return true }

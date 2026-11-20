@@ -17,6 +17,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"newmill-platform/internal/build"
 	"newmill-platform/internal/config"
 	"newmill-platform/internal/phiguard"
 	"newmill-platform/internal/server"
@@ -105,6 +106,11 @@ func run(ctx context.Context, opts options) error {
 	if err != nil {
 		return err
 	}
+	profile, err := build.Parse(m["NEWMILL_BUILD"])
+	if err != nil {
+		return errors.New("NEWMILL_BUILD must be clinic or property")
+	}
+	deps.Build = profile
 	deps.LockedSettings = lockedSettings(m["NEWMILL_LOCKED_SETTINGS"])
 	deps.Settings.Locks = deps.LockedSettings
 	if bm, ok := backupManager(m); ok {

@@ -207,13 +207,7 @@ func isUniqueEmailViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "users_tenant_email_key"
 }
 
-func validRole(role authz.Role) bool {
-	switch role {
-	case authz.RoleAdmin, authz.RoleClinician, authz.RoleFrontDesk:
-		return true
-	}
-	return false
-}
+func validRole(role authz.Role) bool { return authz.KnownRole(role) }
 
 func parseCanonicalUUID(s string) ([16]byte, bool) {
 	var b [16]byte

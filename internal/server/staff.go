@@ -347,9 +347,7 @@ func (s *server) handleStaffAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	role := authz.Role(body.Role)
-	switch role {
-	case authz.RoleAdmin, authz.RoleClinician, authz.RoleFrontDesk:
-	default:
+	if !s.deps.Build.Allows(role) {
 		writeError(w, http.StatusBadRequest, phiguard.ErrInvalid)
 		return
 	}

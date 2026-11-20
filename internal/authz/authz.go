@@ -14,12 +14,29 @@ import (
 // Role is a staff role. Any other value is an unknown role.
 type Role string
 
-// The three roles.
+// The clinic roles, and the two property roles (Nicky, 2026-11-20: the
+// property build's first test is one maintenance tech). Decide denies the
+// property roles everything; the property module authorizes its own objects.
 const (
 	RoleAdmin     Role = "admin"
 	RoleClinician Role = "clinician"
 	RoleFrontDesk Role = "front_desk"
+
+	RoleMaintenanceTech Role = "maintenance_tech"
+	RoleVendor          Role = "vendor"
 )
+
+// PropertyRole reports whether r is one of the two property roles.
+func PropertyRole(r Role) bool { return r == RoleMaintenanceTech || r == RoleVendor }
+
+// KnownRole reports whether r is any role this core knows.
+func KnownRole(r Role) bool {
+	switch r {
+	case RoleAdmin, RoleClinician, RoleFrontDesk, RoleMaintenanceTech, RoleVendor:
+		return true
+	}
+	return false
+}
 
 // Action is what the actor wants to do. Any other value is an unknown action.
 type Action string
@@ -124,6 +141,9 @@ func (p Policy) Decide(a Actor, act Action, o Object, c phiguard.Class) Decision
 	// c. Role, action and class must all be known.
 	switch a.Role {
 	case RoleAdmin, RoleClinician, RoleFrontDesk:
+	case RoleMaintenanceTech, RoleVendor:
+		// Known, but no core object of any class is theirs.
+		return deny(ReasonDenied)
 	default:
 		return deny(ReasonUnknownRole)
 	}

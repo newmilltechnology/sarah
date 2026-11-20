@@ -13,6 +13,7 @@ import (
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/backup"
+	"newmill-platform/internal/build"
 	"newmill-platform/internal/fieldcrypt"
 	"newmill-platform/internal/identity/keys"
 	"newmill-platform/internal/identity/password"
@@ -64,6 +65,9 @@ type Deps struct {
 	// Settings holds the settings modules declare (internal/settings);
 	// nil leaves /v1/admin/settings unmounted.
 	Settings *settings.Settings
+	// Build is the product this server is (NEWMILL_BUILD); the zero value is
+	// the clinic product. It decides which roles an admin may give.
+	Build build.Profile
 }
 
 type server struct {
@@ -126,6 +130,7 @@ type meResponse struct {
 	TenantID    string `json:"tenant_id"`
 	Role        string `json:"role"`
 	DisplayName string `json:"display_name"`
+	Build       string `json:"build"`
 }
 
 type switchesResponse struct {
@@ -357,6 +362,7 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 		TenantID:    u.TenantID,
 		Role:        string(u.Role),
 		DisplayName: u.DisplayName,
+		Build:       s.deps.Build.Name(),
 	})
 }
 

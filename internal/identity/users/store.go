@@ -117,13 +117,7 @@ func (s *MemoryStore) AdvanceTOTPStep(ctx context.Context, tenantID, userID stri
 	return true, nil
 }
 
-func validRole(role authz.Role) bool {
-	switch role {
-	case authz.RoleAdmin, authz.RoleClinician, authz.RoleFrontDesk:
-		return true
-	}
-	return false
-}
+func validRole(role authz.Role) bool { return authz.KnownRole(role) }
 
 func scopedKey(tenantID, value string) string {
 	return tenantID + "\x00" + value
