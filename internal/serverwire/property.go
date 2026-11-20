@@ -10,13 +10,16 @@ import (
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/authz/pgpolicy"
+	"newmill-platform/internal/fieldweb"
 	"newmill-platform/internal/modules/payments/processor"
 	"newmill-platform/internal/modules/property"
 	"newmill-platform/internal/modules/property/propapi"
+	"newmill-platform/internal/modules/property/propfield"
 	"newmill-platform/internal/modules/property/proppg"
 	"newmill-platform/internal/modules/property/propsvc"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/settings"
+	"newmill-platform/internal/settings/pgsettings"
 	"newmill-platform/internal/uploads"
 )
 
@@ -26,19 +29,55 @@ import (
 // locks apply. No card processor is chosen yet: card payments stay off
 // whatever the business's setting says, and the processor refuses.
 func Property(pool *pgxpool.Pool, fieldKey []byte, set *settings.Settings) ([]server.ModuleRoute, []uploads.Kind, error) {
+	svc, err := propertyService(pool, fieldKey, set)
+	if err != nil {
+		return nil, nil, err
+	}
+	return propertyRoutes(propapi.Routes(svc)), svc.UploadKinds(), nil
+}
+
+// PropertyField adds the maintenance tech's and vendor's phone pages to the
+// field layer f, and makes their job list the page a signed-in worker lands
+// on. The settings are read the way the staff routes read them.
+func PropertyField(pool *pgxpool.Pool, fieldKey []byte, f *fieldweb.Field) error {
+	if f == nil {
+		return errors.New("property: field layer is required")
+	}
+	registry := settings.NewRegistry()
+	for _, defs := range ModuleSettings() {
+		if err := registry.Register(defs...); err != nil {
+			return errors.New("module settings")
+		}
+	}
+	svc, err := propertyService(pool, fieldKey, &settings.Settings{Registry: registry, Store: pgsettings.New(pool)})
+	if err != nil {
+		return err
+	}
+	for _, rt := range propfield.Routes(svc) {
+		if err := f.Handle(rt.Pattern, fieldweb.Handler(rt.Handler)); err != nil {
+			return errors.New("property field page")
+		}
+	}
+	if err := f.SetHome(propfield.Prefix + "jobs"); err != nil {
+		return errors.New("property field home")
+	}
+	return nil
+}
+
+func propertyService(pool *pgxpool.Pool, fieldKey []byte, set *settings.Settings) (*propsvc.Service, error) {
 	if pool == nil || set == nil {
-		return nil, nil, errors.New("property: pool and settings are required")
+		return nil, errors.New("property: pool and settings are required")
 	}
 	store, err := proppg.New(pool, fieldKey)
 	if err != nil {
-		return nil, nil, errors.New("property store")
+		return nil, errors.New("property store")
 	}
 	svc, err := propsvc.NewService(store, pgpolicy.New(pool), audit.NewWriter(pgstore.New(pool)),
 		noProcessor{}, propertyConfig{set: set}, time.Now)
 	if err != nil {
-		return nil, nil, errors.New("property service")
+		return nil, errors.New("property service")
 	}
-	return propertyRoutes(propapi.Routes(svc)), svc.UploadKinds(), nil
+	return svc, nil
 }
 
 func propertyRoutes(rs []propapi.Route) []server.ModuleRoute {

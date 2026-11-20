@@ -31,5 +31,8 @@ func Field(pool *pgxpool.Pool, fieldKey []byte, files *uploads.Service, clinicID
 	if err != nil {
 		return nil, errors.New("field pages")
 	}
+	if err := PropertyField(pool, fieldKey, f); err != nil {
+		return nil, errors.New("field pages")
+	}
 	return f, nil
 }
