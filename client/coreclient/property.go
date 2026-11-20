@@ -179,3 +179,23 @@ func (c *Client) UpdateVendor(ctx context.Context, v Vendor) (Vendor, error) {
 	in := map[string]any{"name": v.Name, "trade": v.Trade, "phone": v.Phone, "email": v.Email, "archived": v.Archived}
 	return out, c.call(ctx, http.MethodPost, "/v1/property/vendors/"+url.PathEscape(v.ID), in, nil, &out)
 }
+
+// VendorMembers lists the ids of the vendor-role users linked to a vendor.
+func (c *Client) VendorMembers(ctx context.Context, vendorID string) ([]string, error) {
+	var out struct {
+		UserIDs []string `json:"user_ids"`
+	}
+	err := c.call(ctx, http.MethodGet, "/v1/property/vendors/"+url.PathEscape(vendorID)+"/members", nil, nil, &out)
+	return out.UserIDs, err
+}
+
+// AddVendorMember links a vendor-role user to a vendor, so they see its jobs.
+func (c *Client) AddVendorMember(ctx context.Context, vendorID, userID string) error {
+	return c.call(ctx, http.MethodPost, "/v1/property/vendors/"+url.PathEscape(vendorID)+"/members",
+		map[string]string{"user_id": userID}, nil, nil)
+}
+
+// RemoveVendorMember ends a vendor-role user's link to their vendor.
+func (c *Client) RemoveVendorMember(ctx context.Context, userID string) error {
+	return c.call(ctx, http.MethodPost, "/v1/property/members/"+url.PathEscape(userID)+"/remove", map[string]string{}, nil, nil)
+}

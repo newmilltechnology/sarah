@@ -106,7 +106,7 @@ func (s *Store) ListRequests(ctx context.Context, tenantID string, openOnly bool
 	var out []property.Request
 	err := s.tx(ctx, tenantID, "list requests", func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT `+requestCols+` FROM property_requests
-			WHERE tenant_id = $1::uuid AND (NOT $2 OR status NOT IN ('done', 'cancelled'))
+			WHERE tenant_id = $1::uuid AND (NOT $2 OR status NOT IN ('declined', 'done', 'cancelled'))
 			ORDER BY created_at DESC, id DESC`, tenantID, openOnly)
 		if err != nil {
 			return err

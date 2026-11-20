@@ -34,6 +34,9 @@ type propertyAPI interface {
 	Vendors(ctx context.Context) ([]coreclient.Vendor, error)
 	CreateVendor(ctx context.Context, v coreclient.Vendor) (coreclient.Vendor, error)
 	UpdateVendor(ctx context.Context, v coreclient.Vendor) (coreclient.Vendor, error)
+	VendorMembers(ctx context.Context, vendorID string) ([]string, error)
+	AddVendorMember(ctx context.Context, vendorID, userID string) error
+	RemoveVendorMember(ctx context.Context, userID string) error
 }
 
 var _ propertyAPI = (*coreclient.Client)(nil)
@@ -49,6 +52,8 @@ var propertyMessages = map[string]string{
 	"moved":     "Saved.",
 	"vendor":    "Vendor saved.",
 	"archived":  "Vendor archived. It keeps its old requests and takes no new ones.",
+	"linked":    "Vendor user linked. They now see this vendor's jobs.",
+	"unlinked":  "Vendor user unlinked. They no longer see any jobs.",
 	"invalid":   "That was not accepted. Check the fields and try again.",
 	"forbidden": "Only the administrator can do that, or the property module is off in Settings.",
 	"failed":    "The server could not do that.",
@@ -103,6 +108,11 @@ func (h *liveHandler) propertyRoutes(w http.ResponseWriter, r *http.Request) {
 		h.propertyVendorCreate(w, r, p)
 	case strings.HasPrefix(path, "/property/vendors/") && strings.HasSuffix(path, "/archive") && post:
 		h.propertyVendorArchive(w, r, p, strings.TrimSuffix(strings.TrimPrefix(path, "/property/vendors/"), "/archive"))
+	case strings.HasPrefix(path, "/property/vendors/") && strings.HasSuffix(path, "/members") && post:
+		h.propertyMemberAdd(w, r, p, strings.TrimSuffix(strings.TrimPrefix(path, "/property/vendors/"), "/members"))
+	case strings.HasPrefix(path, "/property/members/") && strings.HasSuffix(path, "/remove") && post:
+		err := p.RemoveVendorMember(r.Context(), strings.TrimSuffix(strings.TrimPrefix(path, "/property/members/"), "/remove"))
+		h.propertyBack(w, r, "/property/vendors", err, "unlinked")
 	default:
 		writePlain(w, http.StatusNotFound, "not found\n")
 	}
@@ -486,12 +496,15 @@ func (h *liveHandler) propertyRequestAct(w http.ResponseWriter, r *http.Request,
 type vendorRow struct {
 	coreclient.Vendor
 	TradeText string
+	Members   []assigneeOption // linked vendor-role users: id, name
 }
 
 type propertyVendorsView struct {
 	Admin   bool
 	Vendors []vendorRow
 	Trades  []assigneeOption
+	// Unlinked are the vendor-role staff not yet linked to a vendor.
+	Unlinked []assigneeOption
 }
 
 func (h *liveHandler) propertyVendors(w http.ResponseWriter, r *http.Request, p propertyAPI, notice, errMsg string) {
@@ -509,8 +522,40 @@ func (h *liveHandler) propertyVendors(w http.ResponseWriter, r *http.Request, p 
 		}
 		page.Error = friendly(err)
 	}
+	names, vendorUsers := map[string]string{}, []coreclient.Staff{}
+	if v.Admin {
+		if staff, err := h.api.Staff(r.Context()); err == nil {
+			for _, s := range staff {
+				names[s.ID] = s.DisplayName
+				if s.Role == "vendor" {
+					vendorUsers = append(vendorUsers, s)
+				}
+			}
+		}
+	}
+	linked := map[string]bool{}
 	for _, vd := range list {
-		v.Vendors = append(v.Vendors, vendorRow{Vendor: vd, TradeText: wordsOf(vd.Trade)})
+		row := vendorRow{Vendor: vd, TradeText: wordsOf(vd.Trade)}
+		if v.Admin {
+			ids, err := p.VendorMembers(r.Context(), vd.ID)
+			if err != nil && page.Error == "" {
+				page.Error = friendly(err)
+			}
+			for _, id := range ids {
+				linked[id] = true
+				name := names[id]
+				if name == "" {
+					name = "A disabled user"
+				}
+				row.Members = append(row.Members, assigneeOption{Value: id, Label: name})
+			}
+		}
+		v.Vendors = append(v.Vendors, row)
+	}
+	for _, s := range vendorUsers {
+		if !linked[s.ID] {
+			v.Unlinked = append(v.Unlinked, assigneeOption{Value: s.ID, Label: s.DisplayName})
+		}
 	}
 	h.render(w, r, "property_vendors", page)
 }
@@ -523,6 +568,15 @@ func (h *liveHandler) propertyVendorCreate(w http.ResponseWriter, r *http.Reques
 	f := func(k string) string { return strings.TrimSpace(r.FormValue(k)) }
 	_, err := p.CreateVendor(r.Context(), coreclient.Vendor{Name: f("name"), Trade: f("trade"), Phone: f("phone"), Email: f("email")})
 	h.propertyBack(w, r, "/property/vendors", err, "vendor")
+}
+
+func (h *liveHandler) propertyMemberAdd(w http.ResponseWriter, r *http.Request, p propertyAPI, vendorID string) {
+	if err := r.ParseForm(); err != nil {
+		writePlain(w, http.StatusBadRequest, "bad request\n")
+		return
+	}
+	err := p.AddVendorMember(r.Context(), vendorID, strings.TrimSpace(r.FormValue("user_id")))
+	h.propertyBack(w, r, "/property/vendors", err, "linked")
 }
 
 func (h *liveHandler) propertyVendorArchive(w http.ResponseWriter, r *http.Request, p propertyAPI, id string) {
@@ -630,8 +684,10 @@ func init() {
 </section>{{end}}`
 	livePages["property_vendors"] = `{{define "content"}}{{$d := .Data}}` + propertyNav + `<h1>Approved vendors</h1>
 <section class="panel">
-  {{if $d.Vendors}}<table><thead><tr><th>Name</th><th>Trade</th><th>Phone</th><th>Email</th><th></th></tr></thead><tbody>
+  {{if $d.Vendors}}<table><thead><tr><th>Name</th><th>Trade</th><th>Phone</th><th>Email</th>{{if $d.Admin}}<th>People who sign in</th>{{end}}<th></th></tr></thead><tbody>
   {{range $d.Vendors}}<tr><td>{{.Name}}</td><td>{{.TradeText}}</td><td>{{.Phone}}</td><td>{{.Email}}</td>
+    {{if $d.Admin}}<td>{{range .Members}}{{.Label}} <form class="inline" method="post" action="/property/members/{{.Value}}/remove"><button type="submit" class="quiet">Unlink</button></form><br>{{end}}
+      {{if and (not .Archived) $d.Unlinked}}<form class="inline" method="post" action="/property/vendors/{{.ID}}/members"><select name="user_id" required><option value="">Link a vendor user</option>{{range $d.Unlinked}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select> <button type="submit">Link</button></form>{{end}}</td>{{end}}
     <td>{{if .Archived}}<span class="pill archived">archived</span>{{else if $d.Admin}}<form class="inline" method="post" action="/property/vendors/{{.ID}}/archive"><button type="submit" class="quiet">Archive</button></form>{{end}}</td></tr>
   {{end}}</tbody></table>{{else}}<p class="empty">No vendors yet.</p>{{end}}
 </section>
@@ -644,6 +700,7 @@ func init() {
     <label>Email <input name="email" type="email" maxlength="254"></label>
     <div class="span2"><button type="submit">Add vendor</button></div>
   </form>
+  <p class="hint">Vendor users are added on the Staff page with the vendor role, then linked here. They see only this vendor's jobs.</p>
 </section>{{end}}{{end}}`
 }
 

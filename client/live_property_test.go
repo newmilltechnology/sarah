@@ -16,6 +16,9 @@ const (
 	fakeUnit     = "6c6c6c6c-0000-4000-8000-0000000000a8"
 	fakeVendor   = "6c6c6c6c-0000-4000-8000-0000000000a9"
 	fakePending  = "6c6c6c6c-0000-4000-8000-0000000000aa"
+	fakeVendU    = "6c6c6c6c-0000-4000-8000-0000000000ac"
+	fakeVendU2   = "6c6c6c6c-0000-4000-8000-0000000000ad"
+	fakeTech     = "6c6c6c6c-0000-4000-8000-0000000000ae"
 	fakeActive   = "6c6c6c6c-0000-4000-8000-0000000000ab"
 )
 
@@ -85,6 +88,27 @@ func (p *propertyFake) UpdateVendor(ctx context.Context, v coreclient.Vendor) (c
 	return v, nil
 }
 
+func (p *propertyFake) Staff(ctx context.Context) ([]coreclient.Staff, error) {
+	staff, _ := p.fakeAPI.Staff(ctx)
+	return append(staff, coreclient.Staff{ID: fakeVendU, DisplayName: "SYNTH <Vee>", Role: "vendor"},
+		coreclient.Staff{ID: fakeVendU2, DisplayName: "SYNTH Wes", Role: "vendor"},
+		coreclient.Staff{ID: fakeTech, DisplayName: "SYNTH Tess", Role: "maintenance_tech"}), nil
+}
+func (p *propertyFake) VendorMembers(ctx context.Context, vendorID string) ([]string, error) {
+	if vendorID == fakeVendor {
+		return []string{fakeVendU}, nil
+	}
+	return nil, nil
+}
+func (p *propertyFake) AddVendorMember(ctx context.Context, vendorID, userID string) error {
+	p.log("link:" + vendorID + ":" + userID)
+	return nil
+}
+func (p *propertyFake) RemoveVendorMember(ctx context.Context, userID string) error {
+	p.log("unlink:" + userID)
+	return nil
+}
+
 func signedInProperty(t *testing.T, role string) (*liveHandler, *propertyFake) {
 	t.Helper()
 	p := &propertyFake{fakeAPI: &fakeAPI{role: role}}
@@ -138,6 +162,9 @@ func TestPropertyPagesAdmin(t *testing.T) {
 			t.Errorf("requests page lacks %q", want)
 		}
 	}
+	if !strings.Contains(body, `value="user:`+fakeTech+`"`) || strings.Contains(body, `value="user:`+fakeVendU+`"`) {
+		t.Error("tech not offered, or a vendor user offered as staff")
+	}
 	if strings.Contains(body, "SYNTH Old Co") || strings.Contains(body, `value="user:`+fakeClinician+`"`) {
 		t.Error("archived vendor or a non-tech offered as assignee")
 	}
@@ -174,6 +201,17 @@ func TestPropertyPagesAdmin(t *testing.T) {
 	body = send(h, http.MethodGet, "/property/vendors", nil).Body.String()
 	if !strings.Contains(body, "SYNTH Pipes Co") || !strings.Contains(body, "Add a vendor") || !strings.Contains(body, "pill archived") {
 		t.Error("vendors page")
+	}
+	if strings.Contains(body, "SYNTH <Vee>") || !strings.Contains(body, "SYNTH &lt;Vee&gt; <form") || !strings.Contains(body, `<option value="`+fakeVendU2+`">SYNTH Wes</option>`) ||
+		strings.Contains(body, `<option value="`+fakeVendU+`"`) || strings.Contains(body, `<option value="`+fakeTech+`"`) {
+		t.Error("vendor members: linked shown with Unlink, only unlinked vendor users offered")
+	}
+	if rec := send(h, http.MethodPost, "/property/vendors/"+fakeVendor+"/members", url.Values{"user_id": {fakeVendU2}}); last(p.calls) != "link:"+fakeVendor+":"+fakeVendU2 || !strings.Contains(rec.Header().Get("Location"), "notice=linked") {
+		t.Errorf("link %q %q", last(p.calls), rec.Header().Get("Location"))
+	}
+	send(h, http.MethodPost, "/property/members/"+fakeVendU+"/remove", nil)
+	if last(p.calls) != "unlink:"+fakeVendU {
+		t.Errorf("unlink %q", last(p.calls))
 	}
 	send(h, http.MethodPost, "/property/vendors", url.Values{"name": {"SYNTH Sparks"}, "trade": {"electrical"}})
 	if last(p.calls) != "vendor:SYNTH Sparks:electrical" {

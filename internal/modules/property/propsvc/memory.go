@@ -25,6 +25,8 @@ type MemoryStore struct {
 	requests   map[string]property.Request
 	vendors    map[string]property.Vendor
 	staff      map[string]string // user id -> tenant id, for StaffAssignable
+	vendorUser map[string]string // vendor-role user id -> tenant id
+	members    map[string]string // vendor-role user id -> vendor id, current links
 	documents  map[string]property.Document
 	content    map[string][]byte
 	seq        int64
@@ -41,6 +43,7 @@ func NewMemoryStore() *MemoryStore {
 		charges: map[string]property.Charge{}, payments: map[string]property.Payment{},
 		refundKeys: map[string]bool{}, requests: map[string]property.Request{},
 		vendors: map[string]property.Vendor{}, staff: map[string]string{},
+		vendorUser: map[string]string{}, members: map[string]string{},
 		documents: map[string]property.Document{}, content: map[string][]byte{}, order: map[string]int64{},
 	}
 }
@@ -714,4 +717,78 @@ func (m *MemoryStore) ListVendors(ctx context.Context, tenantID string) ([]prope
 		return out[i].ID < out[j].ID
 	})
 	return out, nil
+}
+
+// AddVendorUser marks userID as a vendor-role user of tenantID, for
+// AddVendorMember. The core's users stand behind it in production.
+func (m *MemoryStore) AddVendorUser(tenantID, userID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.vendorUser[userID] = tenantID
+}
+
+// AddVendorMember implements Store.
+func (m *MemoryStore) AddVendorMember(ctx context.Context, tenantID, vendorID, userID, by string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if v, ok := m.vendors[vendorID]; !ok || v.TenantID != tenantID || m.vendorUser[userID] != tenantID || tenantID == "" {
+		return ErrNotFound
+	}
+	if _, ok := m.members[userID]; ok {
+		return ErrDuplicate
+	}
+	m.members[userID] = vendorID
+	return nil
+}
+
+// RemoveVendorMember implements Store.
+func (m *MemoryStore) RemoveVendorMember(ctx context.Context, tenantID, userID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.members[userID]; !ok || m.vendorUser[userID] != tenantID {
+		return ErrNotFound
+	}
+	delete(m.members, userID)
+	return nil
+}
+
+// VendorOf implements Store.
+func (m *MemoryStore) VendorOf(ctx context.Context, tenantID, userID string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	v, ok := m.members[userID]
+	if !ok || m.vendorUser[userID] != tenantID {
+		return "", ErrNotFound
+	}
+	return v, nil
+}
+
+// ListVendorMembers implements Store.
+func (m *MemoryStore) ListVendorMembers(ctx context.Context, tenantID, vendorID string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []string
+	for u, v := range m.members {
+		if v == vendorID && m.vendorUser[u] == tenantID {
+			out = append(out, u)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// ListAssigned implements Store.
+func (m *MemoryStore) ListAssigned(ctx context.Context, tenantID string, who Assignee) ([]property.Request, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []property.Request
+	for _, r := range m.requests {
+		if r.TenantID != tenantID || r.Status == property.Pending || r.Status.Closed() {
+			continue
+		}
+		if who.VendorID != "" && r.AssigneeVendorID == who.VendorID || who.VendorID == "" && who.UserID != "" && r.AssigneeUserID == who.UserID {
+			out = append(out, r)
+		}
+	}
+	return byOrder(m, out, func(r property.Request) string { return r.ID }, false), nil
 }

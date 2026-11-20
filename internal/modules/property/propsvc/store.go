@@ -97,6 +97,21 @@ type Store interface {
 	// tenant who may be assigned repairs: a maintenance tech or an admin.
 	StaffAssignable(ctx context.Context, tenantID, userID string) (bool, error)
 
+	// AddVendorMember links a vendor-role user to a vendor. ErrNotFound when
+	// the user is not an enabled vendor-role user of the tenant or the
+	// vendor is unknown; ErrDuplicate when the user already works for one.
+	AddVendorMember(ctx context.Context, tenantID, vendorID, userID, by string) error
+	// RemoveVendorMember ends a user's current link; ErrNotFound when none.
+	RemoveVendorMember(ctx context.Context, tenantID, userID string) error
+	// VendorOf returns the vendor a user currently works for; ErrNotFound
+	// when none.
+	VendorOf(ctx context.Context, tenantID, userID string) (string, error)
+	// ListVendorMembers returns the ids of the users working for a vendor.
+	ListVendorMembers(ctx context.Context, tenantID, vendorID string) ([]string, error)
+	// ListAssigned returns the approved, unfinished requests assigned to
+	// who.VendorID when set, else to who.UserID, oldest first.
+	ListAssigned(ctx context.Context, tenantID string, who Assignee) ([]property.Request, error)
+
 	// InsertDocument saves a document and its bytes; the store seals the
 	// bytes before they reach the database.
 	InsertDocument(ctx context.Context, d property.Document, content []byte, by string) error
