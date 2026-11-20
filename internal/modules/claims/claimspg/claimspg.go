@@ -1,5 +1,5 @@
 // Package claimspg implements claimstore.Store on PostgreSQL over the Claims
-// module's tables (migrations 9001-9005).
+// module's tables (migrations 9001-9006).
 //
 // Every statement runs inside tenancy.WithTenant, so row level security scopes
 // the transaction to the tenant, and every statement also binds tenant_id, so

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"newmill-platform/internal/allmigrations"
@@ -15,6 +16,8 @@ import (
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/migrate"
 	"newmill-platform/internal/modules/clientrecord/clientfixtures"
+	"newmill-platform/internal/serverwire"
+	"newmill-platform/internal/tenancy"
 	"newmill-platform/internal/testdb"
 )
 
@@ -119,8 +122,19 @@ func TestSeedClinicOverPostgres(t *testing.T) {
 		tally[e.Action+"/"+e.Outcome]++
 	}
 	if tally["care_team.add/allowed"] != teamCount || tally["scheduling.appointment.book/allowed"] != 30 ||
-		tally["client_note.write/allowed"] != 3 {
+		tally["client_note.write/allowed"] != 3 || tally["portal_form.added/allowed"] != 1 {
 		t.Fatalf("chain tally = %v", tally)
+	}
+	// Seeding the form again changes nothing.
+	admin := authz.Actor{TenantID: clinicID, UserID: people[0].id, Role: authz.RoleAdmin, MFAVerified: true}
+	if err := serverwire.PortalSampleForm(ctx, pool, key, admin); err != nil {
+		t.Fatalf("second sample form: %v", err)
+	}
+	var forms int
+	if err := tenancy.WithTenant(ctx, pool, clinicID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM portal_forms WHERE tenant_id = $1 AND synthetic`, clinicID).Scan(&forms)
+	}); err != nil || forms != 1 {
+		t.Fatalf("sample forms = %d, %v", forms, err)
 	}
 }
 

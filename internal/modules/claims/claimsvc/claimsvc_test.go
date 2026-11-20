@@ -429,6 +429,77 @@ func TestPerRolePermissions(t *testing.T) {
 	}
 }
 
+// TestDiagnosisDecisionIsP2 checks the second decision diagnosis reads and
+// writes pass: P2 on authz.ObjectClaimDiagnosis. Only admin may write; reads
+// follow P2 (admin, and a clinician on the care team). The permission table
+// already refuses most of these roles first, so the decision is also checked
+// on its own, per role.
+func TestDiagnosisDecisionIsP2(t *testing.T) {
+	type want struct{ write, read phiguard.Code }
+	nf, fb := phiguard.ErrNotFound, phiguard.ErrForbidden
+	foreign := admin
+	foreign.TenantID = claimfixtures.OtherTenant
+	cases := []struct {
+		name string
+		a    authz.Actor
+		w    want
+	}{
+		{"admin", admin, want{"", ""}},
+		{"clinician on team", clinician, want{fb, ""}},
+		{"clinician off team", offClinician, want{fb, fb}},
+		{"front desk", desk, want{fb, fb}},
+		{"billing (not yet a core role)", billing, want{fb, fb}},
+		{"other tenant", foreign, want{nf, nf}},
+	}
+	for _, c := range cases {
+		e := newEnv(t, true, fakech.Options{})
+		cl := e.seed(t)
+		if got := code(e.svc.checkDiagnosis(ctx, tenant, c.a, authz.ActionWrite, cl.ID, cl.ClientRef, false)); got != c.w.write {
+			t.Errorf("%s write = %q, want %q", c.name, got, c.w.write)
+		}
+		if got := code(e.svc.checkDiagnosis(ctx, tenant, c.a, authz.ActionRead, cl.ID, cl.ClientRef, false)); got != c.w.read {
+			t.Errorf("%s read = %q, want %q", c.name, got, c.w.read)
+		}
+	}
+
+	// The service routes diagnosis writes through it: CreateClaim and
+	// UpdateDraft by an admin leave an allowed write on claim_diagnosis in the
+	// audit chain, and a denied one is recorded as denied.
+	e := newEnv(t, true, fakech.Options{})
+	cl := e.seed(t)
+	if _, err := e.svc.UpdateDraft(ctx, tenant, admin, cl); err != nil {
+		t.Fatalf("UpdateDraft: %v", err)
+	}
+	if _, err := e.svc.GetClaim(ctx, tenant, admin, cl.ID); err != nil {
+		t.Fatalf("GetClaim: %v", err)
+	}
+	if _, err := e.svc.ListClaims(ctx, tenant, admin, cl.ClientRef); err != nil {
+		t.Fatalf("ListClaims: %v", err)
+	}
+	_ = e.svc.checkDiagnosis(ctx, tenant, clinician, authz.ActionWrite, cl.ID, cl.ClientRef, false)
+	events, err := e.audit.All(ctx, tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var allowed, denied int
+	for _, ev := range events {
+		if ev.ObjectType != authz.ObjectClaimDiagnosis {
+			continue
+		}
+		switch ev.Outcome {
+		case "allowed":
+			allowed++
+		case "denied":
+			denied++
+		}
+	}
+	// Four allowed (create in seed, update, get, list: the default switches
+	// audit reads) and one denied write.
+	if allowed != 4 || denied != 1 {
+		t.Fatalf("claim_diagnosis audit events: %d allowed, %d denied; want 4 and 1", allowed, denied)
+	}
+}
+
 func TestDependencyFailuresFailClosed(t *testing.T) {
 	e := newEnv(t, true, fakech.Options{})
 	c := e.seed(t)

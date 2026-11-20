@@ -3,14 +3,17 @@
 package serverwire
 
 import (
+	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/audit/pgstore"
+	"newmill-platform/internal/authz"
 	"newmill-platform/internal/authz/pgpolicy"
 	"newmill-platform/internal/careteam"
 	"newmill-platform/internal/careteam/pgcareteam"
@@ -26,10 +29,18 @@ import (
 	"newmill-platform/internal/modules/clientrecord/notes/notespg"
 	"newmill-platform/internal/modules/estimates"
 	"newmill-platform/internal/modules/payments"
+	"newmill-platform/internal/modules/portal"
+	"newmill-platform/internal/modules/portal/portalfixtures"
+	"newmill-platform/internal/modules/portal/portalpg"
+	"newmill-platform/internal/modules/portal/portalwire"
+	"newmill-platform/internal/modules/progressnotes"
+	"newmill-platform/internal/modules/scheduling/availpg"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/modules/scheduling/schedpg"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
+	"newmill-platform/internal/modules/scheduling/slots"
 	"newmill-platform/internal/modules/telehealth"
+	"newmill-platform/internal/notify/reminderjob"
 	"newmill-platform/internal/notify/reminders"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/settings"
@@ -138,8 +149,102 @@ func ModuleSettings() [][]settings.Def {
 		payments.Settings(),
 		claims.Settings(),
 		telehealth.Settings(),
+		progressnotes.Settings(),
 		estimates.Settings(),
+		portal.Settings(),
 	}
+}
+
+// Portal builds the client portal over pool: its staff routes, for
+// server.Deps.Data.Modules, and the handler of its own public listener.
+// publicBaseURL is that listener's address as clients reach it; links carry
+// it. locks are the build's locked settings.
+func Portal(pool *pgxpool.Pool, fieldKey []byte, publicBaseURL string, locks settings.Locks) ([]server.ModuleRoute, http.Handler, error) {
+	registry := settings.NewRegistry()
+	for _, defs := range ModuleSettings() {
+		if err := registry.Register(defs...); err != nil {
+			return nil, nil, errors.New("module settings")
+		}
+	}
+	writer := audit.NewWriter(pgstore.New(pool))
+	clientStore, err := clientpg.New(pool)
+	if err != nil {
+		return nil, nil, errors.New("client store")
+	}
+	clients, err := clientsvc.New(clientStore, pgpolicy.New(pool), writer)
+	if err != nil {
+		return nil, nil, errors.New("client service")
+	}
+	store, err := portalpg.New(pool, fieldKey)
+	if err != nil {
+		return nil, nil, errors.New("portal store")
+	}
+	hours, err := availpg.New(pool)
+	if err != nil {
+		return nil, nil, errors.New("opening hours")
+	}
+	appts, err := schedpg.New(pool)
+	if err != nil {
+		return nil, nil, errors.New("appointment store")
+	}
+	catalog, err := catalogpg.New(pool)
+	if err != nil {
+		return nil, nil, errors.New("appointment catalog")
+	}
+	finder, err := slots.New(hours, appts)
+	if err != nil {
+		return nil, nil, errors.New("slots")
+	}
+	sched, err := schedsvc.New(appts, pgpolicy.New(pool), writer, clients, time.Now)
+	if err != nil {
+		return nil, nil, errors.New("schedule service")
+	}
+	built, err := portalwire.Build(portalwire.Inputs{
+		Store: store, Clients: clients, ClientStore: clientStore, Writer: writer,
+		Settings:      &settings.Settings{Registry: registry, Store: pgsettings.New(pool), Locks: locks},
+		PublicBaseURL: publicBaseURL,
+		Openings:      portalwire.Openings{Staff: pgusers.New(pool), Catalog: catalog, Slots: finder},
+		Booker:        portalwire.Booker{Schedule: sched},
+	})
+	if err != nil {
+		return nil, nil, errors.New("portal")
+	}
+	routes := make([]server.ModuleRoute, 0, len(built.Routes))
+	for _, r := range built.Routes {
+		routes = append(routes, server.ModuleRoute{Pattern: r.Pattern, Handler: r.Handler})
+	}
+	return routes, built.Public, nil
+}
+
+// PortalSampleForm puts the synthetic "SYNTH Sample intake" form in the
+// clinic of a, an admin, through the portal's service (audited), once:
+// running it again changes nothing.
+func PortalSampleForm(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, a authz.Actor) error {
+	registry := settings.NewRegistry()
+	for _, defs := range ModuleSettings() {
+		if err := registry.Register(defs...); err != nil {
+			return errors.New("module settings")
+		}
+	}
+	store, err := portalpg.New(pool, fieldKey)
+	if err != nil {
+		return errors.New("portal store")
+	}
+	clientStore, err := clientpg.New(pool)
+	if err != nil {
+		return errors.New("client store")
+	}
+	svc, err := portal.NewService(portal.Config{
+		Store: store, BirthDates: portalwire.BirthDates{Clients: clientStore}, Gate: portal.RoleGate{},
+		Writer: audit.NewWriter(pgstore.New(pool)), Settings: &settings.Settings{Registry: registry, Store: pgsettings.New(pool)},
+	})
+	if err != nil {
+		return errors.New("portal service")
+	}
+	if _, err := svc.EnsureForm(ctx, a, portalfixtures.SampleForm(a.TenantID, time.Now())); err != nil {
+		return errors.New("sample form")
+	}
+	return nil
 }
 
 // The scheduling catalog gives a system job each clinician's time zone.
@@ -149,5 +254,7 @@ var _ schedsvc.Zones = (*catalogpg.Store)(nil)
 // line here; it may use the concrete services in deps.Data (for example
 // deps.Data.Clients, deps.Data.Schedule) and build its own stores over pool.
 func Jobs(pool *pgxpool.Pool, deps server.Deps) []server.Job {
-	return []server.Job{}
+	return []server.Job{
+		reminderjob.Job(pool, deps),
+	}
 }

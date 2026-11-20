@@ -237,6 +237,10 @@ func seedClinic(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, loc *t
 		}
 	}
 
+	if err := serverwire.PortalSampleForm(ctx, pool, fieldKey, adminActor); err != nil {
+		return "", nil, errors.New("portal sample form")
+	}
+
 	// The chain must verify after all of it.
 	chainOK, err := verifyChain(ctx, pool, clinicID)
 	if err != nil || !chainOK {

@@ -2,10 +2,10 @@
 // clearinghouse: send a batch of 837 bytes, then collect the files that come
 // back (999 and 277CA acknowledgements, 835 remittances).
 //
-// The only implementation in this repository is the local in-memory fake in
-// package fakech. Choosing and connecting a real clearinghouse is the
-// operator's decision and is not built: no implementation here makes a
-// network call.
+// The implementation in use is the local in-memory fake in package fakech.
+// Package stedi is a Stedi adapter built for design and tested only against
+// a local stand-in; it is not offered in the claims.clearinghouse setting or
+// wired in serverwire, and connecting it is Nicky's decision, by name.
 package clearinghouse
 
 import (

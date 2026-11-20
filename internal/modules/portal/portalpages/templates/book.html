@@ -1,0 +1,33 @@
+{{define "book"}}
+<h1>Ask for an appointment</h1>
+<p>Pick a time and leave your name and how to reach you. This is a request: the clinic will contact you to confirm, and nothing is booked until they do.</p>
+{{if .Problem}}<p class="notice error" role="alert">{{.Problem}}</p>{{end}}
+{{if .Openings}}
+<form method="post" autocomplete="off">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<fieldset class="field">
+<legend>Open times</legend>
+<ul class="slots">
+{{range .Openings}}<li><label class="choice"><input type="radio" name="opening" value="{{.Value}}"{{if .Checked}} checked{{end}} required> {{.Label}}</label></li>
+{{end}}
+</ul>
+</fieldset>
+<div class="field">
+<label for="name">Your name</label>
+<input type="text" id="name" name="name" value="{{.Name}}" maxlength="200" required>
+</div>
+<div class="field">
+<label for="contact">Phone or email</label>
+<input type="text" id="contact" name="contact" value="{{.Contact}}" maxlength="320" required>
+</div>
+<button type="submit">Send request</button>
+</form>
+{{else}}
+<p>There are no open times to request right now. Please contact the clinic.</p>
+{{end}}
+{{end}}
+
+{{define "booked"}}
+<h1>Request sent</h1>
+<p>The clinic has your request and will contact you to confirm a time. Nothing is booked until they do.</p>
+{{end}}
