@@ -137,6 +137,18 @@ func TestGatewayLowerAddsClinician(t *testing.T) {
 	}
 }
 
+func TestGatewayLowerWithoutClinicianFallsBack(t *testing.T) {
+	r := newRig(t, bothAddrs(), fakeLevels{level: switches.Lower})
+	req := reminderReq(ChannelSMS, "k1")
+	req.Vars = fullVars()
+	if out, err := r.gw.Send(context.Background(), req); err != nil || out != OutcomeSent {
+		t.Fatalf("outcome %s err %v", out, err)
+	}
+	if strings.Contains(r.sender.Sent()[0].Body, " with ") {
+		t.Fatal("without a clinician name the Full text is used")
+	}
+}
+
 func TestGatewaySendsOnce(t *testing.T) {
 	r := newRig(t, bothAddrs(), fakeLevels{})
 	ctx := context.Background()
