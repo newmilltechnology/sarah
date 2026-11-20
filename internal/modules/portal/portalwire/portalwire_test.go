@@ -287,3 +287,22 @@ func TestAdapters(t *testing.T) {
 		t.Fatal("notFound")
 	}
 }
+
+// A large realistic form still fits the core's 64 KiB module body cap.
+func TestLargeFormFitsBodyCap(t *testing.T) {
+	w := newWorld(t)
+	var fields []map[string]any
+	for i := 0; i < 60; i++ {
+		fields = append(fields, map[string]any{
+			"key": "q" + strings.Repeat("x", 3) + string(rune('a'+i%26)) + string(rune('a'+i/26)), "label": "SYNTH " + strings.Repeat("l", 300),
+			"kind": "choice", "options": []string{"SYNTH one", "SYNTH two", "SYNTH three", "SYNTH four"},
+		})
+	}
+	body, _ := json.Marshal(map[string]any{"name": "SYNTH Long form", "version": 1, "fields": fields})
+	if len(body) >= 64<<10 {
+		t.Fatalf("test form is %d bytes", len(body))
+	}
+	status(t, w.call(w.admin, http.MethodPost, "/v1/portal/forms", string(body)), 201, "large form")
+	huge := `{"name":"SYNTH","version":1,"fields":[],"x":"` + strings.Repeat("a", 64<<10) + `"}`
+	status(t, w.call(w.admin, http.MethodPost, "/v1/portal/forms", huge), 400, "oversize form")
+}

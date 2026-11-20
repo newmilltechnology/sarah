@@ -40,7 +40,7 @@ type Config struct {
 // Body limits.
 const (
 	smallBody = 4 << 10
-	formBody  = 256 << 10
+	formBody  = 64 << 10
 )
 
 type api struct {

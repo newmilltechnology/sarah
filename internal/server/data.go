@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
+	"strings"
 	"time"
 
 	"newmill-platform/internal/authz"
@@ -84,8 +86,52 @@ func (s *server) dataRoutes(mux *http.ServeMux) {
 		mux.HandleFunc("GET /v1/appointment-types", s.withActor(s.handleApptTypes))
 	}
 	for _, m := range d.Modules {
-		mux.HandleFunc(m.Pattern, s.withActor(m.Handler))
+		if err := checkModulePattern(m.Pattern); err != nil || m.Handler == nil {
+			panic("server: module route pattern not allowed")
+		}
+		h := m.Handler
+		mux.HandleFunc(m.Pattern, s.withActor(func(w http.ResponseWriter, r *http.Request, a authz.Actor) {
+			r.Body = http.MaxBytesReader(w, r.Body, moduleBodyBytes)
+			h(w, r, a)
+		}))
 	}
+}
+
+// moduleBodyBytes is the body limit of every module route.
+const moduleBodyBytes = 64 << 10
+
+// coreSegments are the first path segments under /v1/ the core serves; no
+// module may mount a route there.
+var coreSegments = map[string]bool{
+	"login": true, "mfa": true, "logout": true, "me": true, "admin": true, "clients": true,
+	"appointments": true, "appointment-types": true, "keys": true, "staff": true, "enroll": true, "care-team": true,
+}
+
+var (
+	patternMethodRE  = regexp.MustCompile(`^[A-Z]+$`)
+	moduleSegmentRE  = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+	errModulePattern = errors.New("server: module route pattern not allowed")
+)
+
+// checkModulePattern accepts "[METHOD ]/v1/<module>/..." where <module> is a
+// lower-case segment the core does not serve.
+func checkModulePattern(p string) error {
+	path := p
+	if method, rest, ok := strings.Cut(p, " "); ok {
+		if !patternMethodRE.MatchString(method) {
+			return errModulePattern
+		}
+		path = rest
+	}
+	rest, ok := strings.CutPrefix(path, "/v1/")
+	if !ok {
+		return errModulePattern
+	}
+	seg, after, ok := strings.Cut(rest, "/")
+	if !ok || after == "" || !moduleSegmentRE.MatchString(seg) || coreSegments[seg] {
+		return errModulePattern
+	}
+	return nil
 }
 
 // actorHandler is a handler that runs with the caller's actor.
