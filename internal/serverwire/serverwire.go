@@ -159,6 +159,7 @@ func ModuleSettings() [][]settings.Def {
 
 // Portal builds the client portal over pool: its staff routes, for
 // server.Deps.Data.Modules, and the handler of its own public listener.
+// Telehealth's clinician routes and client video page ride along with it.
 // publicBaseURL is that listener's address as clients reach it; links carry
 // it. locks are the build's locked settings.
 func Portal(pool *pgxpool.Pool, fieldKey []byte, publicBaseURL string, locks settings.Locks) ([]server.ModuleRoute, http.Handler, error) {
@@ -211,8 +212,18 @@ func Portal(pool *pgxpool.Pool, fieldKey []byte, publicBaseURL string, locks set
 	if err != nil {
 		return nil, nil, errors.New("portal")
 	}
+	teleRoutes, teleSection, err := Telehealth(pool, appts, publicBaseURL, locks)
+	if err != nil {
+		return nil, nil, errors.New("telehealth")
+	}
+	if err := built.Public.Mount(teleSection); err != nil {
+		return nil, nil, errors.New("telehealth page")
+	}
 	routes := make([]server.ModuleRoute, 0, len(built.Routes))
 	for _, r := range built.Routes {
+		routes = append(routes, server.ModuleRoute{Pattern: r.Pattern, Handler: r.Handler})
+	}
+	for _, r := range teleRoutes {
 		routes = append(routes, server.ModuleRoute{Pattern: r.Pattern, Handler: r.Handler})
 	}
 	return routes, built.Public, nil

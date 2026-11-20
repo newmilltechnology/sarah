@@ -395,3 +395,9 @@ func (s *Service) End(ctx context.Context, a authz.Actor, visitID string) (teleh
 	}
 	return v, nil
 }
+
+// Visit returns a visit to its own clinician, through the same checks as
+// Admit and End, and changes nothing.
+func (s *Service) Visit(ctx context.Context, a authz.Actor, visitID string) (telehealth.Visit, error) {
+	return s.visit(ctx, a, visitID)
+}

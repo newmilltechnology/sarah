@@ -293,6 +293,13 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no session", http.StatusUnauthorized)
 		return
 	}
+	stream(w, r, h.hub, h.visits, v, sess.role, h.poll)
+}
+
+// stream serves one side's server-sent events for visit v: its status when
+// it changes, and the other side's signaling messages. It ends when the
+// visit is over, the side reconnects elsewhere, or the request goes away.
+func stream(w http.ResponseWriter, r *http.Request, hub *Hub, visits Visits, v telehealth.Visit, role telehealth.Role, every time.Duration) {
 	rc := http.NewResponseController(w)
 	_ = rc.SetWriteDeadline(time.Time{})
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -308,15 +315,15 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
 		}
 		return rc.Flush() == nil
 	}
-	// Subscribe before the first status, so a client that acts on it cannot
+	// Subscribe before the first status, so a side that acts on it cannot
 	// miss the reply.
-	msgs, leave := h.hub.Subscribe(sess.tenantID, sess.visitID, sess.role)
+	msgs, leave := hub.Subscribe(v.TenantID, v.ID, role)
 	defer leave()
 	status := v.Status
 	if !send("status", map[string]string{"status": string(status)}) || status.Final() {
 		return
 	}
-	poll := time.NewTicker(h.poll)
+	poll := time.NewTicker(every)
 	defer poll.Stop()
 	beat := time.NewTicker(heartbeat)
 	defer beat.Stop()
@@ -333,7 +340,7 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-poll.C:
-			cur, ok, err := h.visits.GetVisit(r.Context(), sess.tenantID, sess.visitID)
+			cur, ok, err := visits.GetVisit(r.Context(), v.TenantID, v.ID)
 			if err != nil || !ok {
 				return
 			}
