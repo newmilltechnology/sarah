@@ -20,6 +20,7 @@ import (
 	"newmill-platform/internal/identity/totp"
 	"newmill-platform/internal/identity/users"
 	"newmill-platform/internal/phiguard"
+	"newmill-platform/internal/settings"
 	"newmill-platform/internal/switches"
 	"newmill-platform/internal/tenants"
 )
@@ -60,6 +61,9 @@ type Deps struct {
 	// and the server refuses a change (Nicky, 2026-11-20: the core keeps
 	// every setting; a clinic build locks them).
 	LockedSettings []string
+	// Settings holds the settings modules declare (internal/settings);
+	// nil leaves /v1/admin/settings unmounted.
+	Settings *settings.Settings
 }
 
 type server struct {
@@ -89,6 +93,7 @@ func New(d Deps) http.Handler {
 	s.dataRoutes(mux)
 	s.backupRoutes(mux)
 	s.staffRoutes(mux)
+	s.moduleSettingsRoutes(mux)
 	mux.HandleFunc("/", s.handleNotFound)
 	return mux
 }

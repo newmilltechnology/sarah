@@ -27,6 +27,8 @@ import (
 	"newmill-platform/internal/modules/scheduling/schedpg"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/server"
+	"newmill-platform/internal/settings"
+	"newmill-platform/internal/settings/pgsettings"
 	"newmill-platform/internal/tenants/pgtenants"
 )
 
@@ -86,6 +88,12 @@ const (
 // audit chain, switches, security keys and the data services. logger may be
 // nil.
 func Deps(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger) (server.Deps, error) {
+	registry := settings.NewRegistry()
+	for _, defs := range ModuleSettings() {
+		if err := registry.Register(defs...); err != nil {
+			return server.Deps{}, errors.New("module settings")
+		}
+	}
 	rp, err := keys.NewRelyingParty(KeyRPID, []string{KeyOrigin})
 	if err != nil {
 		return server.Deps{}, errors.New("security key relying party")
@@ -106,5 +114,12 @@ func Deps(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger) (server.Deps
 		RelyingParty: rp,
 		Data:         data,
 		Relay:        relay,
+		Settings:     &settings.Settings{Registry: registry, Store: pgsettings.New(pool)},
 	}, nil
+}
+
+// ModuleSettings is every module's settings declarations. A module adds its
+// own line here: modules.<name>.Settings().
+func ModuleSettings() [][]settings.Def {
+	return [][]settings.Def{}
 }
