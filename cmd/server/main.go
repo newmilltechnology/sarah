@@ -39,7 +39,15 @@ func main() {
 		fmt.Fprintln(os.Stderr, "failed: "+err.Error())
 		os.Exit(1)
 	}
-	if err := run(opts); err != nil {
+	if handled, err := runAsService(opts); handled {
+		if err != nil {
+			os.Exit(1)
+		}
+		return
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if err := run(ctx, opts); err != nil {
 		fmt.Fprintln(os.Stderr, "failed: "+err.Error())
 		os.Exit(1)
 	}
@@ -68,7 +76,8 @@ func validateAddr(addr string) error {
 	return nil
 }
 
-func run(opts options) error {
+// run serves until ctx ends.
+func run(ctx context.Context, opts options) error {
 	m, err := config.Load(opts.Env)
 	if err != nil {
 		return errors.New("load config")
@@ -106,9 +115,6 @@ func run(opts options) error {
 		WriteTimeout:      10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
 
 	go func() {
 		<-ctx.Done()
