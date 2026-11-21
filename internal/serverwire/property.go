@@ -9,6 +9,7 @@ import (
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/audit/pgstore"
+	"newmill-platform/internal/authz"
 	"newmill-platform/internal/authz/pgpolicy"
 	"newmill-platform/internal/fieldweb"
 	"newmill-platform/internal/modules/payments/processor"
@@ -116,4 +117,34 @@ func (noProcessor) Charge(context.Context, processor.ChargeRequest) (processor.C
 
 func (noProcessor) Refund(context.Context, processor.RefundRequest) (processor.RefundResult, error) {
 	return processor.RefundResult{}, errNoProcessor
+}
+
+// PropertyRentJobName is the rent job's name; its changes are audited as
+// "system:" + this name.
+const PropertyRentJobName = "property_rent"
+
+// PropertyRentEvery is how often the rent job runs. Each charge is posted
+// once, so a run that finds nothing new adds nothing.
+const PropertyRentEvery = time.Hour
+
+// PropertyRentJob is the rent job as a server job, for serverwire.Jobs: it
+// posts each active lease's rent and late fees for the business's calendar
+// date. The server runs on the business's own machine, so its local clock
+// gives that date. Missing parts leave the job with no Run, which RunJobs
+// skips and logs.
+func PropertyRentJob(pool *pgxpool.Pool, deps server.Deps) server.Job {
+	j := server.Job{Name: PropertyRentJobName, Every: PropertyRentEvery}
+	if pool == nil || deps.Settings == nil {
+		return j
+	}
+	svc, err := propertyService(pool, deps.FieldKey, deps.Settings)
+	if err != nil {
+		return j
+	}
+	job := authz.SystemJob{Name: PropertyRentJobName}
+	j.Run = func(ctx context.Context, tenantID string) error {
+		_, err := svc.PostRent(ctx, job, tenantID, time.Now().In(time.Local))
+		return err
+	}
+	return j
 }

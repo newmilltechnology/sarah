@@ -15,6 +15,7 @@ import (
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/authz/pgpolicy"
+	"newmill-platform/internal/build"
 	"newmill-platform/internal/careteam"
 	"newmill-platform/internal/careteam/pgcareteam"
 	"newmill-platform/internal/fieldweb"
@@ -286,6 +287,9 @@ func Jobs(pool *pgxpool.Pool, deps server.Deps) []server.Job {
 	}
 	if deps.Data.Files != nil {
 		jobs = append(jobs, uploadSweep(deps.Data.Files))
+	}
+	if deps.Build == build.Property {
+		jobs = append(jobs, PropertyRentJob(pool, deps))
 	}
 	return jobs
 }

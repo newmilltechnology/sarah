@@ -5,10 +5,12 @@ import (
 	"testing"
 
 	"newmill-platform/internal/audit"
+	"newmill-platform/internal/build"
 	"newmill-platform/internal/fieldweb"
 	"newmill-platform/internal/identity/session"
 	"newmill-platform/internal/identity/users"
 	"newmill-platform/internal/modules/property/propfield"
+	"newmill-platform/internal/server"
 )
 
 // The field layer accepts every property phone page and the job list as
@@ -37,5 +39,28 @@ func TestPropertyFieldPagesMount(t *testing.T) {
 	}
 	if err := PropertyField(nil, nil, f); err == nil {
 		t.Error("built with no pool")
+	}
+}
+
+// The rent job joins the server's jobs only in a property build, and has no
+// Run without a database.
+func TestPropertyRentJob(t *testing.T) {
+	j := PropertyRentJob(nil, server.Deps{})
+	if j.Name != PropertyRentJobName || j.Every < server.MinJobInterval || j.Run != nil {
+		t.Errorf("job %+v", j)
+	}
+	has := func(jobs []server.Job) bool {
+		for _, j := range jobs {
+			if j.Name == PropertyRentJobName {
+				return true
+			}
+		}
+		return false
+	}
+	if has(Jobs(nil, server.Deps{})) {
+		t.Error("rent job in a clinic build")
+	}
+	if !has(Jobs(nil, server.Deps{Build: build.Property})) {
+		t.Error("no rent job in a property build")
 	}
 }
