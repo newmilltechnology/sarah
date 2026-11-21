@@ -13,7 +13,7 @@ import (
 
 const mediaCols = `id::text, tenant_id::text, request_id::text, media, phase, latitude, longitude, accuracy_m,
 	COALESCE(upload_id::text, ''), COALESCE(sha256, ''), COALESCE(size_bytes, 0), COALESCE(content_type, ''),
-	received_at, created_by::text, synthetic, created_at`
+	received_at, created_by::text, synthetic, created_at, erased_at`
 
 func scanMedia(row scanner) (property.Media, error) {
 	var m property.Media
@@ -21,7 +21,7 @@ func scanMedia(row scanner) (property.Media, error) {
 	var lat, lon, acc *float64
 	var received *time.Time
 	if err := row.Scan(&m.ID, &m.TenantID, &m.RequestID, &kind, &phase, &lat, &lon, &acc, &m.UploadID, &m.SHA256, &m.Size,
-		&m.ContentType, &received, &m.CreatedBy, &m.Synthetic, &m.CreatedAt); err != nil {
+		&m.ContentType, &received, &m.CreatedBy, &m.Synthetic, &m.CreatedAt, &m.ErasedAt); err != nil {
 		return property.Media{}, err
 	}
 	m.Kind, m.Phase, m.CreatedAt = property.MediaKind(kind), property.Phase(phase), m.CreatedAt.UTC()
@@ -34,6 +34,10 @@ func scanMedia(row scanner) (property.Media, error) {
 	if received != nil {
 		at := received.UTC()
 		m.ReceivedAt = &at
+	}
+	if m.ErasedAt != nil {
+		at := m.ErasedAt.UTC()
+		m.ErasedAt = &at
 	}
 	return m, nil
 }

@@ -23,17 +23,21 @@ func DocumentAAD(tenantID, documentID string) []byte {
 var errDocumentIntegrity = dbErr{operation: "document integrity"}
 
 const documentCols = `id::text, tenant_id::text, owner_type, owner_id::text, title, kind, content_type, size_bytes, sha256,
-	synthetic, created_at`
+	synthetic, created_at, erased_at`
 
 func scanDocument(row scanner, extra ...any) (property.Document, error) {
 	var d property.Document
 	var owner, kind string
 	dest := append([]any{&d.ID, &d.TenantID, &owner, &d.OwnerID, &d.Title, &kind, &d.ContentType, &d.Size, &d.SHA256,
-		&d.Synthetic, &d.CreatedAt}, extra...)
+		&d.Synthetic, &d.CreatedAt, &d.ErasedAt}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return property.Document{}, err
 	}
 	d.OwnerType, d.Kind, d.CreatedAt = property.OwnerType(owner), property.DocKind(kind), d.CreatedAt.UTC()
+	if d.ErasedAt != nil {
+		at := d.ErasedAt.UTC()
+		d.ErasedAt = &at
+	}
 	return d, nil
 }
 
@@ -83,6 +87,9 @@ func (s *Store) GetDocument(ctx context.Context, tenantID, id string) (property.
 	})
 	if err != nil {
 		return property.Document{}, nil, err
+	}
+	if d.ErasedAt != nil {
+		return d, nil, nil // the bytes are gone
 	}
 	content, err := fieldcrypt.Open(s.fieldKey, sealed, DocumentAAD(d.TenantID, d.ID))
 	if err != nil || !matches(d, content) {

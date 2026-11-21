@@ -74,6 +74,17 @@ type Document struct {
 	SHA256      string // lower-case hex of the plain bytes
 	Synthetic   bool
 	CreatedAt   time.Time
+	ErasedAt    *time.Time // set when its bytes were erased
+}
+
+// ErasedTitle replaces an erased document's title, which may hold a name.
+const ErasedTitle = "Erased document"
+
+// Erase returns d with its title and hash overwritten, erased at at. The
+// store drops the sealed bytes.
+func (d Document) Erase(at time.Time) Document {
+	d.Title, d.SHA256, d.ErasedAt = ErasedTitle, "", &at
+	return d
 }
 
 // Validate checks d. Its error names the field, never its value.
@@ -96,7 +107,9 @@ func (d Document) Validate() error {
 		return fieldErr("content_type")
 	case d.Size < 1 || d.Size > MaxDocumentBytes:
 		return fieldErr("size")
-	case err != nil || len(sum) != 32 || hex.EncodeToString(sum) != d.SHA256:
+	case d.ErasedAt != nil && (d.Title != ErasedTitle || d.SHA256 != ""):
+		return fieldErr("erased_at")
+	case d.ErasedAt == nil && (err != nil || len(sum) != 32 || hex.EncodeToString(sum) != d.SHA256):
 		return fieldErr("sha256")
 	case !d.Synthetic:
 		return fieldErr("synthetic")

@@ -43,7 +43,7 @@ func TestVersionsInRangeAndPaired(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FromFS: %v", err)
 	}
-	want := []string{"properties_units", "residents", "leases", "rent_ledger", "maintenance", "documents", "vendors", "request_flow", "vendor_members", "request_media"}
+	want := []string{"properties_units", "residents", "leases", "rent_ledger", "maintenance", "documents", "vendors", "request_flow", "vendor_members", "request_media", "lease_end", "deposit_statement"}
 	if len(migs) != len(want) {
 		t.Fatalf("%d migrations, want %d", len(migs), len(want))
 	}
@@ -90,8 +90,8 @@ func TestEveryTableIsTenantIsolated(t *testing.T) {
 			}
 		}
 	}
-	if tables != 13 {
-		t.Errorf("%d tables, want 13", tables)
+	if tables != 15 {
+		t.Errorf("%d tables, want 15", tables)
 	}
 }
 
@@ -104,7 +104,7 @@ func TestAppendOnlyTables(t *testing.T) {
 		}
 		return out
 	}(), "\n")
-	for _, tbl := range []string{"property_lease_residents", "property_payment_refunds", "property_documents"} {
+	for _, tbl := range []string{"property_lease_residents", "property_payment_refunds", "property_documents", "property_deposit_settlements"} {
 		if !strings.Contains(all, "GRANT SELECT, INSERT ON "+tbl+" TO newmill_app;") {
 			t.Errorf("%s is not append-only", tbl)
 		}
@@ -135,7 +135,7 @@ func TestMergesWithCore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FromFS: %v", err)
 	}
-	if last := migs[len(migs)-1]; last.Version != 10010 {
+	if last := migs[len(migs)-1]; last.Version != 10012 {
 		t.Errorf("last merged version %d", last.Version)
 	}
 }

@@ -77,6 +77,23 @@ type Store interface {
 	// Ledger returns a lease's charges and payments, oldest first.
 	Ledger(ctx context.Context, tenantID, leaseID string) ([]property.Charge, []property.Payment, error)
 
+	// InsertDepositItem is ErrConflict once the lease's deposit is settled.
+	InsertDepositItem(ctx context.Context, d property.DepositItem, by string) error
+	GetDepositItem(ctx context.Context, tenantID, id string) (property.DepositItem, error)
+	// VoidDepositItem is ErrAlreadyVoided for a voided item and ErrConflict
+	// once the deposit is settled.
+	VoidDepositItem(ctx context.Context, tenantID, id string) error
+	// DepositItems returns a lease's items, oldest first, voided ones too.
+	DepositItems(ctx context.Context, tenantID, leaseID string) ([]property.DepositItem, error)
+	// DepositSettlement returns a lease's settlement; ok is false when
+	// there is none.
+	DepositSettlement(ctx context.Context, tenantID, leaseID string) (property.DepositSettlement, bool, error)
+	// SettleDeposit saves the settlement and its adjustment (nil when the
+	// deposit and deductions cancel out) at once. It is ErrConflict when the
+	// lease has not ended, is already settled, or the items or deposit
+	// changed from what the settlement holds.
+	SettleDeposit(ctx context.Context, st property.DepositSettlement, adj *property.Charge, by string) error
+
 	InsertRequest(ctx context.Context, r property.Request, by string) error
 	GetRequest(ctx context.Context, tenantID, id string) (property.Request, error)
 	// UpdateRequest saves status, priority, scheduled_for, closed_at,
@@ -127,6 +144,13 @@ type Store interface {
 	InsertDocument(ctx context.Context, d property.Document, content []byte, by string) error
 	GetDocument(ctx context.Context, tenantID, id string) (property.Document, []byte, error)
 	ListDocuments(ctx context.Context, tenantID string, owner property.OwnerType, ownerID string) ([]property.Document, error)
+
+	// EraseResident saves one resident's erasure at once: the resident
+	// overwritten with the tombstone, the documents' bytes dropped and
+	// titles and hashes overwritten, the media rows marked erased, and the
+	// requests' details blanked. ErrNotFound for an unknown resident;
+	// ErrConflict when already erased.
+	EraseResident(ctx context.Context, tenantID string, e Erasure) error
 }
 
 // Refund is one refund as the store records it.

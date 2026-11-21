@@ -20,6 +20,7 @@ const (
 	KeyLateNotice         = "property.late_notice"
 	KeyTakeCards          = "property.take_card_payments"
 	KeySenderName         = "property.sender_name"
+	KeyKeepDays           = "property.keep_days_after_lease"
 )
 
 // The choices of the reminder channel.
@@ -27,6 +28,12 @@ const (
 	ChannelOff   = "off"
 	ChannelEmail = "email"
 	ChannelSMS   = "sms"
+)
+
+// DefaultKeepDays and MaxKeepDays bound the keep-for-N-days setting.
+const (
+	DefaultKeepDays = 30
+	MaxKeepDays     = 3650
 )
 
 // MaxLateFeeCents is the largest late fee: USD 10,000.00.
@@ -43,13 +50,14 @@ type Config struct {
 	LateNotice         bool
 	TakeCards          bool
 	SenderName         string // signs reminders; reminders wait until it is set
+	KeepDays           int    // days after the last lease ends before a former resident's data is erased
 }
 
 // DefaultConfig is the settings of a business that has set nothing: the
 // module off, rent due on the 1st, 5 grace days, no late fee, no reminders,
 // no card payments.
 func DefaultConfig() Config {
-	return Config{RentDueDay: 1, GraceDays: 5, LateFee: payments.Dollars(0), ReminderDaysBefore: 3, ReminderChannel: ChannelOff}
+	return Config{RentDueDay: 1, GraceDays: 5, LateFee: payments.Dollars(0), ReminderDaysBefore: 3, ReminderChannel: ChannelOff, KeepDays: DefaultKeepDays}
 }
 
 // Settings declares the property settings for the core's Settings page, in
@@ -75,6 +83,8 @@ func Settings() []settings.Def {
 			Help: "Lets the office take card payments through the payment processor. Cash and check are always allowed."},
 		{Key: KeySenderName, Label: "Reminders signed as", Kind: settings.Text, Default: "",
 			Help: "The business name rent reminders are signed with, up to 64 characters. No reminder goes out while it is empty."},
+		{Key: KeyKeepDays, Label: "Keep former residents' data, days", Kind: settings.Int, Default: "30", Min: 0, Max: MaxKeepDays,
+			Help: "Days after a resident's last lease ends before their name, contact details, documents and photos are erased. Nothing is erased while they owe money (Arrears) until it is paid or written off."},
 	}
 }
 
@@ -101,7 +111,7 @@ func LoadConfig(ctx context.Context, s *settings.Settings, tenantID string) (Con
 	for _, f := range []struct {
 		key string
 		dst *int
-	}{{KeyRentDueDay, &out.RentDueDay}, {KeyGraceDays, &out.GraceDays}, {KeyLateFee, &fee}, {KeyReminderDaysBefore, &out.ReminderDaysBefore}} {
+	}{{KeyRentDueDay, &out.RentDueDay}, {KeyGraceDays, &out.GraceDays}, {KeyLateFee, &fee}, {KeyReminderDaysBefore, &out.ReminderDaysBefore}, {KeyKeepDays, &out.KeepDays}} {
 		v, err := s.Get(ctx, tenantID, f.key)
 		if err != nil {
 			return Config{}, err

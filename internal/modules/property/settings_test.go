@@ -25,14 +25,14 @@ func TestSettingsRegisterAndLoad(t *testing.T) {
 		t.Fatalf("defaults = %+v, %v; want %+v", cfg, err, DefaultConfig())
 	}
 	for k, v := range map[string]string{KeyEnabled: "true", KeyRentDueDay: "5", KeyGraceDays: "3", KeyLateFee: "5000",
-		KeyReminderDaysBefore: "2", KeyReminderChannel: "sms", KeyLateNotice: "true", KeyTakeCards: "true", KeySenderName: "SYNTH Mill Rentals"} {
+		KeyReminderDaysBefore: "2", KeyReminderChannel: "sms", KeyLateNotice: "true", KeyTakeCards: "true", KeySenderName: "SYNTH Mill Rentals", KeyKeepDays: "90"} {
 		if err := s.Set(ctx, synthTenant, k, v, "", synthNow); err != nil {
 			t.Fatalf("Set %s: %v", k, err)
 		}
 	}
 	cfg, err = LoadConfig(ctx, s, synthTenant)
 	want := Config{Enabled: true, RentDueDay: 5, GraceDays: 3, LateFee: payments.Dollars(5000), ReminderDaysBefore: 2,
-		ReminderChannel: ChannelSMS, LateNotice: true, TakeCards: true, SenderName: "SYNTH Mill Rentals"}
+		ReminderChannel: ChannelSMS, LateNotice: true, TakeCards: true, SenderName: "SYNTH Mill Rentals", KeepDays: 90}
 	if err != nil || cfg != want {
 		t.Errorf("LoadConfig = %+v, %v", cfg, err)
 	}

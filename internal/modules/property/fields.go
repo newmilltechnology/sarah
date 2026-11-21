@@ -15,6 +15,8 @@ const (
 	vendorPrefix   = "property.vendor."
 	mediaPrefix    = "property.media."
 	settingsPrefix = "property.settings."
+	depositPrefix  = "property.deposit_item."
+	settlePrefix   = "property.deposit_settlement."
 )
 
 // The fields of each type, in declaration order; a test holds each table to
@@ -25,7 +27,7 @@ var (
 	unitFields = []string{"id", "tenant_id", "property_id", "label", "bedrooms", "bathrooms", "half_baths",
 		"square_feet", "market_rent", "status", "synthetic", "created_at"}
 	residentFields = []string{"id", "tenant_id", "first_name", "last_name", "email", "phone", "email_ok",
-		"sms_ok", "archived", "synthetic", "created_at"}
+		"sms_ok", "archived", "synthetic", "created_at", "erased_at"}
 	leaseFields = []string{"id", "tenant_id", "unit_id", "resident_ids", "start", "end", "rent", "deposit",
 		"due_day", "status", "ended_on", "synthetic", "created_at"}
 	chargeFields = []string{"id", "tenant_id", "lease_id", "kind", "period", "amount", "due_on", "voided",
@@ -35,12 +37,14 @@ var (
 	requestFields = []string{"id", "tenant_id", "unit_id", "resident_id", "category", "priority", "summary",
 		"details", "status", "scheduled_for", "closed_at", "emergency", "assignee_user_id", "assignee_vendor_id",
 		"decline_reason", "synthetic", "created_at", "updated_at"}
-	mediaFields    = []string{"id", "tenant_id", "request_id", "kind", "phase", "location", "upload_id", "sha256", "size", "content_type", "received_at", "created_by", "synthetic", "created_at"}
+	mediaFields    = []string{"id", "tenant_id", "request_id", "kind", "phase", "location", "upload_id", "sha256", "size", "content_type", "received_at", "created_by", "synthetic", "created_at", "erased_at"}
 	vendorFields   = []string{"id", "tenant_id", "name", "trade", "phone", "email", "archived", "synthetic", "created_at"}
 	documentFields = []string{"id", "tenant_id", "owner_type", "owner_id", "title", "kind", "content_type",
-		"size", "sha256", "synthetic", "created_at"}
+		"size", "sha256", "synthetic", "created_at", "erased_at"}
+	depositFields  = []string{"id", "tenant_id", "lease_id", "description", "amount", "voided", "synthetic", "created_at"}
+	settleFields   = []string{"id", "tenant_id", "lease_id", "settled_on", "held", "deductions", "charge_id", "synthetic", "created_at"}
 	settingsFields = []string{"enabled", "rent_due_day", "grace_days", "late_fee", "reminder_days_before",
-		"reminder_channel", "late_notice", "take_cards", "sender_name"}
+		"reminder_channel", "late_notice", "take_cards", "sender_name", "keep_days"}
 )
 
 type classedField struct {
@@ -68,6 +72,8 @@ func allFields() []classedField {
 		{documentPrefix, documentFields, phiguard.P1},
 		{vendorPrefix, vendorFields, phiguard.P0},
 		{mediaPrefix, mediaFields, phiguard.P1},
+		{depositPrefix, depositFields, phiguard.P1},
+		{settlePrefix, settleFields, phiguard.P1},
 		{settingsPrefix, settingsFields, phiguard.P0},
 	} {
 		for _, f := range g.fields {

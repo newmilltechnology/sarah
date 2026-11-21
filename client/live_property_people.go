@@ -75,6 +75,8 @@ func (h *liveHandler) propertyPeopleRoutes(w http.ResponseWriter, r *http.Reques
 		h.leaseCreate(w, r, p)
 	case len(seg) == 3 && !post:
 		h.leasePage(w, r, p, seg[2], notice, errMsg)
+	case len(seg) >= 4 && seg[1] == "leases" && seg[3] == "deposit":
+		h.depositRoutes(w, r, p, seg)
 	case len(seg) == 4 && post:
 		h.leaseAct(w, r, p, seg[2], seg[3])
 	case len(seg) == 6 && post && seg[3] == "charges" && seg[5] == "void":
@@ -405,7 +407,7 @@ func (h *liveHandler) leaseAct(w http.ResponseWriter, r *http.Request, p propert
 }
 
 func init() {
-	nav := `<div class="crumbs"><a href="/property">Properties</a> · <a href="/property/residents">Residents</a> · <a href="/property/leases">Leases</a> · <a href="/property/requests">Maintenance requests</a> · <a href="/property/vendors">Vendors</a></div>`
+	nav := `<div class="crumbs"><a href="/property">Properties</a> · <a href="/property/residents">Residents</a> · <a href="/property/leases">Leases</a> · <a href="/property/requests">Maintenance requests</a> · <a href="/property/vendors">Vendors</a> · <a href="/property/arrears">Arrears</a></div>`
 	livePages["property_residents"] = `{{define "content"}}{{$d := .Data}}` + nav + `<h1>Residents</h1>
 <p class="hint">A resident signs in to the resident portal with a code sent to the email or mobile number here, while they are on a started lease.</p>
 {{with $d.Edit}}<section class="panel">
@@ -470,6 +472,7 @@ func init() {
 <p class="hint">{{$l.Residents}} · {{$l.Start}} to {{if $l.End}}{{$l.End}}{{else}}month to month{{end}} · rent {{$l.Rent}} due day {{$l.DueDay}} · deposit {{$d.Deposit}} · <span class="pill {{if eq $l.Status "active"}}active{{else if eq $l.Status "draft"}}confirmed{{else}}archived{{end}}">{{if eq $l.Status "active"}}started{{else}}{{$l.Status}}{{end}}</span>{{if $l.EndedOn}} {{$l.EndedOn}}{{end}}</p>
 {{if $d.CanEdit}}{{if eq $l.Status "draft"}}<form class="inline" method="post" action="/property/leases/{{$l.ID}}/activate"><button type="submit">Start lease</button></form> <span class="hint">Start it once it is signed. Its residents can then use the resident portal.</span>{{end}}
 {{if eq $l.Status "active"}}<form class="inline" method="post" action="/property/leases/{{$l.ID}}/end"><label>Move-out date <input name="on" type="date" required value="{{$d.Today}}"></label> <button type="submit" class="quiet">End lease</button></form>{{end}}{{end}}
+{{if ne $l.Status "draft"}}<p><a href="/property/leases/{{$l.ID}}/deposit">Move-out deposit statement</a></p>{{end}}
 <section class="panel">
   <h2>{{if gt $d.Balance 0}}Owes {{$d.Owes}}{{else if lt $d.Balance 0}}Credit of {{$d.Owes}}{{else}}Nothing owed{{end}}</h2>
   <h3>Charges</h3>

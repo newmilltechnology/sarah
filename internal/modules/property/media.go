@@ -68,6 +68,7 @@ type Media struct {
 	CreatedBy   string     // uuid
 	Synthetic   bool
 	CreatedAt   time.Time
+	ErasedAt    *time.Time // set when the file was erased
 }
 
 // Attached reports whether the file is complete and stored.
@@ -105,6 +106,8 @@ func (m Media) Validate() error {
 		return fieldErr("synthetic")
 	case m.CreatedAt.IsZero():
 		return fieldErr("created_at")
+	case m.ErasedAt != nil && !attached:
+		return fieldErr("erased_at")
 	}
 	return nil
 }

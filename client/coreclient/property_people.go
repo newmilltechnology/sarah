@@ -145,3 +145,51 @@ func (c *Client) RecordLeasePayment(ctx context.Context, leaseID, residentID str
 	return c.call(ctx, http.MethodPost, "/v1/property/leases/"+url.PathEscape(leaseID)+"/payments",
 		map[string]any{"resident_id": residentID, "amount_cents": cents, "method": method}, nil, nil)
 }
+
+// DepositItem is one itemized deduction from a deposit.
+type DepositItem struct {
+	ID          string `json:"id"`
+	Description string `json:"description"`
+	AmountCents int64  `json:"amount_cents"`
+	Voided      bool   `json:"voided"`
+}
+
+// DepositStatement is a lease's move-out deposit statement. ResultCents
+// above zero is a refund due, below zero still owed; SettledOn is empty
+// until the administrator settles it.
+type DepositStatement struct {
+	Lease           PropertyLease `json:"lease"`
+	Items           []DepositItem `json:"items"`
+	HeldCents       int64         `json:"held_cents"`
+	DeductionsCents int64         `json:"deductions_cents"`
+	BalanceCents    int64         `json:"balance_cents"`
+	ResultCents     int64         `json:"result_cents"`
+	SettledOn       string        `json:"settled_on,omitempty"`
+}
+
+// PropertyDeposit reads a lease's deposit statement.
+func (c *Client) PropertyDeposit(ctx context.Context, leaseID string) (DepositStatement, error) {
+	var out DepositStatement
+	return out, c.call(ctx, http.MethodGet, "/v1/property/leases/"+url.PathEscape(leaseID)+"/deposit", nil, nil, &out)
+}
+
+// AddDepositItem adds a deduction to a lease's deposit statement.
+func (c *Client) AddDepositItem(ctx context.Context, leaseID, description string, cents int64) error {
+	return c.call(ctx, http.MethodPost, "/v1/property/leases/"+url.PathEscape(leaseID)+"/deposit/items",
+		map[string]any{"description": description, "amount_cents": cents}, nil, nil)
+}
+
+// VoidDepositItem takes a deduction off before settlement.
+func (c *Client) VoidDepositItem(ctx context.Context, itemID string) error {
+	return c.call(ctx, http.MethodPost, "/v1/property/deposit-items/"+url.PathEscape(itemID)+"/void", map[string]string{}, nil, nil)
+}
+
+// SettleDeposit settles an ended lease's deposit on a date. Admin only.
+func (c *Client) SettleDeposit(ctx context.Context, leaseID, on string) error {
+	return c.call(ctx, http.MethodPost, "/v1/property/leases/"+url.PathEscape(leaseID)+"/deposit/settle", map[string]string{"on": on}, nil, nil)
+}
+
+// RecordDepositRefund records that the refund due was sent. Admin only.
+func (c *Client) RecordDepositRefund(ctx context.Context, leaseID, on string) error {
+	return c.call(ctx, http.MethodPost, "/v1/property/leases/"+url.PathEscape(leaseID)+"/deposit/refund", map[string]string{"on": on}, nil, nil)
+}

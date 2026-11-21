@@ -83,6 +83,10 @@ func (s *Service) GetDocument(ctx context.Context, a authz.Actor, id string) (pr
 	if err := s.allow(ctx, a, st); err != nil {
 		return property.Document{}, nil, err
 	}
+	if v.d.ErasedAt != nil {
+		_ = s.record(ctx, a.TenantID, a.UserID, st.action, st.objType, id, OutcomeDenied)
+		return property.Document{}, nil, ErrNotFoundClient
+	}
 	sum := sha256.Sum256(v.b)
 	if hex.EncodeToString(sum[:]) != v.d.SHA256 {
 		_ = s.record(ctx, a.TenantID, a.UserID, st.action, st.objType, id, OutcomeError)

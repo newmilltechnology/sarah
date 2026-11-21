@@ -88,7 +88,7 @@ func setup(ctx context.Context, t *testing.T) (owner, app *pgxpool.Pool, fsys fu
 	}
 	t.Cleanup(app.Close)
 	return owner, app, func() error {
-		for i := 0; i < 10; i++ {
+		for i := 0; i < 12; i++ {
 			if _, err := migrate.Down(ctx, owner, merged); err != nil {
 				return err
 			}
@@ -181,7 +181,23 @@ func TestPropertyTablesLive(t *testing.T) {
 	// newmill_app may not delete, nor change the append-only tables.
 	mustFail("delete property", a, `DELETE FROM properties WHERE id = $1`, prop)
 	mustFail("update lease residents", a, `UPDATE property_lease_residents SET position = 1`)
-	mustFail("update documents", a, `UPDATE property_documents SET title = 'x'`)
+	mustFail("update a document's kind", a, `UPDATE property_documents SET kind = 'other'`)
+	mustFail("update a document's owner", a, `UPDATE property_documents SET owner_id = $1`, prop)
+	// Move-out deposit statement.
+	item := uuid(t)
+	mustOK("deposit item", `INSERT INTO property_deposit_items (id, tenant_id, lease_id, description, amount_cents, currency, synthetic)
+		VALUES ($1, $2, $3, 'SYNTH carpet cleaning', 12500, 'USD', true)`, item, a, lease)
+	mustFail("free deposit item", a, `INSERT INTO property_deposit_items (id, tenant_id, lease_id, description, amount_cents, currency, synthetic)
+		VALUES ($1, $2, $3, 'SYNTH nothing', 0, 'USD', true)`, uuid(t), a, lease)
+	mustOK("void a deposit item", `UPDATE property_deposit_items SET voided = true WHERE id = $1`, item)
+	mustFail("reword a deposit item", a, `UPDATE property_deposit_items SET description = 'SYNTH other'`)
+	settleSQL := `INSERT INTO property_deposit_settlements (id, tenant_id, lease_id, settled_on, held_cents, deductions_cents, currency, charge_id, synthetic)
+		VALUES ($1, $2, $3, '2026-12-31', 150000, 12500, 'USD', $4, true)`
+	mustFail("settlement without its adjustment", a, `INSERT INTO property_deposit_settlements (id, tenant_id, lease_id, settled_on, held_cents, deductions_cents, currency, synthetic)
+		VALUES ($1, $2, $3, '2026-12-31', 150000, 12500, 'USD', true)`, uuid(t), a, lease)
+	mustOK("settlement", settleSQL, uuid(t), a, lease, uuid(t))
+	mustFail("second settlement", a, settleSQL, uuid(t), a, lease, uuid(t))
+	mustFail("change a settlement", a, `UPDATE property_deposit_settlements SET held_cents = 0`)
 }
 
 func TestPropertyMigrationsDownAndUp(t *testing.T) {

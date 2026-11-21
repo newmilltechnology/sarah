@@ -92,6 +92,13 @@ func Routes(svc *propsvc.Service) []Route {
 		{"GET /v1/property/documents", a.documentsList},
 		{"POST /v1/property/documents", a.documentAdd},
 		{"GET /v1/property/documents/{id}", a.documentGet},
+		{"GET /v1/property/arrears", a.arrearsList},
+		{"POST /v1/property/leases/{id}/write-off", a.leaseWriteOff},
+		{"GET /v1/property/leases/{id}/deposit", a.depositGet},
+		{"POST /v1/property/leases/{id}/deposit/items", a.depositItemAdd},
+		{"POST /v1/property/deposit-items/{id}/void", a.depositItemVoid},
+		{"POST /v1/property/leases/{id}/deposit/settle", a.depositSettle},
+		{"POST /v1/property/leases/{id}/deposit/refund", a.depositRefund},
 	}
 }
 
@@ -355,12 +362,13 @@ type ResidentJSON struct {
 	EmailOK   bool      `json:"email_ok"`
 	SMSOK     bool      `json:"sms_ok"`
 	Archived  bool      `json:"archived"`
+	Erased    bool      `json:"erased"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
 func residentJSON(p property.Resident) ResidentJSON {
 	return ResidentJSON{ID: p.ID, FirstName: p.FirstName, LastName: p.LastName, Email: p.Email, Phone: p.Phone,
-		EmailOK: p.EmailOK, SMSOK: p.SMSOK, Archived: p.Archived, CreatedAt: p.CreatedAt}
+		EmailOK: p.EmailOK, SMSOK: p.SMSOK, Archived: p.Archived, Erased: p.ErasedAt != nil, CreatedAt: p.CreatedAt}
 }
 
 type residentBody struct {
@@ -992,12 +1000,13 @@ type DocumentJSON struct {
 	Kind        string    `json:"kind"`
 	ContentType string    `json:"content_type"`
 	Size        int64     `json:"size"`
+	Erased      bool      `json:"erased"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 
 func documentJSON(d property.Document) DocumentJSON {
 	return DocumentJSON{ID: d.ID, OwnerType: string(d.OwnerType), OwnerID: d.OwnerID, Title: d.Title, Kind: string(d.Kind),
-		ContentType: d.ContentType, Size: d.Size, CreatedAt: d.CreatedAt}
+		ContentType: d.ContentType, Size: d.Size, Erased: d.ErasedAt != nil, CreatedAt: d.CreatedAt}
 }
 
 func (a *api) documentsList(w http.ResponseWriter, r *http.Request, actor authz.Actor) {

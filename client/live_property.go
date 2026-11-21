@@ -37,7 +37,10 @@ type propertyAPI interface {
 	VendorMembers(ctx context.Context, vendorID string) ([]string, error)
 	AddVendorMember(ctx context.Context, vendorID, userID string) error
 	RemoveVendorMember(ctx context.Context, userID string) error
+	Arrears(ctx context.Context) ([]coreclient.Arrears, error)
+	WriteOffLease(ctx context.Context, leaseID, on string) error
 	propertyPeopleAPI
+	propertyDepositAPI
 }
 
 var _ propertyAPI = (*coreclient.Client)(nil)
@@ -55,6 +58,7 @@ var propertyMessages = map[string]string{
 	"archived":  "Vendor archived. It keeps its old requests and takes no new ones.",
 	"linked":    "Vendor user linked. They now see this vendor's jobs.",
 	"unlinked":  "Vendor user unlinked. They no longer see any jobs.",
+	"writeoff":  "Written off. The lease leaves Arrears; its residents' data is erased after the keep-for days in Settings.",
 	"invalid":   "That was not accepted. Check the fields and try again.",
 	"forbidden": "Only the administrator can do that, or the property module is off in Settings.",
 	"failed":    "The server could not do that.",
@@ -100,6 +104,12 @@ func (h *liveHandler) propertyRoutes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.propertyDetail(w, r, p, rest, notice, errMsg)
+	case path == "/property/arrears" && !post:
+		h.propertyArrears(w, r, p, notice, errMsg)
+	case strings.HasPrefix(path, "/property/arrears/") && strings.HasSuffix(path, "/write-off") && post:
+		id := strings.TrimSuffix(strings.TrimPrefix(path, "/property/arrears/"), "/write-off")
+		err := p.WriteOffLease(r.Context(), id, h.clock().Format("2006-01-02"))
+		h.propertyBack(w, r, "/property/arrears", err, "writeoff")
 	case path == "/property/requests" && !post:
 		h.propertyRequests(w, r, p, q.Get("all") == "1", notice, errMsg)
 	case path == "/property/requests" && post:
@@ -602,7 +612,7 @@ func (h *liveHandler) propertyVendorArchive(w http.ResponseWriter, r *http.Reque
 }
 
 func init() {
-	propertyNav := `<div class="crumbs"><a href="/property">Properties</a> · <a href="/property/residents">Residents</a> · <a href="/property/leases">Leases</a> · <a href="/property/requests">Maintenance requests</a> · <a href="/property/vendors">Vendors</a></div>`
+	propertyNav := `<div class="crumbs"><a href="/property">Properties</a> · <a href="/property/residents">Residents</a> · <a href="/property/leases">Leases</a> · <a href="/property/requests">Maintenance requests</a> · <a href="/property/vendors">Vendors</a> · <a href="/property/arrears">Arrears</a></div>`
 	livePages["property"] = `{{define "content"}}{{$d := .Data}}` + propertyNav + `<h1>Properties</h1>
 {{if $d.Emergency}}<p class="error">{{$d.Emergency}} emergency request{{if ne $d.Emergency 1}}s{{end}} with no one assigned. <a href="/property/requests">Assign now</a>.</p>{{end}}
 {{if $d.Pending}}<p><a href="/property/requests">{{$d.Pending}} request{{if ne $d.Pending 1}}s{{end}} waiting for approval</a></p>{{end}}
@@ -716,4 +726,70 @@ func categoryOptions() string {
 		b.WriteString(`<option value="` + c + `">` + wordsOf(c) + `</option>`)
 	}
 	return b.String()
+}
+
+func init() {
+	livePages["property_arrears"] = `{{define "content"}}{{$d := .Data}}<div class="crumbs"><a href="/property">Properties</a> · <a href="/property/residents">Residents</a> · <a href="/property/leases">Leases</a> · <a href="/property/requests">Maintenance requests</a> · <a href="/property/vendors">Vendors</a> · <a href="/property/arrears">Arrears</a></div><h1>Arrears</h1>
+<p class="hint">Leases that ended still owing. A former resident's name, contact details, documents and photos are kept while their lease is here; once it is paid or written off, they are erased after the keep-for days in Settings. The rent records stay, without a name.</p>
+<section class="panel">
+  {{if $d.Rows}}<table><thead><tr><th>Unit</th><th>Residents</th><th>Ended</th><th>Owes</th><th></th></tr></thead><tbody>
+  {{range $d.Rows}}<tr><td>{{.Unit}}</td><td>{{.Residents}}</td><td>{{.EndedOn}}</td><td>{{.Owes}}</td>
+    <td><form class="inline" method="post" action="/property/arrears/{{.LeaseID}}/write-off"><button type="submit" class="quiet">Write off</button></form></td></tr>
+  {{end}}</tbody></table>{{else}}<p class="empty">No one owes on an ended lease.</p>{{end}}
+</section>{{end}}`
+}
+
+// arrearsRow is one line of the Arrears page.
+type arrearsRow struct {
+	LeaseID, Unit, Residents, EndedOn, Owes string
+}
+
+type propertyArrearsView struct {
+	Rows []arrearsRow
+}
+
+// propertyArrears shows the Arrears list. The server lets only the
+// administrator read it.
+func (h *liveHandler) propertyArrears(w http.ResponseWriter, r *http.Request, p propertyAPI, notice, errMsg string) {
+	ctx := r.Context()
+	_, me := h.state()
+	var v propertyArrearsView
+	page := pageView{Title: "Arrears", Me: me, Nav: "property", Notice: notice, Error: errMsg, Data: &v}
+	list, err := p.Arrears(ctx)
+	if err != nil {
+		if h.signedOutOn(err) {
+			h.fail(w, r, err)
+			return
+		}
+		page.Error = propertyMessages[propertyErrCode(err)]
+		h.render(w, r, "property_arrears", page)
+		return
+	}
+	units := map[string]string{}
+	if labels, err := unitLabels(ctx, p); err == nil {
+		for _, u := range labels {
+			units[u.Value] = u.Label
+		}
+	}
+	names := map[string]string{}
+	if rs, err := p.PropertyResidents(ctx); err == nil {
+		for _, x := range rs {
+			names[x.ID] = strings.TrimSpace(x.FirstName + " " + x.LastName)
+		}
+	}
+	for _, a := range list {
+		row := arrearsRow{LeaseID: a.Lease.ID, Unit: units[a.Lease.UnitID], EndedOn: a.Lease.EndedOn, Owes: dollars(a.BalanceCents)}
+		if row.Unit == "" {
+			row.Unit = "An archived unit"
+		}
+		var who []string
+		for _, id := range a.Lease.ResidentIDs {
+			if n := names[id]; n != "" {
+				who = append(who, n)
+			}
+		}
+		row.Residents = strings.Join(who, ", ")
+		v.Rows = append(v.Rows, row)
+	}
+	h.render(w, r, "property_arrears", page)
 }

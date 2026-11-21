@@ -178,15 +178,19 @@ func (s *Store) ListUnits(ctx context.Context, tenantID, propertyID string) ([]p
 }
 
 const residentCols = `id::text, tenant_id::text, first_name, last_name, email, phone, email_ok, sms_ok,
-	archived_at IS NOT NULL, synthetic, created_at`
+	archived_at IS NOT NULL, synthetic, created_at, erased_at`
 
 func scanResident(row scanner) (property.Resident, error) {
 	var r property.Resident
 	if err := row.Scan(&r.ID, &r.TenantID, &r.FirstName, &r.LastName, &r.Email, &r.Phone, &r.EmailOK, &r.SMSOK,
-		&r.Archived, &r.Synthetic, &r.CreatedAt); err != nil {
+		&r.Archived, &r.Synthetic, &r.CreatedAt, &r.ErasedAt); err != nil {
 		return property.Resident{}, err
 	}
 	r.CreatedAt = r.CreatedAt.UTC()
+	if r.ErasedAt != nil {
+		at := r.ErasedAt.UTC()
+		r.ErasedAt = &at
+	}
 	return r, nil
 }
 
@@ -217,13 +221,16 @@ func (s *Store) UpdateResident(ctx context.Context, r property.Resident) error {
 	if err := r.Validate(); err != nil {
 		return err
 	}
+	if r.ErasedAt != nil {
+		return propsvc.ErrConflict
+	}
 	return s.tx(ctx, r.TenantID, "update resident", func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE property_residents SET first_name = $3, last_name = $4, email = $5, phone = $6,
 			email_ok = $7, sms_ok = $8, archived_at = CASE WHEN $9 THEN COALESCE(archived_at, $10) ELSE NULL END
-			WHERE id = $1::uuid AND tenant_id = $2::uuid`,
+			WHERE id = $1::uuid AND tenant_id = $2::uuid AND erased_at IS NULL`,
 			r.ID, r.TenantID, r.FirstName, r.LastName, r.Email, r.Phone, r.EmailOK, r.SMSOK, r.Archived, time.Now().UTC())
 		if err == nil && tag.RowsAffected() == 0 {
-			return propsvc.ErrNotFound
+			return residentGone(ctx, tx, r.TenantID, r.ID)
 		}
 		return err
 	})

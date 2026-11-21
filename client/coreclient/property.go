@@ -199,3 +199,30 @@ func (c *Client) AddVendorMember(ctx context.Context, vendorID, userID string) e
 func (c *Client) RemoveVendorMember(ctx context.Context, userID string) error {
 	return c.call(ctx, http.MethodPost, "/v1/property/members/"+url.PathEscape(userID)+"/remove", map[string]string{}, nil, nil)
 }
+
+// ArrearsLease is the part of an ended lease the Arrears page shows.
+type ArrearsLease struct {
+	ID          string   `json:"id"`
+	UnitID      string   `json:"unit_id"`
+	ResidentIDs []string `json:"resident_ids"`
+	EndedOn     string   `json:"ended_on"`
+}
+
+// Arrears is one ended lease that still owes.
+type Arrears struct {
+	Lease        ArrearsLease `json:"lease"`
+	BalanceCents int64        `json:"balance_cents"`
+}
+
+// Arrears lists the ended leases that still owe. Admin only.
+func (c *Client) Arrears(ctx context.Context) ([]Arrears, error) {
+	var out []Arrears
+	return out, c.call(ctx, http.MethodGet, "/v1/property/arrears", nil, nil, &out)
+}
+
+// WriteOffLease clears what an ended lease owes, dated on ("YYYY-MM-DD").
+// Admin only.
+func (c *Client) WriteOffLease(ctx context.Context, leaseID, on string) error {
+	return c.call(ctx, http.MethodPost, "/v1/property/leases/"+url.PathEscape(leaseID)+"/write-off",
+		map[string]string{"on": on}, nil, nil)
+}

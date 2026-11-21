@@ -23,6 +23,22 @@ type Resident struct {
 	Archived  bool
 	Synthetic bool
 	CreatedAt time.Time
+	ErasedAt  *time.Time // set when the personal data was erased
+}
+
+// The tombstone an erased resident's personal fields are overwritten with:
+// fixed values, never derived from the old ones.
+const (
+	ErasedFirstName = "Former"
+	ErasedLastName  = "resident"
+)
+
+// Erase returns r with every personal field overwritten by the tombstone,
+// archived, and erased at at.
+func (r Resident) Erase(at time.Time) Resident {
+	r.FirstName, r.LastName, r.Email, r.Phone = ErasedFirstName, ErasedLastName, "", ""
+	r.EmailOK, r.SMSOK, r.Archived, r.ErasedAt = false, false, true, &at
+	return r
 }
 
 var e164 = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
@@ -51,6 +67,14 @@ func (r Resident) Validate() error {
 		return fieldErr("synthetic")
 	case r.CreatedAt.IsZero():
 		return fieldErr("created_at")
+	case r.ErasedAt != nil && !r.tombstoned():
+		return fieldErr("erased_at")
 	}
 	return nil
+}
+
+// tombstoned reports whether every personal field holds the tombstone.
+func (r Resident) tombstoned() bool {
+	return r.FirstName == ErasedFirstName && r.LastName == ErasedLastName && r.Email == "" && r.Phone == "" &&
+		!r.EmailOK && !r.SMSOK && r.Archived
 }

@@ -155,7 +155,7 @@ func (s *Service) mayRead(ctx context.Context, a authz.Actor, ref string) error 
 	if err != nil {
 		return err
 	}
-	if !m.Attached() {
+	if !m.Attached() || m.ErasedAt != nil {
 		return ErrNotFoundClient
 	}
 	if err := s.mayView(ctx, a, m.RequestID); err != nil {
@@ -208,7 +208,7 @@ func (s *Service) RequestMedia(ctx context.Context, a authz.Actor, requestID str
 	}
 	out := make([]property.Media, 0, len(all))
 	for _, m := range all {
-		if m.Attached() {
+		if m.Attached() && m.ErasedAt == nil {
 			out = append(out, m)
 		}
 	}

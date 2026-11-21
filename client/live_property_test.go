@@ -25,7 +25,8 @@ const (
 // propertyFake is the window's fake server with the property routes.
 type propertyFake struct {
 	*fakeAPI
-	failWith error
+	failWith       error
+	depositSettled bool
 }
 
 func (p *propertyFake) Properties(ctx context.Context) ([]coreclient.Property, error) {
@@ -273,5 +274,39 @@ func TestDollars(t *testing.T) {
 	}
 	if _, ok := rentCents("12.345"); ok {
 		t.Error("three decimals accepted")
+	}
+}
+
+const fakeEnded = "6c6c6c6c-0000-4000-8000-0000000000af"
+
+func (p *propertyFake) Arrears(ctx context.Context) ([]coreclient.Arrears, error) {
+	if p.failWith != nil {
+		return nil, p.failWith
+	}
+	return []coreclient.Arrears{{Lease: coreclient.ArrearsLease{ID: fakeEnded, UnitID: fakeUnit, ResidentIDs: []string{fakeResident}, EndedOn: "2026-11-01"},
+		BalanceCents: 12345}}, nil
+}
+func (p *propertyFake) WriteOffLease(ctx context.Context, leaseID, on string) error {
+	p.log("writeoff:" + leaseID + ":" + on)
+	return nil
+}
+
+// The Arrears page lists ended leases that owe, with the unit and names,
+// and writes one off dated today.
+func TestPropertyArrearsPage(t *testing.T) {
+	h, p := signedInProperty(t, "admin")
+	body := send(h, http.MethodGet, "/property/arrears", nil).Body.String()
+	for _, want := range []string{"<h1>Arrears</h1>", "SYNTH &lt;Court&gt;, 2B", "SYNTH &lt;Ada&gt; Example", "2026-11-01", "$123.45", "Write off"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("arrears page lacks %q", want)
+		}
+	}
+	rec := send(h, http.MethodPost, "/property/arrears/"+fakeEnded+"/write-off", nil)
+	if last(p.calls) != "writeoff:"+fakeEnded+":2026-11-23" || !strings.Contains(rec.Header().Get("Location"), "notice=writeoff") {
+		t.Errorf("write off %q %q", last(p.calls), rec.Header().Get("Location"))
+	}
+	p.failWith = &coreclient.APIError{Status: http.StatusForbidden}
+	if body := send(h, http.MethodGet, "/property/arrears", nil).Body.String(); !strings.Contains(body, "Only the administrator") {
+		t.Error("a refused read shows no reason")
 	}
 }

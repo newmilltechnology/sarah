@@ -154,3 +154,29 @@ func PropertyRentJob(pool *pgxpool.Pool, deps server.Deps) server.Job {
 	}
 	return j
 }
+
+// PropertyEraseEvery is how often the erase job runs. A resident becomes
+// due on a calendar day, so hourly is soon enough.
+const PropertyEraseEvery = time.Hour
+
+// PropertyEraseJob is the lease-end erase job as a server job, for
+// serverwire.Jobs: it erases the former residents who are due (every lease
+// ended, nothing owed, keep-for-N-days passed), their documents, and the
+// photos and videos of their requests through the core upload path. With
+// no upload path or database it has no Run, which RunJobs skips and logs.
+func PropertyEraseJob(pool *pgxpool.Pool, deps server.Deps) server.Job {
+	j := server.Job{Name: propsvc.EraseJobName, Every: PropertyEraseEvery}
+	if pool == nil || deps.Settings == nil || deps.Data.Files == nil {
+		return j
+	}
+	svc, err := propertyService(pool, deps.FieldKey, deps.Settings)
+	if err != nil {
+		return j
+	}
+	job, files := authz.SystemJob{Name: propsvc.EraseJobName}, deps.Data.Files
+	j.Run = func(ctx context.Context, tenantID string) error {
+		_, err := svc.EraseDue(ctx, job, tenantID, time.Now().In(time.Local), files)
+		return err
+	}
+	return j
+}

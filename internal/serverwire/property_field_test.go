@@ -10,6 +10,7 @@ import (
 	"newmill-platform/internal/identity/session"
 	"newmill-platform/internal/identity/users"
 	"newmill-platform/internal/modules/property/propfield"
+	"newmill-platform/internal/modules/property/propsvc"
 	"newmill-platform/internal/server"
 )
 
@@ -62,5 +63,15 @@ func TestPropertyRentJob(t *testing.T) {
 	}
 	if !has(Jobs(nil, server.Deps{Build: build.Property})) {
 		t.Error("no rent job in a property build")
+	}
+	if e := PropertyEraseJob(nil, server.Deps{}); e.Name != propsvc.EraseJobName || e.Every < server.MinJobInterval || e.Run != nil {
+		t.Errorf("erase job %+v", e)
+	}
+	names := map[string]bool{}
+	for _, j := range Jobs(nil, server.Deps{Build: build.Property}) {
+		names[j.Name] = true
+	}
+	if !names[propsvc.EraseJobName] {
+		t.Error("no erase job in a property build")
 	}
 }

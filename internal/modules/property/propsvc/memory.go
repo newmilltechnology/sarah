@@ -30,6 +30,8 @@ type MemoryStore struct {
 	media      map[string]property.Media
 	documents  map[string]property.Document
 	content    map[string][]byte
+	deposits   map[string]property.DepositItem
+	settled    map[string]property.DepositSettlement // by lease id
 	seq        int64
 	order      map[string]int64 // insertion order, for stable lists
 }
@@ -46,6 +48,7 @@ func NewMemoryStore() *MemoryStore {
 		vendors: map[string]property.Vendor{}, staff: map[string]string{},
 		vendorUser: map[string]string{}, members: map[string]string{}, media: map[string]property.Media{},
 		documents: map[string]property.Document{}, content: map[string][]byte{}, order: map[string]int64{},
+		deposits: map[string]property.DepositItem{}, settled: map[string]property.DepositSettlement{},
 	}
 }
 
@@ -212,6 +215,9 @@ func (m *MemoryStore) UpdateResident(ctx context.Context, r property.Resident) e
 	old, ok := m.residents[r.ID]
 	if !ok || old.TenantID != r.TenantID {
 		return ErrNotFound
+	}
+	if old.ErasedAt != nil || r.ErasedAt != nil {
+		return ErrConflict
 	}
 	r.CreatedAt, r.Synthetic = old.CreatedAt, old.Synthetic
 	m.residents[r.ID] = r
@@ -861,4 +867,175 @@ func (m *MemoryStore) ListMedia(ctx context.Context, tenantID, requestID string)
 		}
 	}
 	return byOrder(m, out, func(x property.Media) string { return x.ID }, false), nil
+}
+
+// EraseResident implements Store.
+func (m *MemoryStore) EraseResident(ctx context.Context, tenantID string, e Erasure) error {
+	r := e.Resident
+	if r.TenantID != tenantID || r.ErasedAt == nil || r.Validate() != nil {
+		return ErrInvalid
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	old, ok := m.residents[r.ID]
+	if !ok || old.TenantID != tenantID {
+		return ErrNotFound
+	}
+	if old.ErasedAt != nil {
+		return ErrConflict
+	}
+	for _, id := range e.DocumentIDs {
+		if d, ok := m.documents[id]; !ok || d.TenantID != tenantID {
+			return ErrNotFound
+		}
+	}
+	for _, id := range e.MediaIDs {
+		if x, ok := m.media[id]; !ok || x.TenantID != tenantID || !x.Attached() {
+			return ErrNotFound
+		}
+	}
+	for _, id := range e.RequestIDs {
+		if q, ok := m.requests[id]; !ok || q.TenantID != tenantID || q.ResidentID != r.ID {
+			return ErrNotFound
+		}
+	}
+	r.CreatedAt, r.Synthetic = old.CreatedAt, old.Synthetic
+	m.residents[r.ID] = r
+	for _, id := range e.DocumentIDs {
+		if d := m.documents[id]; d.ErasedAt == nil {
+			m.documents[id] = d.Erase(e.At)
+			delete(m.content, id)
+		}
+	}
+	for _, id := range e.MediaIDs {
+		x := m.media[id]
+		if x.ErasedAt == nil {
+			at := e.At
+			x.ErasedAt = &at
+			m.media[id] = x
+		}
+	}
+	for _, id := range e.RequestIDs {
+		q := m.requests[id]
+		q.Details = ""
+		m.requests[id] = q
+	}
+	return nil
+}
+
+// InsertDepositItem implements Store.
+func (m *MemoryStore) InsertDepositItem(ctx context.Context, d property.DepositItem, by string) error {
+	if err := d.Validate(); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if l, ok := m.leases[d.LeaseID]; !ok || l.TenantID != d.TenantID {
+		return ErrNotFound
+	}
+	if _, ok := m.settled[d.LeaseID]; ok {
+		return ErrConflict
+	}
+	if _, ok := m.deposits[d.ID]; ok {
+		return ErrDuplicate
+	}
+	m.deposits[d.ID] = d
+	m.mark(d.ID)
+	return nil
+}
+
+// GetDepositItem implements Store.
+func (m *MemoryStore) GetDepositItem(ctx context.Context, tenantID, id string) (property.DepositItem, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d, ok := m.deposits[id]
+	if !ok || d.TenantID != tenantID {
+		return property.DepositItem{}, ErrNotFound
+	}
+	return d, nil
+}
+
+// VoidDepositItem implements Store.
+func (m *MemoryStore) VoidDepositItem(ctx context.Context, tenantID, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d, ok := m.deposits[id]
+	switch {
+	case !ok || d.TenantID != tenantID:
+		return ErrNotFound
+	case d.Voided:
+		return ErrAlreadyVoided
+	}
+	if _, ok := m.settled[d.LeaseID]; ok {
+		return ErrConflict
+	}
+	d.Voided = true
+	m.deposits[id] = d
+	return nil
+}
+
+// DepositItems implements Store.
+func (m *MemoryStore) DepositItems(ctx context.Context, tenantID, leaseID string) ([]property.DepositItem, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []property.DepositItem
+	for _, d := range m.deposits {
+		if d.TenantID == tenantID && d.LeaseID == leaseID {
+			out = append(out, d)
+		}
+	}
+	return byOrder(m, out, func(d property.DepositItem) string { return d.ID }, false), nil
+}
+
+// DepositSettlement implements Store.
+func (m *MemoryStore) DepositSettlement(ctx context.Context, tenantID, leaseID string) (property.DepositSettlement, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st, ok := m.settled[leaseID]
+	if !ok || st.TenantID != tenantID {
+		return property.DepositSettlement{}, false, nil
+	}
+	return st, true, nil
+}
+
+// SettleDeposit implements Store.
+func (m *MemoryStore) SettleDeposit(ctx context.Context, st property.DepositSettlement, adj *property.Charge, by string) error {
+	if err := st.Validate(); err != nil {
+		return err
+	}
+	if adj != nil && (adj.Validate() != nil || adj.ID != st.ChargeID || adj.LeaseID != st.LeaseID || adj.TenantID != st.TenantID) {
+		return ErrInvalid
+	}
+	if (adj == nil) != (st.ChargeID == "") {
+		return ErrInvalid
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	l, ok := m.leases[st.LeaseID]
+	if !ok || l.TenantID != st.TenantID {
+		return ErrNotFound
+	}
+	if _, ok := m.settled[st.LeaseID]; ok || l.Status != property.Ended {
+		return ErrConflict
+	}
+	var held, deductions int64
+	for _, c := range m.charges {
+		if c.LeaseID == st.LeaseID && c.Kind == property.DepositCharge && !c.Voided {
+			held += c.Amount.Cents
+		}
+	}
+	for _, d := range m.deposits {
+		if d.LeaseID == st.LeaseID && !d.Voided {
+			deductions += d.Amount.Cents
+		}
+	}
+	if held != st.Held.Cents || deductions != st.Deductions.Cents {
+		return ErrConflict
+	}
+	if adj != nil {
+		m.charges[adj.ID] = *adj
+		m.mark(adj.ID)
+	}
+	m.settled[st.LeaseID] = st
+	return nil
 }
