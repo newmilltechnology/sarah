@@ -96,6 +96,13 @@ func (s *Store) SetStatus(ctx context.Context, tenantID, id, status string, at t
 		WHERE tenant_id = $1 AND id = $2 AND status = 'pending'`, tenantID, id, status, at.UTC())
 }
 
+// Erase implements uploads.Store: the row keeps ids, type, size and times;
+// the declared hash and the module's reference go with the bytes.
+func (s *Store) Erase(ctx context.Context, tenantID, id string, at time.Time) error {
+	return s.one(ctx, tenantID, `UPDATE uploads SET status = 'erased', closed_at = $3, sha256 = '', ref = ''
+		WHERE tenant_id = $1 AND id = $2 AND status <> 'erased'`, tenantID, id, at.UTC())
+}
+
 // Stale implements uploads.Store.
 func (s *Store) Stale(ctx context.Context, tenantID string, before time.Time) ([]string, error) {
 	var out []string

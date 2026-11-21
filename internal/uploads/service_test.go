@@ -305,3 +305,46 @@ func TestRegisterRefusesBadKinds(t *testing.T) {
 		}
 	}
 }
+
+func TestEraseBySystemJobOnly(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	data := jpeg(t, 10)
+	id, err := f.svc.Start(ctx, f.a, StartRequest{Module: "property", Kind: "request_photo", Ref: "SYNTH-req", ContentType: "image/jpeg", Size: 10, SHA256: sum(data)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.send(t, f.a, id, data)
+	if _, err := f.svc.Finish(ctx, f.a, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.Erase(ctx, authz.SystemJob{}, f.a.TenantID, id); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("unnamed job = %v", err)
+	}
+	job := authz.SystemJob{Name: "property_lease_end"}
+	if err := f.svc.Erase(ctx, job, f.a.TenantID, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.Erase(ctx, job, f.a.TenantID, id); err != nil {
+		t.Fatalf("second erase = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, f.a.TenantID, id)); !os.IsNotExist(err) {
+		t.Error("an erased file's chunks are still on disk")
+	}
+	if _, _, err := f.svc.Open(ctx, f.a, id); !errors.Is(err, ErrNotFound) {
+		t.Errorf("open after erase = %v", err)
+	}
+	evs, _ := f.audits.All(ctx, f.a.TenantID)
+	var erased int
+	for _, e := range evs {
+		if e.Action == ActionErase {
+			erased++
+			if e.ActorUserID != "" || e.Source != job.Source() {
+				t.Errorf("erase row %+v", e)
+			}
+		}
+	}
+	if erased != 1 {
+		t.Errorf("erase audited %d times", erased)
+	}
+}

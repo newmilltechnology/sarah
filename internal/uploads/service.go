@@ -19,6 +19,7 @@ const (
 	StatusPending   = "pending"
 	StatusComplete  = "complete"
 	StatusAbandoned = "abandoned"
+	StatusErased    = "erased"
 )
 
 // Record is an upload as the Store keeps it: the File (SHA256 is the value
@@ -37,6 +38,8 @@ type Store interface {
 	Advance(ctx context.Context, tenantID, id string, next int) error
 	SetStatus(ctx context.Context, tenantID, id, status string, at time.Time) error
 	Stale(ctx context.Context, tenantID string, before time.Time) ([]string, error)
+	// Erase marks any upload not yet erased as erased.
+	Erase(ctx context.Context, tenantID, id string, at time.Time) error
 }
 
 // Audit labels. Rows carry ids and outcomes only.
@@ -46,6 +49,7 @@ const (
 	ActionFinish    = "upload.finish"
 	ActionRead      = "upload.read"
 	ActionAbandon   = "upload.abandon"
+	ActionErase     = "upload.erase"
 	OutcomeAllowed  = "allowed"
 	OutcomeDenied   = "denied"
 	OutcomeRejected = "rejected"
@@ -297,6 +301,37 @@ func (s *Service) Open(ctx context.Context, a authz.Actor, id string) (File, io.
 	return r.File, &reader{b: s.blobs, tenant: a.TenantID, id: id, total: Chunks(r.Size)}, nil
 }
 
+// Erase removes a file's bytes for good and marks its row erased (a module's
+// data deletion, such as a lease ending). Only a system job may: no route
+// reaches it. Erasing an erased file again does nothing.
+func (s *Service) Erase(ctx context.Context, job authz.SystemJob, tenantID, id string) error {
+	if job.Check() != nil || !ids.IsUUID(tenantID) || !ids.IsUUID(id) {
+		return ErrForbidden
+	}
+	unlock := s.lock(id)
+	defer unlock()
+	r, err := s.store.Get(ctx, tenantID, id)
+	if err != nil {
+		return err
+	}
+	if r.Status == StatusErased {
+		return nil
+	}
+	if err := s.blobs.Remove(tenantID, id); err != nil {
+		return err
+	}
+	if err := s.store.Erase(ctx, tenantID, id, s.clock().UTC()); err != nil {
+		return ErrInternal
+	}
+	if err := s.writer.Record(ctx, audit.Event{
+		TenantID: tenantID, Action: ActionErase, ObjectType: ObjectType, ObjectID: id,
+		Outcome: OutcomeAllowed, Source: job.Source(), At: s.clock().UTC(),
+	}); err != nil {
+		return ErrInternal
+	}
+	return nil
+}
+
 // Sweep abandons a tenant's uploads left unfinished for StaleAfter.
 func (s *Service) Sweep(ctx context.Context, tenantID string) (int, error) {
 	stale, err := s.store.Stale(ctx, tenantID, s.clock().UTC().Add(-StaleAfter))
@@ -368,6 +403,19 @@ func (m *MemoryStore) SetStatus(ctx context.Context, tenantID, id, status string
 		return ErrNotFound
 	}
 	r.Status = status
+	m.recs[id] = r
+	return nil
+}
+
+// Erase implements Store.
+func (m *MemoryStore) Erase(ctx context.Context, tenantID, id string, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.recs[id]
+	if !ok || r.TenantID != tenantID {
+		return ErrNotFound
+	}
+	r.Status = StatusErased
 	m.recs[id] = r
 	return nil
 }

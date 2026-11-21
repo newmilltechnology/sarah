@@ -97,6 +97,16 @@ func TestUploadsOverPostgres(t *testing.T) {
 		t.Fatalf("a closed upload advanced: %v", err)
 	}
 
+	if err := s.Erase(ctx, a, id, at.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Get(ctx, a, id); err != nil || got.Status != uploads.StatusErased || got.Ref != "" || got.SHA256 != "" {
+		t.Fatalf("after erase = %+v, %v", got, err)
+	}
+	if err := s.Erase(ctx, a, id, at.Add(time.Hour)); !errors.Is(err, uploads.ErrNotFound) {
+		t.Fatalf("erasing twice in the store = %v", err)
+	}
+
 	// The app role cannot delete an upload's row.
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
