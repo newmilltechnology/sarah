@@ -181,3 +181,21 @@ func TestRentNotices(t *testing.T) {
 		t.Errorf("rent late email = %q", r.Body)
 	}
 }
+
+func TestEntryNoticeAndEmergencyAlert(t *testing.T) {
+	vars := map[string]string{VarSenderName: "SYNTH Properties", VarDate: "Tue 1 Dec", VarTime: "10:00 am"}
+	for _, id := range []TemplateID{TemplatePropertyEntryNotice, TemplatePropertyEmergencyAlert} {
+		for _, c := range []Channel{ChannelEmail, ChannelSMS} {
+			for _, level := range []switches.Level{switches.Full, switches.Lower} {
+				r, err := Fill(id, c, level, vars)
+				if err != nil || !strings.Contains(r.Body, "Tue 1 Dec") || !strings.Contains(r.Body, "10:00 am") || strings.Contains(r.Body, "{{") {
+					t.Fatalf("%s %s %v: %v", id, c, level, err)
+				}
+				extra := map[string]string{VarSenderName: "x", VarDate: "y", VarTime: "z", VarClinicianName: "SYNTH"}
+				if _, err := Fill(id, c, level, extra); !errors.Is(err, ErrVarNotAllowed) {
+					t.Errorf("%s took a name: %v", id, err)
+				}
+			}
+		}
+	}
+}

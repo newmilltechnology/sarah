@@ -22,6 +22,12 @@ const TemplateAppointmentReminder TemplateID = "appointment.reminder"
 const (
 	TemplatePropertyRentDue  TemplateID = "property.rent_due"
 	TemplatePropertyRentLate TemplateID = "property.rent_late"
+	// TemplatePropertyEntryNotice tells a resident someone will enter their
+	// home: no address, no name, no reason.
+	TemplatePropertyEntryNotice TemplateID = "property.entry_notice"
+	// TemplatePropertyEmergencyAlert tells staff an emergency request came
+	// in: no address, no name, no reason.
+	TemplatePropertyEmergencyAlert TemplateID = "property.emergency_alert"
 )
 
 // Placeholders a template may use, with their class. Nothing above P1 is a
@@ -82,15 +88,37 @@ var texts = map[textKey]text{
 	{TemplateAppointmentReminder, ChannelSMS, switches.Lower}: {
 		body: "{{sender_name}}: reminder of your appointment with {{clinician_name}} {{date}} at {{time}}. Reply C to confirm.",
 	},
-	{TemplatePropertyRentDue, ChannelEmail, switches.Full}:   rentDueEmail,
-	{TemplatePropertyRentDue, ChannelEmail, switches.Lower}:  rentDueEmail,
-	{TemplatePropertyRentDue, ChannelSMS, switches.Full}:     rentDueSMS,
-	{TemplatePropertyRentDue, ChannelSMS, switches.Lower}:    rentDueSMS,
-	{TemplatePropertyRentLate, ChannelEmail, switches.Full}:  rentLateEmail,
-	{TemplatePropertyRentLate, ChannelEmail, switches.Lower}: rentLateEmail,
-	{TemplatePropertyRentLate, ChannelSMS, switches.Full}:    rentLateSMS,
-	{TemplatePropertyRentLate, ChannelSMS, switches.Lower}:   rentLateSMS,
+	{TemplatePropertyRentDue, ChannelEmail, switches.Full}:         rentDueEmail,
+	{TemplatePropertyRentDue, ChannelEmail, switches.Lower}:        rentDueEmail,
+	{TemplatePropertyRentDue, ChannelSMS, switches.Full}:           rentDueSMS,
+	{TemplatePropertyRentDue, ChannelSMS, switches.Lower}:          rentDueSMS,
+	{TemplatePropertyRentLate, ChannelEmail, switches.Full}:        rentLateEmail,
+	{TemplatePropertyRentLate, ChannelEmail, switches.Lower}:       rentLateEmail,
+	{TemplatePropertyRentLate, ChannelSMS, switches.Full}:          rentLateSMS,
+	{TemplatePropertyRentLate, ChannelSMS, switches.Lower}:         rentLateSMS,
+	{TemplatePropertyEntryNotice, ChannelEmail, switches.Full}:     entryEmail,
+	{TemplatePropertyEntryNotice, ChannelEmail, switches.Lower}:    entryEmail,
+	{TemplatePropertyEntryNotice, ChannelSMS, switches.Full}:       entrySMS,
+	{TemplatePropertyEntryNotice, ChannelSMS, switches.Lower}:      entrySMS,
+	{TemplatePropertyEmergencyAlert, ChannelEmail, switches.Full}:  alertEmail,
+	{TemplatePropertyEmergencyAlert, ChannelEmail, switches.Lower}: alertEmail,
+	{TemplatePropertyEmergencyAlert, ChannelSMS, switches.Full}:    alertSMS,
+	{TemplatePropertyEmergencyAlert, ChannelSMS, switches.Lower}:   alertSMS,
 }
+
+// The entry notice and the emergency alert read the same at both levels.
+var (
+	entryEmail = text{
+		subject: "Notice of entry",
+		body:    "Hello,\n\nThis is a notice from {{sender_name}} that someone will need to enter your home on {{date}} at {{time}}.\n\nTo ask about it, please contact the office.\n",
+	}
+	entrySMS   = text{body: "{{sender_name}}: notice that someone will need to enter your home {{date}} at {{time}}. To ask about it, please contact the office."}
+	alertEmail = text{
+		subject: "Emergency maintenance request",
+		body:    "{{sender_name}}: an emergency maintenance request came in on {{date}} at {{time}}.\n\nOpen Bedstone to see it.\n",
+	}
+	alertSMS = text{body: "{{sender_name}}: an emergency maintenance request came in {{date}} at {{time}}. Open Bedstone to see it."}
+)
 
 // The rent notices read the same at both levels: they carry nothing beyond
 // the sender and the date.
