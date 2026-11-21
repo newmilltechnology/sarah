@@ -37,6 +37,7 @@ type propertyAPI interface {
 	VendorMembers(ctx context.Context, vendorID string) ([]string, error)
 	AddVendorMember(ctx context.Context, vendorID, userID string) error
 	RemoveVendorMember(ctx context.Context, userID string) error
+	propertyPeopleAPI
 }
 
 var _ propertyAPI = (*coreclient.Client)(nil)
@@ -75,6 +76,9 @@ func (h *liveHandler) propertyRoutes(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		_, me := h.state()
 		h.render(w, r, "message", pageView{Title: "Property", Me: me, Nav: "property", Error: propertyMissing})
+		return
+	}
+	if h.propertyPeopleRoutes(w, r, p) {
 		return
 	}
 	path, post := r.URL.Path, r.Method == http.MethodPost
@@ -598,7 +602,7 @@ func (h *liveHandler) propertyVendorArchive(w http.ResponseWriter, r *http.Reque
 }
 
 func init() {
-	propertyNav := `<div class="crumbs"><a href="/property">Properties</a> · <a href="/property/requests">Maintenance requests</a> · <a href="/property/vendors">Vendors</a></div>`
+	propertyNav := `<div class="crumbs"><a href="/property">Properties</a> · <a href="/property/residents">Residents</a> · <a href="/property/leases">Leases</a> · <a href="/property/requests">Maintenance requests</a> · <a href="/property/vendors">Vendors</a></div>`
 	livePages["property"] = `{{define "content"}}{{$d := .Data}}` + propertyNav + `<h1>Properties</h1>
 {{if $d.Emergency}}<p class="error">{{$d.Emergency}} emergency request{{if ne $d.Emergency 1}}s{{end}} with no one assigned. <a href="/property/requests">Assign now</a>.</p>{{end}}
 {{if $d.Pending}}<p><a href="/property/requests">{{$d.Pending}} request{{if ne $d.Pending 1}}s{{end}} waiting for approval</a></p>{{end}}
