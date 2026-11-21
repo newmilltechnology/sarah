@@ -12,6 +12,7 @@ import (
 
 	"newmill-platform/internal/build"
 	"newmill-platform/internal/fieldweb"
+	"newmill-platform/internal/residentweb"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/serverwire"
 )
@@ -37,15 +38,20 @@ func portalListener(ctx context.Context, env map[string]string, pool *pgxpool.Po
 	if err != nil {
 		return nil, err
 	}
-	// Field workers sign in on the portal only in a property build.
+	// Field workers and residents sign in on the portal only in a property build.
 	var field *fieldweb.Field
+	var resident *residentweb.Portal
 	if deps.Build == build.Property {
 		field, err = serverwire.Field(pool, fieldKey, deps.Data.Files, env[envClinicID])
 		if err != nil {
 			return nil, err
 		}
+		resident, err = serverwire.Resident(pool, fieldKey, env[envClinicID], env[envDataDir])
+		if err != nil {
+			return nil, err
+		}
 	}
-	routes, public, err := serverwire.Portal(pool, fieldKey, "https://"+addr, deps.Settings.Locks, relay, field)
+	routes, public, err := serverwire.Portal(pool, fieldKey, "https://"+addr, deps.Settings.Locks, relay, field, resident)
 	if err != nil {
 		return nil, err
 	}

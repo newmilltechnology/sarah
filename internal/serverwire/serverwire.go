@@ -46,6 +46,7 @@ import (
 	"newmill-platform/internal/modules/telehealth/turnrelay"
 	"newmill-platform/internal/notify/reminderjob"
 	"newmill-platform/internal/notify/reminders"
+	"newmill-platform/internal/residentweb"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/settings"
 	"newmill-platform/internal/settings/pgsettings"
@@ -172,7 +173,7 @@ func ModuleSettings() [][]settings.Def {
 // publicBaseURL is that listener's address as clients reach it; links carry
 // it. locks are the build's locked settings; relay, when not nil, is the
 // video visits' TURN relay.
-func Portal(pool *pgxpool.Pool, fieldKey []byte, publicBaseURL string, locks settings.Locks, relay *turnrelay.Relay, field *fieldweb.Field) ([]server.ModuleRoute, http.Handler, error) {
+func Portal(pool *pgxpool.Pool, fieldKey []byte, publicBaseURL string, locks settings.Locks, relay *turnrelay.Relay, field *fieldweb.Field, resident *residentweb.Portal) ([]server.ModuleRoute, http.Handler, error) {
 	registry := settings.NewRegistry()
 	for _, defs := range ModuleSettings() {
 		if err := registry.Register(defs...); err != nil {
@@ -239,6 +240,11 @@ func Portal(pool *pgxpool.Pool, fieldKey []byte, publicBaseURL string, locks set
 	if field != nil {
 		if err := built.Public.Mount(field.Section()); err != nil {
 			return nil, nil, errors.New("field pages")
+		}
+	}
+	if resident != nil {
+		if err := built.Public.Mount(resident.Section()); err != nil {
+			return nil, nil, errors.New("resident pages")
 		}
 	}
 	return routes, built.Public, nil
