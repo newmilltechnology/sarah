@@ -46,8 +46,9 @@ const RecentCharges = 12
 
 // ResidentHome is the resident's first page.
 type ResidentHome struct {
-	FirstName string
-	Leases    []ResidentLease
+	FirstName  string
+	Leases     []ResidentLease
+	AfterHours string // the business's after-hours emergency number, if set
 }
 
 func (s *Service) recordResident(ctx context.Context, ref ResidentRef, action, objType, objID, outcome string) error {
@@ -190,6 +191,9 @@ func (s *Service) ResidentHomePage(ctx context.Context, ref ResidentRef) (Reside
 		return ResidentHome{}, err
 	}
 	out := ResidentHome{FirstName: r.FirstName}
+	if cfg, err := s.config.Config(ctx, ref.TenantID); err == nil {
+		out.AfterHours = cfg.AfterHoursPhone
+	}
 	for _, l := range leases {
 		u, err := s.store.GetUnit(ctx, ref.TenantID, l.UnitID)
 		if err != nil {

@@ -44,7 +44,7 @@ var (
 	depositFields  = []string{"id", "tenant_id", "lease_id", "description", "amount", "voided", "synthetic", "created_at"}
 	settleFields   = []string{"id", "tenant_id", "lease_id", "settled_on", "held", "deductions", "charge_id", "synthetic", "created_at"}
 	settingsFields = []string{"enabled", "rent_due_day", "grace_days", "late_fee", "reminder_days_before",
-		"reminder_channel", "late_notice", "take_cards", "sender_name", "keep_days"}
+		"reminder_channel", "late_notice", "take_cards", "sender_name", "keep_days", "after_hours_phone", "time_zone"}
 )
 
 type classedField struct {

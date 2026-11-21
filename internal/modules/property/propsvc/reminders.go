@@ -3,6 +3,7 @@ package propsvc
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -16,8 +17,8 @@ import (
 // internal/notify, which alone holds message wording; they use only
 // sender_name and date (P0 and P1), never an amount or a name.
 const (
-	TemplateRentDue  notify.TemplateID = "property.rent_due"
-	TemplateRentLate notify.TemplateID = "property.rent_late"
+	TemplateRentDue  = notify.TemplatePropertyRentDue
+	TemplateRentLate = notify.TemplatePropertyRentLate
 )
 
 // ActionReminderPlan is the audit action of the reminder planner's read of
@@ -102,7 +103,7 @@ func (s *Service) PlanReminders(ctx context.Context, job authz.SystemJob, tenant
 					continue
 				}
 				out = append(out, notify.Request{
-					TenantID: tenantID, TemplateID: tmpl, Channel: ch, ClientRef: rid,
+					TenantID: tenantID, TemplateID: tmpl, Channel: ch, ClientRef: ResidentRefPrefix + rid,
 					RefType: RefTypeLease, RefID: l.ID,
 					Key:  string(tmpl) + ":" + l.ID + ":" + period + ":" + rid + ":" + string(ch),
 					Vars: map[string]string{notify.VarSenderName: cfg.SenderName, notify.VarDate: due.Format("January 2")},
@@ -132,8 +133,19 @@ type ResidentContacts struct {
 
 var _ notify.Contacts = ResidentContacts{}
 
-// Address implements notify.Contacts. clientRef is the resident's id.
-func (c ResidentContacts) Address(ctx context.Context, tenantID, residentID string, ch notify.Channel) (string, error) {
+// Address implements notify.Contacts. clientRef is ResidentRefPrefix and
+// the resident's id, which needs their consent on every channel, or
+// EntryRefPrefix and the id for an entry notice, which follows
+// entryReaches. Anything else has no address.
+func (c ResidentContacts) Address(ctx context.Context, tenantID, clientRef string, ch notify.Channel) (string, error) {
+	residentID, entry := entryRef(clientRef)
+	if !entry {
+		id, ok := strings.CutPrefix(clientRef, ResidentRefPrefix)
+		if !ok {
+			return "", notify.ErrNoAddress
+		}
+		residentID = id
+	}
 	if !ids.IsUUID(residentID) {
 		return "", notify.ErrNoAddress
 	}
@@ -144,7 +156,7 @@ func (c ResidentContacts) Address(ctx context.Context, tenantID, residentID stri
 	if err != nil {
 		return "", ErrInternal
 	}
-	if r.Archived || !consents(r, ch) {
+	if entry && !entryReaches(r, ch) || !entry && (r.Archived || !consents(r, ch)) {
 		return "", notify.ErrNoAddress
 	}
 	to := r.Email

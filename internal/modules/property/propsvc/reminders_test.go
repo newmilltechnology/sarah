@@ -30,7 +30,7 @@ func TestPlanReminders(t *testing.T) {
 		t.Fatalf("PlanReminders = %d %v", len(reqs), err)
 	}
 	r := reqs[0]
-	if r.TemplateID != TemplateRentDue || r.Channel != notify.ChannelEmail || r.ClientRef != w.r1.ID || r.RefID != w.lease.ID ||
+	if r.TemplateID != TemplateRentDue || r.Channel != notify.ChannelEmail || r.ClientRef != ResidentRefPrefix+w.r1.ID || r.RefID != w.lease.ID ||
 		r.Vars[notify.VarDate] != "December 1" || r.Vars[notify.VarSenderName] != "SYNTH Mill Rentals" || len(r.Vars) != 2 {
 		t.Errorf("request = %+v", r)
 	}
@@ -64,19 +64,19 @@ func TestResidentContacts(t *testing.T) {
 	ctx := context.Background()
 	w := build(t, f)
 	c := ResidentContacts{Store: f.store}
-	if to, err := c.Address(ctx, synthTenant, w.r1.ID, notify.ChannelSMS); err != nil || to != "+12025550101" {
+	if to, err := c.Address(ctx, synthTenant, ResidentRefPrefix+w.r1.ID, notify.ChannelSMS); err != nil || to != "+12025550101" {
 		t.Errorf("sms = %q %v", to, err)
 	}
-	if _, err := c.Address(ctx, synthTenant, w.r2.ID, notify.ChannelEmail); err != notify.ErrNoAddress {
+	if _, err := c.Address(ctx, synthTenant, ResidentRefPrefix+w.r2.ID, notify.ChannelEmail); err != notify.ErrNoAddress {
 		t.Errorf("no consent: %v", err)
 	}
-	if _, err := c.Address(ctx, synthOther, w.r1.ID, notify.ChannelEmail); err != notify.ErrNoAddress {
+	if _, err := c.Address(ctx, synthOther, ResidentRefPrefix+w.r1.ID, notify.ChannelEmail); err != notify.ErrNoAddress {
 		t.Errorf("other tenant: %v", err)
 	}
 	if _, err := f.svc.UpdateResident(ctx, desk, w.r1.ID, ResidentInput{FirstName: "SYNTH Ada", LastName: "Example", Email: "ada@real-domain.org", EmailOK: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Address(ctx, synthTenant, w.r1.ID, notify.ChannelEmail); err != notify.ErrNoAddress {
+	if _, err := c.Address(ctx, synthTenant, ResidentRefPrefix+w.r1.ID, notify.ChannelEmail); err != notify.ErrNoAddress {
 		t.Errorf("non-synthetic address handed out: %v", err)
 	}
 }

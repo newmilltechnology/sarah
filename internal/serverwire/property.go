@@ -3,6 +3,7 @@ package serverwire
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,9 +19,13 @@ import (
 	"newmill-platform/internal/modules/property/propfield"
 	"newmill-platform/internal/modules/property/proppg"
 	"newmill-platform/internal/modules/property/propsvc"
+	"newmill-platform/internal/notify"
+	"newmill-platform/internal/notify/pgnotify"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/settings"
 	"newmill-platform/internal/settings/pgsettings"
+	"newmill-platform/internal/switches"
+	"newmill-platform/internal/tenants/pgtenants"
 	"newmill-platform/internal/uploads"
 )
 
@@ -179,4 +184,76 @@ func PropertyEraseJob(pool *pgxpool.Pool, deps server.Deps) server.Job {
 		return err
 	}
 	return j
+}
+
+// PropertySendJobName and PropertySendEvery name and pace the property send
+// job.
+const (
+	PropertySendJobName = "property_send"
+	PropertySendEvery   = 15 * time.Minute
+)
+
+// PropertySendJob sends the property module's messages through the core's
+// notify gateway: the rent reminders and late notices due today and the
+// entry notices for visits scheduled in the next two weeks. The gateway
+// sends each once (its send log holds the planners' keys) and audits it.
+//
+// Messages go to the local DevSender under <data dir>/dev-outbox/notify,
+// which sends nothing anywhere and takes synthetic addresses only, until
+// Nicky picks an email and text vendor. With no data folder, database or
+// settings the job has no Run, which RunJobs skips and logs.
+func PropertySendJob(pool *pgxpool.Pool, deps server.Deps) server.Job {
+	j := server.Job{Name: PropertySendJobName, Every: PropertySendEvery}
+	if pool == nil || deps.Settings == nil || deps.DataDir == "" {
+		return j
+	}
+	svc, err := propertyService(pool, deps.FieldKey, deps.Settings)
+	if err != nil {
+		return j
+	}
+	store, err := proppg.New(pool, deps.FieldKey)
+	if err != nil {
+		return j
+	}
+	sender, err := notify.NewDevSender(filepath.Join(deps.DataDir, "dev-outbox", "notify"), time.Now)
+	if err != nil {
+		return j
+	}
+	gw, err := notify.NewGateway(sender, propsvc.ResidentContacts{Store: store}, propertyLevels{pgtenants.New(pool)},
+		pgnotify.New(pool), audit.NewWriter(pgstore.New(pool)))
+	if err != nil {
+		return j
+	}
+	job := authz.SystemJob{Name: PropertySendJobName}
+	j.Run = func(ctx context.Context, tenantID string) error {
+		now := time.Now().In(time.Local)
+		rent, err := svc.PlanReminders(ctx, job, tenantID, now)
+		if err != nil {
+			return err
+		}
+		entry, err := svc.PlanEntryNotices(ctx, job, tenantID, now)
+		if err != nil {
+			return err
+		}
+		var first error
+		for _, req := range append(rent, entry...) {
+			if _, err := gw.Send(ctx, req); err != nil && first == nil {
+				first = err
+			}
+		}
+		return first
+	}
+	return j
+}
+
+// propertyLevels reads a business's notification_content switch, as the
+// clinic reminder job does.
+type propertyLevels struct{ t *pgtenants.Store }
+
+func (l propertyLevels) Level(ctx context.Context, tenantID string) (switches.Level, error) {
+	t, err := l.t.Get(ctx, tenantID)
+	if err != nil {
+		return switches.Full, err
+	}
+	return t.Switches.NotificationContent, nil
 }

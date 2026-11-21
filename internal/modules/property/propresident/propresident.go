@@ -56,6 +56,7 @@ var tmpl = template.Must(template.New("").Funcs(template.FuncMap{
 	"money": money,
 	"neg":   func(c int64) int64 { return -c },
 	"date":  date,
+	"dial":  dial,
 	"words": words,
 	"status": func(s property.RequestStatus) string {
 		switch s {
@@ -73,6 +74,7 @@ var tmpl = template.Must(template.New("").Funcs(template.FuncMap{
 {{define "out"}}<form method="post" action="/portal/resident/signout"><button>Sign out</button></form>{{end}}
 
 {{define "home"}}{{template "nav"}}<h1>Hello, {{.FirstName}}</h1>
+{{if .AfterHours}}<p>After-hours emergencies: <a href="tel:{{dial .AfterHours}}">{{.AfterHours}}</a></p>{{end}}
 {{range .Leases}}<section class="field">
 <h2>{{.PropertyName}}, unit {{.UnitLabel}}</h2>
 <p>{{.Street}}{{if .City}}, {{.City}}{{end}}</p>
@@ -85,6 +87,7 @@ var tmpl = template.Must(template.New("").Funcs(template.FuncMap{
 
 {{define "requests"}}{{template "nav"}}<h1>Repairs</h1>
 {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+{{if .AfterHours}}<p class="error">In an emergency (water, gas, fire, no heat in cold weather, a door that will not lock), also call <a href="tel:{{dial .AfterHours}}">{{.AfterHours}}</a>.</p>{{end}}
 {{if .Requests}}<ul>{{range .Requests}}<li><strong>{{.Summary}}</strong> · {{status .Status}}{{if .ScheduledFor}} · scheduled {{date .ScheduledFor}}{{end}}{{if .DeclineReason}}<br>Declined: {{.DeclineReason}}{{end}}<br><span class="muted">Sent {{date .CreatedAt}}</span></li>{{end}}</ul>{{else}}<p class="muted">No repair requests yet.</p>{{end}}
 <h2>Ask for a repair</h2>
 <form method="post" action="` + Prefix + `requests" class="field">
@@ -107,6 +110,7 @@ type unitOption struct{ ID, Label string }
 
 type requestsView struct {
 	Notice     string
+	AfterHours string
 	Requests   []property.Request
 	Units      []unitOption
 	Categories []string
@@ -132,7 +136,7 @@ func (p *pages) requests(w http.ResponseWriter, r *http.Request, who propsvc.Res
 		pageError(w, err)
 		return
 	}
-	v := requestsView{Notice: notices[r.URL.Query().Get("notice")], Requests: list, Categories: categories}
+	v := requestsView{Notice: notices[r.URL.Query().Get("notice")], AfterHours: h.AfterHours, Requests: list, Categories: categories}
 	for _, l := range h.Leases {
 		v.Units = append(v.Units, unitOption{ID: l.Lease.UnitID, Label: l.PropertyName + ", unit " + l.UnitLabel})
 	}
@@ -225,4 +229,15 @@ func date(v any) string {
 		}
 	}
 	return ""
+}
+
+// dial is a phone number as a tel: link wants it: a leading + and digits.
+func dial(s string) string {
+	var b strings.Builder
+	for i, r := range strings.TrimSpace(s) {
+		if r >= '0' && r <= '9' || r == '+' && i == 0 {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }

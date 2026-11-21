@@ -34,6 +34,7 @@ type config struct{}
 func (config) Config(ctx context.Context, tenantID string) (property.Config, error) {
 	c := property.DefaultConfig()
 	c.Enabled = true
+	c.AfterHoursPhone = "+1 202 555 0199"
 	return c, nil
 }
 
@@ -116,7 +117,7 @@ func TestResidentPages(t *testing.T) {
 		t.Fatalf("other unit %s", rec.Header().Get("Location"))
 	}
 	list := do("GET", Prefix+"requests?notice=opened", nil).Body.String()
-	for _, want := range []string{"SYNTH drip", "Waiting for approval", "SYNTH flood", "Your request was sent"} {
+	for _, want := range []string{"SYNTH drip", "Waiting for approval", "SYNTH flood", "Your request was sent", `href="tel:&#43;12025550199"`, "&#43;1 202 555 0199"} {
 		if !strings.Contains(list, want) {
 			t.Errorf("requests page lacks %q", want)
 		}

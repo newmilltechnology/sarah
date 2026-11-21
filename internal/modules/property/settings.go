@@ -3,6 +3,7 @@ package property
 import (
 	"context"
 	"strconv"
+	"time"
 
 	"newmill-platform/internal/modules/payments"
 	"newmill-platform/internal/settings"
@@ -21,6 +22,8 @@ const (
 	KeyTakeCards          = "property.take_card_payments"
 	KeySenderName         = "property.sender_name"
 	KeyKeepDays           = "property.keep_days_after_lease"
+	KeyAfterHoursPhone    = "property.after_hours_phone"
+	KeyTimeZone           = "property.time_zone"
 )
 
 // The choices of the reminder channel.
@@ -51,6 +54,8 @@ type Config struct {
 	TakeCards          bool
 	SenderName         string // signs reminders; reminders wait until it is set
 	KeepDays           int    // days after the last lease ends before a former resident's data is erased
+	AfterHoursPhone    string // shown to residents for emergencies; empty shows none
+	TimeZone           string // IANA name, such as Pacific/Honolulu; empty is the server's own zone
 }
 
 // DefaultConfig is the settings of a business that has set nothing: the
@@ -85,6 +90,10 @@ func Settings() []settings.Def {
 			Help: "The business name rent reminders are signed with, up to 64 characters. No reminder goes out while it is empty."},
 		{Key: KeyKeepDays, Label: "Keep former residents' data, days", Kind: settings.Int, Default: "30", Min: 0, Max: MaxKeepDays,
 			Help: "Days after a resident's last lease ends before their name, contact details, documents and photos are erased. Nothing is erased while they owe money (Arrears) until it is paid or written off."},
+		{Key: KeyAfterHoursPhone, Label: "After-hours emergency number", Kind: settings.Text, Default: "",
+			Help: "Shown to residents on their repair pages and after they report an emergency. Leave empty to show none."},
+		{Key: KeyTimeZone, Label: "Time zone", Kind: settings.Text, Default: "",
+			Help: "The time zone visit times are told to residents in, as a name such as Pacific/Honolulu. Leave empty to use this computer's own time zone. No entry notice goes out while the name is not one the computer knows."},
 	}
 }
 
@@ -107,6 +116,12 @@ func LoadConfig(ctx context.Context, s *settings.Settings, tenantID string) (Con
 	if out.SenderName, err = s.Get(ctx, tenantID, KeySenderName); err != nil {
 		return Config{}, err
 	}
+	if out.TimeZone, err = s.Get(ctx, tenantID, KeyTimeZone); err != nil {
+		return Config{}, err
+	}
+	if out.AfterHoursPhone, err = s.Get(ctx, tenantID, KeyAfterHoursPhone); err != nil {
+		return Config{}, err
+	}
 	var fee int
 	for _, f := range []struct {
 		key string
@@ -124,4 +139,13 @@ func LoadConfig(ctx context.Context, s *settings.Settings, tenantID string) (Con
 	}
 	out.LateFee = payments.Dollars(int64(fee))
 	return out, nil
+}
+
+// Zone is where visit times are told: the named zone, or the server's own
+// when none is set. A name the computer does not know is an error.
+func (c Config) Zone() (*time.Location, error) {
+	if c.TimeZone == "" {
+		return time.Local, nil
+	}
+	return time.LoadLocation(c.TimeZone)
 }

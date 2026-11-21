@@ -297,6 +297,7 @@ func Jobs(pool *pgxpool.Pool, deps server.Deps) []server.Job {
 	if deps.Build == build.Property {
 		jobs = append(jobs, PropertyRentJob(pool, deps))
 		jobs = append(jobs, PropertyEraseJob(pool, deps))
+		jobs = append(jobs, PropertySendJob(pool, deps))
 	}
 	return jobs
 }
