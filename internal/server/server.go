@@ -68,6 +68,9 @@ type Deps struct {
 	// Build is the product this server is (NEWMILL_BUILD); the zero value is
 	// the clinic product. It decides which roles an admin may give.
 	Build build.Profile
+	// DataDir is the server's data folder (NEWMILL_DATA_DIR); empty when unset.
+	// Modules keep local files under it, such as the dev outbox.
+	DataDir string
 }
 
 type server struct {

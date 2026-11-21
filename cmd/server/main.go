@@ -111,6 +111,7 @@ func run(ctx context.Context, opts options) error {
 		return errors.New("NEWMILL_BUILD must be clinic or property")
 	}
 	deps.Build = profile
+	deps.DataDir = m[envDataDir]
 	// Uploads keep their sealed chunks in the data folder; without one, no
 	// module takes files.
 	if dir := m[envDataDir]; dir != "" {
