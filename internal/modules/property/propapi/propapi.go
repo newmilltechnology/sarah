@@ -92,6 +92,7 @@ func Routes(svc *propsvc.Service) []Route {
 		{"GET /v1/property/documents", a.documentsList},
 		{"POST /v1/property/documents", a.documentAdd},
 		{"GET /v1/property/documents/{id}", a.documentGet},
+		{"POST /v1/property/documents/uploads", a.documentStart},
 		{"GET /v1/property/arrears", a.arrearsList},
 		{"POST /v1/property/leases/{id}/write-off", a.leaseWriteOff},
 		{"GET /v1/property/leases/{id}/deposit", a.depositGet},
@@ -1002,11 +1003,14 @@ type DocumentJSON struct {
 	Size        int64     `json:"size"`
 	Erased      bool      `json:"erased"`
 	CreatedAt   time.Time `json:"created_at"`
+	// UploadID is set on a document sent over the upload path: its bytes
+	// are read from /v1/uploads/{upload_id}, not with it.
+	UploadID string `json:"upload_id,omitempty"`
 }
 
 func documentJSON(d property.Document) DocumentJSON {
 	return DocumentJSON{ID: d.ID, OwnerType: string(d.OwnerType), OwnerID: d.OwnerID, Title: d.Title, Kind: string(d.Kind),
-		ContentType: d.ContentType, Size: d.Size, Erased: d.ErasedAt != nil, CreatedAt: d.CreatedAt}
+		ContentType: d.ContentType, Size: d.Size, Erased: d.ErasedAt != nil, CreatedAt: d.CreatedAt, UploadID: d.UploadID}
 }
 
 func (a *api) documentsList(w http.ResponseWriter, r *http.Request, actor authz.Actor) {

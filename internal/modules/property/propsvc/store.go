@@ -140,8 +140,14 @@ type Store interface {
 	ListMedia(ctx context.Context, tenantID, requestID string) ([]property.Media, error)
 
 	// InsertDocument saves a document and its bytes; the store seals the
-	// bytes before they reach the database.
+	// bytes before they reach the database. A document sent over the upload
+	// path (ByUpload) is saved pending, with no bytes.
 	InsertDocument(ctx context.Context, d property.Document, content []byte, by string) error
+	// AttachDocument records a pending document's finished upload; a
+	// document not pending is ErrConflict.
+	AttachDocument(ctx context.Context, tenantID, id, uploadID string) error
+	// GetDocument returns a document and, unless it came by upload or was
+	// erased, its bytes.
 	GetDocument(ctx context.Context, tenantID, id string) (property.Document, []byte, error)
 	ListDocuments(ctx context.Context, tenantID string, owner property.OwnerType, ownerID string) ([]property.Document, error)
 

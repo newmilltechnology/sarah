@@ -43,7 +43,7 @@ func TestVersionsInRangeAndPaired(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FromFS: %v", err)
 	}
-	want := []string{"properties_units", "residents", "leases", "rent_ledger", "maintenance", "documents", "vendors", "request_flow", "vendor_members", "request_media", "lease_end", "deposit_statement"}
+	want := []string{"properties_units", "residents", "leases", "rent_ledger", "maintenance", "documents", "vendors", "request_flow", "vendor_members", "request_media", "lease_end", "deposit_statement", "document_uploads"}
 	if len(migs) != len(want) {
 		t.Fatalf("%d migrations, want %d", len(migs), len(want))
 	}
@@ -135,7 +135,7 @@ func TestMergesWithCore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FromFS: %v", err)
 	}
-	if last := migs[len(migs)-1]; last.Version != 10012 {
+	if last := migs[len(migs)-1]; last.Version != 10013 {
 		t.Errorf("last merged version %d", last.Version)
 	}
 }

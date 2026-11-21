@@ -77,6 +77,8 @@ func (h *liveHandler) propertyPeopleRoutes(w http.ResponseWriter, r *http.Reques
 		h.leasePage(w, r, p, seg[2], notice, errMsg)
 	case len(seg) >= 4 && seg[1] == "leases" && seg[3] == "deposit":
 		h.depositRoutes(w, r, p, seg)
+	case len(seg) >= 4 && seg[1] == "leases" && seg[3] == "documents":
+		h.docsRoutes(w, r, p, seg)
 	case len(seg) == 4 && post:
 		h.leaseAct(w, r, p, seg[2], seg[3])
 	case len(seg) == 6 && post && seg[3] == "charges" && seg[5] == "void":
@@ -472,7 +474,7 @@ func init() {
 <p class="hint">{{$l.Residents}} · {{$l.Start}} to {{if $l.End}}{{$l.End}}{{else}}month to month{{end}} · rent {{$l.Rent}} due day {{$l.DueDay}} · deposit {{$d.Deposit}} · <span class="pill {{if eq $l.Status "active"}}active{{else if eq $l.Status "draft"}}confirmed{{else}}archived{{end}}">{{if eq $l.Status "active"}}started{{else}}{{$l.Status}}{{end}}</span>{{if $l.EndedOn}} {{$l.EndedOn}}{{end}}</p>
 {{if $d.CanEdit}}{{if eq $l.Status "draft"}}<form class="inline" method="post" action="/property/leases/{{$l.ID}}/activate"><button type="submit">Start lease</button></form> <span class="hint">Start it once it is signed. Its residents can then use the resident portal.</span>{{end}}
 {{if eq $l.Status "active"}}<form class="inline" method="post" action="/property/leases/{{$l.ID}}/end"><label>Move-out date <input name="on" type="date" required value="{{$d.Today}}"></label> <button type="submit" class="quiet">End lease</button></form>{{end}}{{end}}
-{{if ne $l.Status "draft"}}<p><a href="/property/leases/{{$l.ID}}/deposit">Move-out deposit statement</a></p>{{end}}
+<p><a href="/property/leases/{{$l.ID}}/documents">Signed lease and documents</a>{{if ne $l.Status "draft"}} · <a href="/property/leases/{{$l.ID}}/deposit">Move-out deposit statement</a>{{end}}</p>
 <section class="panel">
   <h2>{{if gt $d.Balance 0}}Owes {{$d.Owes}}{{else if lt $d.Balance 0}}Credit of {{$d.Owes}}{{else}}Nothing owed{{end}}</h2>
   <h3>Charges</h3>

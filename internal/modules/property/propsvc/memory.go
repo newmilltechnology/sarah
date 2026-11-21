@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"newmill-platform/internal/ids"
 	"newmill-platform/internal/modules/payments"
 	"newmill-platform/internal/modules/property"
 )
@@ -606,9 +607,33 @@ func (m *MemoryStore) InsertDocument(ctx context.Context, d property.Document, c
 	if _, ok := m.documents[d.ID]; ok {
 		return ErrDuplicate
 	}
+	if d.ByUpload && (content != nil || d.UploadID != "") {
+		return ErrInvalid
+	}
 	m.documents[d.ID] = d
-	m.content[d.ID] = bytes.Clone(content)
+	if !d.ByUpload {
+		m.content[d.ID] = bytes.Clone(content)
+	}
 	m.mark(d.ID)
+	return nil
+}
+
+// AttachDocument implements Store.
+func (m *MemoryStore) AttachDocument(ctx context.Context, tenantID, id, uploadID string) error {
+	if !ids.IsUUID(uploadID) {
+		return ErrInvalid
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d, ok := m.documents[id]
+	if !ok || d.TenantID != tenantID {
+		return ErrNotFound
+	}
+	if !d.Pending() {
+		return ErrConflict
+	}
+	d.UploadID = uploadID
+	m.documents[id] = d
 	return nil
 }
 

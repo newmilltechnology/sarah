@@ -45,8 +45,16 @@ func (o OwnerType) valid() bool {
 	return false
 }
 
-// MaxDocumentBytes is the largest document: 5 MiB.
+// MaxDocumentBytes is the largest document sent whole: 5 MiB.
 const MaxDocumentBytes = 5 << 20
+
+// MaxUploadedDocumentBytes is the largest document sent over the core's
+// upload path, such as a signed lease scanned to one PDF: 50 MiB.
+const MaxUploadedDocumentBytes = 50 << 20
+
+// UploadTypes are the file types a document sent over the upload path may
+// have.
+var UploadTypes = []string{"application/pdf", "image/jpeg", "image/png"}
 
 // contentTypes are the only file types accepted.
 var contentTypes = map[string]bool{
@@ -75,7 +83,15 @@ type Document struct {
 	Synthetic   bool
 	CreatedAt   time.Time
 	ErasedAt    *time.Time // set when its bytes were erased
+	// ByUpload is a document whose bytes come over the core's upload path
+	// rather than with it; UploadID is that upload once it is complete.
+	ByUpload  bool
+	UploadID  string // uuid, or empty
+	CreatedBy string // user uuid, or empty
 }
+
+// Pending reports whether d waits for its upload.
+func (d Document) Pending() bool { return d.ByUpload && d.UploadID == "" && d.ErasedAt == nil }
 
 // ErasedTitle replaces an erased document's title, which may hold a name.
 const ErasedTitle = "Erased document"
@@ -105,8 +121,14 @@ func (d Document) Validate() error {
 		return fieldErr("kind")
 	case !ContentTypeAllowed(d.ContentType):
 		return fieldErr("content_type")
-	case d.Size < 1 || d.Size > MaxDocumentBytes:
+	case d.Size < 1 || (!d.ByUpload && d.Size > MaxDocumentBytes) || d.Size > MaxUploadedDocumentBytes:
 		return fieldErr("size")
+	case d.ByUpload && !uploadType(d.ContentType):
+		return fieldErr("content_type")
+	case d.UploadID != "" && (!d.ByUpload || !ids.IsUUID(d.UploadID)):
+		return fieldErr("upload_id")
+	case d.CreatedBy != "" && !ids.IsUUID(d.CreatedBy):
+		return fieldErr("created_by")
 	case d.ErasedAt != nil && (d.Title != ErasedTitle || d.SHA256 != ""):
 		return fieldErr("erased_at")
 	case d.ErasedAt == nil && (err != nil || len(sum) != 32 || hex.EncodeToString(sum) != d.SHA256):
@@ -117,4 +139,13 @@ func (d Document) Validate() error {
 		return fieldErr("created_at")
 	}
 	return nil
+}
+
+func uploadType(ct string) bool {
+	for _, t := range UploadTypes {
+		if t == ct {
+			return true
+		}
+	}
+	return false
 }

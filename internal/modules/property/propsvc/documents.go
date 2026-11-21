@@ -83,9 +83,12 @@ func (s *Service) GetDocument(ctx context.Context, a authz.Actor, id string) (pr
 	if err := s.allow(ctx, a, st); err != nil {
 		return property.Document{}, nil, err
 	}
-	if v.d.ErasedAt != nil {
+	if v.d.ErasedAt != nil || v.d.Pending() {
 		_ = s.record(ctx, a.TenantID, a.UserID, st.action, st.objType, id, OutcomeDenied)
 		return property.Document{}, nil, ErrNotFoundClient
+	}
+	if v.d.ByUpload { // the bytes are read by the upload id, through the core
+		return v.d, nil, s.record(ctx, a.TenantID, a.UserID, st.action, st.objType, id, OutcomeAllowed)
 	}
 	sum := sha256.Sum256(v.b)
 	if hex.EncodeToString(sum[:]) != v.d.SHA256 {
@@ -96,7 +99,7 @@ func (s *Service) GetDocument(ctx context.Context, a authz.Actor, id string) (pr
 }
 
 // ListDocuments returns the documents filed under one record, newest
-// first. The read is audited.
+// first, leaving out uploads not yet finished. The read is audited.
 func (s *Service) ListDocuments(ctx context.Context, a authz.Actor, owner property.OwnerType, ownerID string) ([]property.Document, error) {
 	if !ids.IsUUID(ownerID) {
 		return nil, ErrInvalid
@@ -105,10 +108,16 @@ func (s *Service) ListDocuments(ctx context.Context, a authz.Actor, owner proper
 	if err := s.allow(ctx, a, st); err != nil {
 		return nil, err
 	}
-	out, err := s.store.ListDocuments(ctx, a.TenantID, owner, ownerID)
+	all, err := s.store.ListDocuments(ctx, a.TenantID, owner, ownerID)
 	if err != nil {
 		_ = s.record(ctx, a.TenantID, a.UserID, st.action, st.objType, ownerID, OutcomeError)
 		return nil, ErrInternal
+	}
+	out := make([]property.Document, 0, len(all))
+	for _, d := range all {
+		if !d.Pending() { // an unfinished upload is not a document yet
+			out = append(out, d)
+		}
 	}
 	return out, s.record(ctx, a.TenantID, a.UserID, st.action, st.objType, ownerID, OutcomeAllowed)
 }

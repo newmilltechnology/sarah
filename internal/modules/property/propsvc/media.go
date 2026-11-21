@@ -54,6 +54,7 @@ func (s *Service) UploadKinds() []uploads.Kind {
 			MayUpload: s.mayUpload(property.Photo), MayRead: s.mayRead, Attached: s.attached(property.Photo)},
 		{Module: UploadModule, Name: KindRequestVideo, MaxBytes: MaxVideoBytes, Types: []string{"video/mp4", "video/quicktime"},
 			MayUpload: s.mayUpload(property.Video), MayRead: s.mayRead, Attached: s.attached(property.Video)},
+		s.documentKind(),
 	}
 }
 

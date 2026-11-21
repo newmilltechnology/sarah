@@ -10,6 +10,7 @@ import (
 
 	"newmill-platform/internal/fieldcrypt"
 	"newmill-platform/internal/modules/property"
+	"newmill-platform/internal/modules/property/propsvc"
 )
 
 // DocumentAAD binds a document's sealed bytes to its tenant and row:
@@ -23,13 +24,13 @@ func DocumentAAD(tenantID, documentID string) []byte {
 var errDocumentIntegrity = dbErr{operation: "document integrity"}
 
 const documentCols = `id::text, tenant_id::text, owner_type, owner_id::text, title, kind, content_type, size_bytes, sha256,
-	synthetic, created_at, erased_at`
+	synthetic, created_at, erased_at, by_upload, COALESCE(upload_id::text, ''), COALESCE(created_by::text, '')`
 
 func scanDocument(row scanner, extra ...any) (property.Document, error) {
 	var d property.Document
 	var owner, kind string
 	dest := append([]any{&d.ID, &d.TenantID, &owner, &d.OwnerID, &d.Title, &kind, &d.ContentType, &d.Size, &d.SHA256,
-		&d.Synthetic, &d.CreatedAt, &d.ErasedAt}, extra...)
+		&d.Synthetic, &d.CreatedAt, &d.ErasedAt, &d.ByUpload, &d.UploadID, &d.CreatedBy}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return property.Document{}, err
 	}
@@ -54,7 +55,23 @@ func (s *Store) InsertDocument(ctx context.Context, d property.Document, content
 	if err := d.Validate(); err != nil {
 		return err
 	}
-	if !optionalUUIDsOK(by) || !matches(d, content) {
+	if !optionalUUIDsOK(by) {
+		return ErrInvalid
+	}
+	if d.ByUpload {
+		if content != nil || d.UploadID != "" {
+			return ErrInvalid
+		}
+		return s.tx(ctx, d.TenantID, "insert document", func(ctx context.Context, tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `INSERT INTO property_documents
+				(id, tenant_id, owner_type, owner_id, title, kind, content_type, size_bytes, sha256, by_upload, created_by, synthetic, created_at)
+				VALUES ($1::uuid, $2::uuid, $3, $4::uuid, $5, $6, $7, $8, $9, true, $10::uuid, $11, $12)`,
+				d.ID, d.TenantID, string(d.OwnerType), d.OwnerID, d.Title, string(d.Kind), d.ContentType, d.Size, d.SHA256,
+				nullable(by), d.Synthetic, d.CreatedAt.UTC())
+			return classify(err)
+		})
+	}
+	if !matches(d, content) {
 		return ErrInvalid
 	}
 	sealed, err := fieldcrypt.Seal(s.fieldKey, content, DocumentAAD(d.TenantID, d.ID))
@@ -88,14 +105,42 @@ func (s *Store) GetDocument(ctx context.Context, tenantID, id string) (property.
 	if err != nil {
 		return property.Document{}, nil, err
 	}
-	if d.ErasedAt != nil {
-		return d, nil, nil // the bytes are gone
+	if d.ErasedAt != nil || d.ByUpload {
+		return d, nil, nil // the bytes are gone, or kept by the core's upload path
 	}
 	content, err := fieldcrypt.Open(s.fieldKey, sealed, DocumentAAD(d.TenantID, d.ID))
 	if err != nil || !matches(d, content) {
 		return property.Document{}, nil, errDocumentIntegrity
 	}
 	return d, content, nil
+}
+
+// AttachDocument implements propsvc.Store: only a pending document takes
+// its upload's id, once.
+func (s *Store) AttachDocument(ctx context.Context, tenantID, id, uploadID string) error {
+	if !uuidsOK(id, uploadID) {
+		return ErrInvalid
+	}
+	return s.tx(ctx, tenantID, "attach document", func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE property_documents SET upload_id = $3::uuid
+			WHERE id = $1::uuid AND tenant_id = $2::uuid AND by_upload AND upload_id IS NULL AND erased_at IS NULL`,
+			id, tenantID, uploadID)
+		if err != nil {
+			return classify(err)
+		}
+		if tag.RowsAffected() == 0 {
+			var n int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM property_documents WHERE id = $1::uuid AND tenant_id = $2::uuid`,
+				id, tenantID).Scan(&n); err != nil {
+				return classify(err)
+			}
+			if n == 0 {
+				return propsvc.ErrNotFound
+			}
+			return propsvc.ErrConflict
+		}
+		return nil
+	})
 }
 
 // ListDocuments implements propsvc.Store, newest first, without content.

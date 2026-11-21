@@ -41,6 +41,7 @@ type propertyAPI interface {
 	WriteOffLease(ctx context.Context, leaseID, on string) error
 	propertyPeopleAPI
 	propertyDepositAPI
+	propertyDocsAPI
 }
 
 var _ propertyAPI = (*coreclient.Client)(nil)

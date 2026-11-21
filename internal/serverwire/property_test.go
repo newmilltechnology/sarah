@@ -62,7 +62,7 @@ func TestPropertyUploadKindsRegister(t *testing.T) {
 		t.Fatal(err)
 	}
 	kinds := svc.UploadKinds()
-	if len(kinds) != 2 {
+	if len(kinds) != 3 {
 		t.Fatalf("%d kinds", len(kinds))
 	}
 	server.New(server.Deps{Data: server.DataDeps{Modules: propertyRoutes(propapi.Routes(svc)), Files: files, Uploads: kinds}})

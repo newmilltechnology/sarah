@@ -88,7 +88,7 @@ func setup(ctx context.Context, t *testing.T) (owner, app *pgxpool.Pool, fsys fu
 	}
 	t.Cleanup(app.Close)
 	return owner, app, func() error {
-		for i := 0; i < 12; i++ {
+		for i := 0; i < 13; i++ {
 			if _, err := migrate.Down(ctx, owner, merged); err != nil {
 				return err
 			}
@@ -198,6 +198,20 @@ func TestPropertyTablesLive(t *testing.T) {
 	mustOK("settlement", settleSQL, uuid(t), a, lease, uuid(t))
 	mustFail("second settlement", a, settleSQL, uuid(t), a, lease, uuid(t))
 	mustFail("change a settlement", a, `UPDATE property_deposit_settlements SET held_cents = 0`)
+	// Documents over the upload path: no inline bytes, PDF or image, up to
+	// 50 MiB; the finished upload's id is the one change.
+	upDoc := uuid(t)
+	upSQL := `INSERT INTO property_documents (id, tenant_id, owner_type, owner_id, title, kind, content_type, size_bytes, sha256, by_upload, synthetic)
+		VALUES ($1, $2, 'lease', $3, 'SYNTH signed lease', 'lease', $4, $5, repeat('ab', 32), true, true)`
+	mustOK("uploaded document", upSQL, upDoc, a, lease, "application/pdf", 52428800)
+	mustFail("uploaded document too large", a, upSQL, uuid(t), a, lease, "application/pdf", 52428801)
+	mustFail("uploaded text document", a, upSQL, uuid(t), a, lease, "text/plain", 3)
+	mustFail("inline document too large", a, `INSERT INTO property_documents (id, tenant_id, owner_type, owner_id, title, kind, content_type, size_bytes, sha256, content_enc, synthetic)
+		VALUES ($1, $2, 'lease', $3, 'SYNTH lease', 'lease', 'application/pdf', 5242881, repeat('ab', 32), '\x00'::bytea, true)`, uuid(t), a, lease)
+	mustFail("uploaded document with inline bytes", a, `INSERT INTO property_documents (id, tenant_id, owner_type, owner_id, title, kind, content_type, size_bytes, sha256, content_enc, by_upload, synthetic)
+		VALUES ($1, $2, 'lease', $3, 'SYNTH lease', 'lease', 'application/pdf', 3, repeat('ab', 32), '\x00'::bytea, true, true)`, uuid(t), a, lease)
+	mustFail("inline document with an upload", a, `UPDATE property_documents SET upload_id = $1 WHERE NOT by_upload`, uuid(t))
+	mustOK("attach the upload", `UPDATE property_documents SET upload_id = $1 WHERE id = $2`, uuid(t), upDoc)
 }
 
 func TestPropertyMigrationsDownAndUp(t *testing.T) {

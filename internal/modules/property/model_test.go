@@ -336,11 +336,34 @@ func TestDocumentValidate(t *testing.T) {
 		"content_type": func(d *Document) { d.ContentType = "application/x-msdownload" },
 		"size":         func(d *Document) { d.Size = MaxDocumentBytes + 1 },
 		"sha256":       func(d *Document) { d.SHA256 = strings.Repeat("AB", 32) },
+		"upload_id":    func(d *Document) { d.UploadID = synthID },
 	} {
 		c := d
 		mut(&c)
 		if got := field(t, c.Validate()); got != want {
 			t.Errorf("want %s, got %s", want, got)
+		}
+	}
+	// A document sent over the upload path may be larger, of the upload
+	// types only, and is pending until its upload is attached.
+	u := d
+	u.ByUpload, u.Size = true, MaxDocumentBytes+1
+	if err := u.Validate(); err != nil || !u.Pending() {
+		t.Errorf("pending upload: %v %v", err, u.Pending())
+	}
+	u.UploadID = synthID
+	if err := u.Validate(); err != nil || u.Pending() {
+		t.Errorf("attached upload: %v", err)
+	}
+	for want, mut := range map[string]func(*Document){
+		"size":         func(d *Document) { d.Size = MaxUploadedDocumentBytes + 1 },
+		"content_type": func(d *Document) { d.ContentType = "text/plain" },
+		"upload_id":    func(d *Document) { d.UploadID = "x" },
+	} {
+		c := u
+		mut(&c)
+		if got := field(t, c.Validate()); got != want {
+			t.Errorf("upload: want %s, got %s", want, got)
 		}
 	}
 }

@@ -40,7 +40,7 @@ var (
 	mediaFields    = []string{"id", "tenant_id", "request_id", "kind", "phase", "location", "upload_id", "sha256", "size", "content_type", "received_at", "created_by", "synthetic", "created_at", "erased_at"}
 	vendorFields   = []string{"id", "tenant_id", "name", "trade", "phone", "email", "archived", "synthetic", "created_at"}
 	documentFields = []string{"id", "tenant_id", "owner_type", "owner_id", "title", "kind", "content_type",
-		"size", "sha256", "synthetic", "created_at", "erased_at"}
+		"size", "sha256", "synthetic", "created_at", "erased_at", "by_upload", "upload_id", "created_by"}
 	depositFields  = []string{"id", "tenant_id", "lease_id", "description", "amount", "voided", "synthetic", "created_at"}
 	settleFields   = []string{"id", "tenant_id", "lease_id", "settled_on", "held", "deductions", "charge_id", "synthetic", "created_at"}
 	settingsFields = []string{"enabled", "rent_due_day", "grace_days", "late_fee", "reminder_days_before",

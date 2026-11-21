@@ -237,20 +237,30 @@ func (s *Service) eraseOne(ctx context.Context, job authz.SystemJob, tenantID st
 	if e.Resident.Validate() != nil {
 		return 0, ErrInternal
 	}
+	n := 0
 	addDocs := func(owner property.OwnerType, id string) error {
 		docs, err := s.store.ListDocuments(ctx, tenantID, owner, id)
 		if err != nil {
 			return err
 		}
 		for _, d := range docs {
-			if d.ErasedAt == nil {
-				e.DocumentIDs = append(e.DocumentIDs, d.ID)
+			if d.ErasedAt != nil {
+				continue
 			}
+			if d.UploadID != "" {
+				// The file first, as for media below.
+				if err := files.Erase(ctx, job, tenantID, d.UploadID); err != nil {
+					_ = s.recordJob(ctx, job, tenantID, ActionResidentErase, ObjectResident, r.ID, OutcomeError)
+					return err
+				}
+				n++
+			}
+			e.DocumentIDs = append(e.DocumentIDs, d.ID)
 		}
 		return nil
 	}
 	if err := addDocs(property.OwnerResident, r.ID); err != nil {
-		return 0, ErrInternal
+		return n, ErrInternal
 	}
 	// A lease's documents go with its last resident still named.
 	var leaseDocs []string
@@ -261,12 +271,11 @@ func (s *Service) eraseOne(ctx context.Context, job authz.SystemJob, tenantID st
 		}
 		if all && !leaseDocsDone[l.ID] {
 			if err := addDocs(property.OwnerLease, l.ID); err != nil {
-				return 0, ErrInternal
+				return n, ErrInternal
 			}
 			leaseDocs = append(leaseDocs, l.ID)
 		}
 	}
-	n := 0
 	for _, q := range requests {
 		if q.ResidentID != r.ID {
 			continue
