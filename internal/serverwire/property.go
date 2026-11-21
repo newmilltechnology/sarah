@@ -44,13 +44,7 @@ func PropertyField(pool *pgxpool.Pool, fieldKey []byte, f *fieldweb.Field) error
 	if f == nil {
 		return errors.New("property: field layer is required")
 	}
-	registry := settings.NewRegistry()
-	for _, defs := range ModuleSettings() {
-		if err := registry.Register(defs...); err != nil {
-			return errors.New("module settings")
-		}
-	}
-	svc, err := propertyService(pool, fieldKey, &settings.Settings{Registry: registry, Store: pgsettings.New(pool)})
+	svc, err := propertyPortalService(pool, fieldKey)
 	if err != nil {
 		return err
 	}
@@ -63,6 +57,18 @@ func PropertyField(pool *pgxpool.Pool, fieldKey []byte, f *fieldweb.Field) error
 		return errors.New("property field home")
 	}
 	return nil
+}
+
+// propertyPortalService is the property service the portal listener uses,
+// reading settings through every module's declared settings.
+func propertyPortalService(pool *pgxpool.Pool, fieldKey []byte) (*propsvc.Service, error) {
+	registry := settings.NewRegistry()
+	for _, defs := range ModuleSettings() {
+		if err := registry.Register(defs...); err != nil {
+			return nil, errors.New("module settings")
+		}
+	}
+	return propertyService(pool, fieldKey, &settings.Settings{Registry: registry, Store: pgsettings.New(pool)})
 }
 
 func propertyService(pool *pgxpool.Pool, fieldKey []byte, set *settings.Settings) (*propsvc.Service, error) {
