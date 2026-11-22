@@ -26,6 +26,7 @@ func NewID() string {
 
 // SampleForm returns version 1 of the synthetic sample intake form for
 // tenantID, made at at.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 func SampleForm(tenantID string, at time.Time) portal.Form {
 	return portal.Form{
 		ID: NewID(), TenantID: tenantID, Name: SampleFormName, Version: 1, CreatedAt: at, Synthetic: true,
@@ -53,6 +54,7 @@ func SampleAnswers() portal.Answers {
 
 // Link returns a synthetic intake link for clientID to formID, made by
 // createdBy at at, open for lifetime, and its token. Only the hash is in the link.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 func Link(tenantID, clientID, formID, createdBy string, at time.Time, lifetime time.Duration) (portal.Link, string) {
 	token, hash, err := portal.NewToken()
 	if err != nil {
@@ -64,11 +66,11 @@ func Link(tenantID, clientID, formID, createdBy string, at time.Time, lifetime t
 	}, token
 }
 
-// BookingRequest returns a pending synthetic request for clinicianID and
+// BookingRequest returns a pending synthetic request for staffID and
 // typeID, an hour from start, made at at.
-func BookingRequest(tenantID, clinicianID, typeID string, start, at time.Time) portal.BookingRequest {
+func BookingRequest(tenantID, staffID, typeID string, start, at time.Time) portal.BookingRequest {
 	return portal.BookingRequest{
-		ID: NewID(), TenantID: tenantID, ClinicianID: clinicianID, AppointmentTypeID: typeID,
+		ID: NewID(), TenantID: tenantID, StaffID: staffID, AppointmentTypeID: typeID,
 		Start: start, End: start.Add(time.Hour),
 		RequesterName: "SYNTH Requester", RequesterContact: "SYNTH-requester@example.invalid",
 		Status: portal.StatusPending, CreatedAt: at, Synthetic: true,
@@ -77,6 +79,7 @@ func BookingRequest(tenantID, clinicianID, typeID string, start, at time.Time) p
 
 // BirthDates is a portal.BirthDates over a map from client id to date, for
 // tests.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 type BirthDates map[string]time.Time
 
 // BirthDate implements portal.BirthDates. An unknown client has no date.

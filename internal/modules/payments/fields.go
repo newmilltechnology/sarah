@@ -10,21 +10,22 @@ const (
 )
 
 // chargeFields are the fields of Charge, in declaration order. Each is P1:
-// what a client owes is PHI.
+// what a person owes is personal data.
 var chargeFields = []string{
-	"id", "tenant_id", "client_ref", "appointment_ref", "kind", "amount",
-	"voided", "voided_at", "synthetic", "created_at",
+	"id", "tenant_id", "customer_ref", "account_ref", "booking_ref", "kind",
+	"period", "due_on", "amount", "voided", "voided_at", "synthetic",
+	"created_at",
 }
 
 // paymentFields are the fields of Payment, in declaration order. Each is P1:
-// what a client paid is PHI.
+// what a person paid is personal data.
 var paymentFields = []string{
-	"id", "tenant_id", "client_ref", "appointment_ref", "amount", "method",
+	"id", "tenant_id", "customer_ref", "account_ref", "booking_ref", "amount", "method",
 	"status", "processor_ref", "idempotency_key", "refunded", "synthetic",
 	"created_at", "updated_at",
 }
 
-// settingsFields are the fields of Config: clinic configuration, P0.
+// settingsFields are the fields of Config: business configuration, P0.
 var settingsFields = []string{
 	"enabled", "charge_attended", "late_cancel_fee", "no_show_fee",
 }

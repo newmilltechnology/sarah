@@ -22,8 +22,8 @@ func teleServer(seen *[]string) http.Handler {
 		b, _ := io.ReadAll(r.Body)
 		*seen = append(*seen, r.Method+" "+r.URL.Path+" "+string(b))
 		w.Header().Set("Content-Type", "application/json")
-		base := "/v1/telehealth/visits/" + teleVisitID
-		if r.Method == http.MethodGet && r.URL.Path == "/v1/telehealth/visits" {
+		base := "/v1/videovisits/visits/" + teleVisitID
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/videovisits/visits" {
 			if r.URL.Query().Get("appointment_id") != "a b" {
 				w.WriteHeader(http.StatusNotFound)
 				return
@@ -32,9 +32,9 @@ func teleServer(seen *[]string) http.Handler {
 			return
 		}
 		switch r.Method + " " + r.URL.Path {
-		case "POST /v1/telehealth/visits":
+		case "POST /v1/videovisits/visits":
 			w.WriteHeader(http.StatusCreated)
-			_, _ = io.WriteString(w, `{"id":"`+teleVisitID+`","appointmentId":"a","status":"scheduled","iceServers":[],"clientLink":"https://127.0.0.1:8444/portal/visit/t.SYNTH"}`)
+			_, _ = io.WriteString(w, `{"id":"`+teleVisitID+`","appointmentId":"a","status":"scheduled","iceServers":[],"guestLink":"https://127.0.0.1:8444/portal/visit/t.SYNTH"}`)
 		case "GET " + base, "POST " + base + "/admit", "POST " + base + "/end":
 			_, _ = io.WriteString(w, `{"id":"`+teleVisitID+`","status":"in_progress","iceServers":[]}`)
 		case "POST " + base + "/signal":
@@ -53,7 +53,7 @@ func teleServer(seen *[]string) http.Handler {
 	})
 }
 
-func TestTelehealthCalls(t *testing.T) {
+func TestVideoVisitsCalls(t *testing.T) {
 	var seen []string
 	c, _ := newClientForServer(t, teleServer(&seen))
 	ctx := context.Background()
@@ -65,7 +65,7 @@ func TestTelehealthCalls(t *testing.T) {
 	}
 	c.token = "SYNTH-token-tele"
 	v, err := c.OpenVisit(ctx, "a")
-	if err != nil || v.ID != teleVisitID || v.ClientLink == "" || !strings.Contains(seen[0], `"appointmentId":"a"`) {
+	if err != nil || v.ID != teleVisitID || v.GuestLink == "" || !strings.Contains(seen[0], `"appointmentId":"a"`) {
 		t.Fatalf("open: %v", err)
 	}
 	for _, f := range []func(context.Context, string) (Visit, error){c.GetVisit, c.AdmitVisit, c.EndVisit} {

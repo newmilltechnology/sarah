@@ -70,13 +70,14 @@ func PaymentTransition(from, to PaymentStatus) error {
 	return nil
 }
 
-// Payment is money a client paid. Amount is positive. Refunded is how much of
-// it has been given back.
+// Payment is money paid by a customer, onto an account, or both. Amount is
+// positive. Refunded is how much of it has been given back.
 type Payment struct {
 	ID             string // uuid
 	TenantID       string // uuid
-	ClientRef      string // uuid of the client record, never client details
-	AppointmentRef string // uuid, may be empty; set when the payment is for one session
+	CustomerRef    string // uuid of the customer who paid, may be empty when AccountRef is set
+	AccountRef     string // uuid of the account paid onto (a lease, say), may be empty
+	BookingRef     string // uuid, may be empty; set when the payment is for one booking
 	Amount         Money
 	Method         Method
 	Status         PaymentStatus
@@ -96,11 +97,8 @@ func (p Payment) Validate() error {
 	if !ids.IsUUID(p.TenantID) {
 		return fieldErr("tenant_id")
 	}
-	if !ids.IsUUID(p.ClientRef) {
-		return fieldErr("client_ref")
-	}
-	if p.AppointmentRef != "" && !ids.IsUUID(p.AppointmentRef) {
-		return fieldErr("appointment_ref")
+	if err := refsValid(p.CustomerRef, p.AccountRef, p.BookingRef); err != nil {
+		return err
 	}
 	if p.Amount.Currency != USD || p.Amount.Cents <= 0 {
 		return fieldErr("amount")

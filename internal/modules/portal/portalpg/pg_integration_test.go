@@ -284,7 +284,7 @@ func TestBookingRequestsOverPostgres(t *testing.T) {
 	}
 	foreign := portalfixtures.BookingRequest(s.tenantA, s.staffB, portalfixtures.NewID(), now.Add(24*time.Hour), now)
 	if err := s.store.InsertBookingRequest(ctx, foreign); !errors.Is(err, portal.ErrNotFound) {
-		t.Fatalf("clinician of clinic B accepted: %v", err)
+		t.Fatalf("staff member of tenant B accepted: %v", err)
 	}
 	got, err := s.store.BookingRequestByID(ctx, s.tenantA, b.ID)
 	if err != nil || got.RequesterName != b.RequesterName || got.Status != portal.StatusPending {

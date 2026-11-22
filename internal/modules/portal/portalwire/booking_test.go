@@ -42,9 +42,9 @@ type catalog struct {
 	types []scheduling.AppointmentType
 }
 
-func (c catalog) ScheduleFor(_ context.Context, tenantID, clinicianID string) (scheduling.Schedule, bool, error) {
-	z, ok := c.zones[clinicianID]
-	return scheduling.Schedule{TenantID: tenantID, ClinicianID: clinicianID, TimeZone: z}, ok, nil
+func (c catalog) ScheduleFor(_ context.Context, tenantID, staffID string) (scheduling.Schedule, bool, error) {
+	z, ok := c.zones[staffID]
+	return scheduling.Schedule{TenantID: tenantID, ClinicianID: staffID, TimeZone: z}, ok, nil
 }
 
 func (c catalog) AppointmentTypes(context.Context, string) ([]scheduling.AppointmentType, error) {
@@ -70,9 +70,9 @@ func TestOpeningsSource(t *testing.T) {
 	typeID := portalfixtures.NewID()
 	o := Openings{
 		Staff: lister{
-			{ID: clin, TenantID: tenant, DisplayName: "SYNTH Dr A", Role: authz.RoleClinician},
-			{ID: off, TenantID: tenant, DisplayName: "SYNTH Dr Off", Role: authz.RoleClinician, DisabledAt: &gone},
-			{ID: noSched, TenantID: tenant, DisplayName: "SYNTH Dr NoSched", Role: authz.RoleClinician},
+			{ID: clin, TenantID: tenant, DisplayName: "SYNTH Staff A", Role: authz.RoleClinician},
+			{ID: off, TenantID: tenant, DisplayName: "SYNTH Staff Off", Role: authz.RoleClinician, DisabledAt: &gone},
+			{ID: noSched, TenantID: tenant, DisplayName: "SYNTH Staff NoSched", Role: authz.RoleClinician},
 			{ID: desk, TenantID: tenant, DisplayName: "SYNTH Desk", Role: authz.RoleFrontDesk},
 		},
 		Catalog: catalog{zones: map[string]string{clin: "UTC", off: "UTC", desk: "UTC"},
@@ -88,8 +88,8 @@ func TestOpeningsSource(t *testing.T) {
 		t.Fatalf("%d openings", len(list))
 	}
 	for _, op := range list {
-		if op.ClinicianID != clin || op.TypeID != typeID || op.Start.Before(from) || !op.Start.Before(from.Add(150*time.Minute)) || op.Location == nil {
-			t.Fatal("opening from a clinician who should not offer one, or outside the window")
+		if op.StaffID != clin || op.TypeID != typeID || op.Start.Before(from) || !op.Start.Before(from.Add(150*time.Minute)) || op.Location == nil {
+			t.Fatal("opening from a staff member who should not offer one, or outside the window")
 		}
 	}
 	// The last opening starts inside the window and ends past it.
@@ -125,7 +125,7 @@ func bookingWorld(t *testing.T) (*world, *schedsvc.MemoryStore) {
 func (w *world) request(start time.Time) portal.BookingRequest {
 	w.t.Helper()
 	b, err := w.built.Service.RequestBooking(context.Background(), w.tenant, portal.BookingRequest{
-		ClinicianID: w.onTeam.UserID, AppointmentTypeID: portalfixtures.NewID(), Start: start, End: start.Add(50 * time.Minute),
+		StaffID: w.onTeam.UserID, AppointmentTypeID: portalfixtures.NewID(), Start: start, End: start.Add(50 * time.Minute),
 		RequesterName: "SYNTH Requester", RequesterContact: "SYNTH-requester@example.invalid",
 	})
 	if err != nil {
@@ -152,15 +152,15 @@ func TestBookingRoutes(t *testing.T) {
 	}
 	status(t, w.call(w.desk, http.MethodGet, "/v1/portal/booking-requests?status=SYNTH", nil), 400, "bad status")
 
-	confirm := func(a authz.Actor, id, client string) *httpRec {
-		rec := w.call(a, http.MethodPost, "/v1/portal/booking-requests/"+id+"/confirm", map[string]string{"client_id": client})
+	confirm := func(a authz.Actor, id, customer string) *httpRec {
+		rec := w.call(a, http.MethodPost, "/v1/portal/booking-requests/"+id+"/confirm", map[string]string{"customer_id": customer})
 		return &httpRec{rec.Code, rec.Body.String()}
 	}
 	if r := confirm(w.onTeam, first.ID, w.client); r.code != 403 {
 		t.Fatalf("clinician confirm: %d", r.code)
 	}
 	if r := confirm(w.desk, first.ID, w.other); r.code != 400 {
-		t.Fatalf("unbookable client: %d", r.code)
+		t.Fatalf("unbookable customer: %d", r.code)
 	}
 	r := confirm(w.desk, first.ID, w.client)
 	if r.code != 200 {

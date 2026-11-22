@@ -5,7 +5,6 @@ import (
 	"errors"
 	"testing"
 
-	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/settings"
 )
 
@@ -16,7 +15,7 @@ type memPrices struct {
 	calls  int
 }
 
-func (m *memPrices) SessionPrice(ctx context.Context, tenantID, typeID string) (Money, bool, error) {
+func (m *memPrices) BookingPrice(ctx context.Context, tenantID, typeID string) (Money, bool, error) {
 	m.calls++
 	if m.err != nil {
 		return Money{}, false, m.err
@@ -25,9 +24,9 @@ func (m *memPrices) SessionPrice(ctx context.Context, tenantID, typeID string) (
 	return p, ok, nil
 }
 
-func outcome(s scheduling.Status) AppointmentOutcome {
-	return AppointmentOutcome{
-		TenantID: synthTenant, AppointmentID: synthAppt, ClientRef: synthClient,
+func outcome(s BookingStatus) BookingOutcome {
+	return BookingOutcome{
+		TenantID: synthTenant, BookingID: synthAppt, CustomerRef: synthClient,
 		TypeID: synthType, Status: s, At: synthAt, Synthetic: true,
 	}
 }
@@ -39,17 +38,17 @@ func onConfig() Config {
 func TestFeeForEachStatus(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
-		status scheduling.Status
+		status BookingStatus
 		kind   ChargeKind
 		cents  int64
 		ok     bool
 	}{
-		{scheduling.Booked, "", 0, false},
-		{scheduling.Confirmed, "", 0, false},
-		{scheduling.Cancelled, "", 0, false},
-		{scheduling.LateCancelled, LateCancelFee, 4000, true},
-		{scheduling.NoShow, NoShowFee, 7500, true},
-		{scheduling.Attended, SessionFee, 16000, true},
+		{BookingStatus("booked"), "", 0, false},
+		{BookingStatus("confirmed"), "", 0, false},
+		{Cancelled, "", 0, false},
+		{LateCancelled, LateCancelFee, 4000, true},
+		{NoShow, NoShowFee, 7500, true},
+		{Attended, BookingFee, 16000, true},
 	} {
 		prices := &memPrices{prices: map[string]Money{synthTenant + "/" + synthType: Dollars(16000)}}
 		c, ok, err := FeeFor(ctx, onConfig(), prices, outcome(tc.status))
@@ -63,7 +62,7 @@ func TestFeeForEachStatus(t *testing.T) {
 		if c.Kind != tc.kind || c.Amount != Dollars(tc.cents) {
 			t.Errorf("%s: charge %s %v", tc.status, c.Kind, c.Amount)
 		}
-		if c.TenantID != synthTenant || c.ClientRef != synthClient || c.AppointmentRef != synthAppt ||
+		if c.TenantID != synthTenant || c.CustomerRef != synthClient || c.BookingRef != synthAppt ||
 			!c.Synthetic || !c.CreatedAt.Equal(synthAt) || c.ID != "" {
 			t.Errorf("%s: charge fields %+v", tc.status, c)
 		}
@@ -79,20 +78,20 @@ func TestFeeForDisabledAndNoLookups(t *testing.T) {
 	prices := &memPrices{prices: map[string]Money{synthTenant + "/" + synthType: Dollars(16000)}}
 	off := onConfig()
 	off.Enabled = false
-	for _, s := range []scheduling.Status{scheduling.Attended, scheduling.NoShow, scheduling.LateCancelled} {
+	for _, s := range []BookingStatus{Attended, NoShow, LateCancelled} {
 		if _, ok, err := FeeFor(ctx, off, prices, outcome(s)); ok || err != nil {
 			t.Errorf("disabled %s: ok = %v, err = %v", s, ok, err)
 		}
 	}
 	noAttend := onConfig()
 	noAttend.ChargeAttended = false
-	if _, ok, err := FeeFor(ctx, noAttend, prices, outcome(scheduling.Attended)); ok || err != nil {
+	if _, ok, err := FeeFor(ctx, noAttend, prices, outcome(Attended)); ok || err != nil {
 		t.Errorf("charge_attended off: ok = %v, err = %v", ok, err)
 	}
 	if prices.calls != 0 {
 		t.Errorf("price lookups made = %d, want 0", prices.calls)
 	}
-	if _, _, _ = FeeFor(ctx, onConfig(), prices, outcome(scheduling.NoShow)); prices.calls != 0 {
+	if _, _, _ = FeeFor(ctx, onConfig(), prices, outcome(NoShow)); prices.calls != 0 {
 		t.Errorf("a no-show looked up a price")
 	}
 }
@@ -100,21 +99,21 @@ func TestFeeForDisabledAndNoLookups(t *testing.T) {
 func TestFeeForPricesAndZero(t *testing.T) {
 	ctx := context.Background()
 	empty := &memPrices{prices: map[string]Money{}}
-	if _, ok, err := FeeFor(ctx, onConfig(), empty, outcome(scheduling.Attended)); ok || err != nil {
+	if _, ok, err := FeeFor(ctx, onConfig(), empty, outcome(Attended)); ok || err != nil {
 		t.Errorf("no price: ok = %v, err = %v", ok, err)
 	}
 	boom := errors.New("SYNTH lookup failure")
 	failing := &memPrices{err: boom}
-	if _, ok, err := FeeFor(ctx, onConfig(), failing, outcome(scheduling.Attended)); ok || !errors.Is(err, boom) {
+	if _, ok, err := FeeFor(ctx, onConfig(), failing, outcome(Attended)); ok || !errors.Is(err, boom) {
 		t.Errorf("lookup error: ok = %v, err = %v", ok, err)
 	}
 	zeroPrice := &memPrices{prices: map[string]Money{synthTenant + "/" + synthType: Dollars(0)}}
-	if _, ok, _ := FeeFor(ctx, onConfig(), zeroPrice, outcome(scheduling.Attended)); ok {
+	if _, ok, _ := FeeFor(ctx, onConfig(), zeroPrice, outcome(Attended)); ok {
 		t.Error("zero price charged")
 	}
 	zero := onConfig()
 	zero.NoShowFee, zero.LateCancelFee = Dollars(0), Dollars(0)
-	for _, s := range []scheduling.Status{scheduling.NoShow, scheduling.LateCancelled} {
+	for _, s := range []BookingStatus{NoShow, LateCancelled} {
 		if _, ok, _ := FeeFor(ctx, zero, empty, outcome(s)); ok {
 			t.Errorf("zero fee charged for %s", s)
 		}

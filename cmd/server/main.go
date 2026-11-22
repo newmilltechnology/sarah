@@ -134,7 +134,7 @@ func run(ctx context.Context, opts options) error {
 	// without the portal module has none.
 	var portalSrv *http.Server
 	if module.Has(mods, "portal") {
-		portalSrv, err = portalListener(ctx, m, pool, &deps, cfg.FieldKey)
+		portalSrv, err = portalListener(ctx, m, pool, wired, &deps, cfg.FieldKey)
 		if err != nil {
 			return errors.New("portal")
 		}

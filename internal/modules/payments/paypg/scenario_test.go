@@ -9,7 +9,6 @@ import (
 	"newmill-platform/internal/modules/payments"
 	"newmill-platform/internal/modules/payments/paysvc"
 	"newmill-platform/internal/modules/payments/processor/fakeproc"
-	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/switches"
 )
 
@@ -31,7 +30,7 @@ func (onConfig) Config(ctx context.Context, tenantID string) (payments.Config, e
 
 type flatPrice struct{}
 
-func (flatPrice) SessionPrice(ctx context.Context, tenantID, typeID string) (payments.Money, bool, error) {
+func (flatPrice) BookingPrice(ctx context.Context, tenantID, typeID string) (payments.Money, bool, error) {
 	return payments.Dollars(16000), true, nil
 }
 
@@ -44,15 +43,15 @@ func runServiceScenario(ctx context.Context, t *testing.T, e env) {
 	}
 	admin := authz.Actor{TenantID: e.tenantA, UserID: e.userA, Role: authz.RoleAdmin, MFAVerified: true}
 	client, appt := uuid(t), uuid(t)
-	out := payments.AppointmentOutcome{TenantID: e.tenantA, AppointmentID: appt, ClientRef: client, TypeID: uuid(t),
-		Status: scheduling.Attended, At: synthAt, Synthetic: true}
+	out := payments.BookingOutcome{TenantID: e.tenantA, BookingID: appt, CustomerRef: client, TypeID: uuid(t),
+		Status: payments.Attended, At: synthAt, Synthetic: true}
 	if _, ok, err := svc.RecordOutcome(ctx, out); !ok || err != nil {
 		t.Fatalf("RecordOutcome = %v, %v", ok, err)
 	}
 	if _, ok, err := svc.RecordOutcome(ctx, out); ok || err != nil {
 		t.Errorf("repeat RecordOutcome = %v, %v; want nothing added", ok, err)
 	}
-	p, err := svc.TakePayment(ctx, admin, paysvc.PaymentInput{ClientID: client, AppointmentRef: appt,
+	p, err := svc.TakePayment(ctx, admin, paysvc.PaymentInput{Party: paysvc.Party{CustomerID: client}, BookingRef: appt,
 		Amount: payments.Dollars(16000), Method: payments.Card, Token: fakeproc.TokenOK})
 	if err != nil || p.Status != payments.Succeeded {
 		t.Fatalf("TakePayment = %+v, %v", p, err)

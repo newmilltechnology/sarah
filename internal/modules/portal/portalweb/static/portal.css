@@ -1,4 +1,4 @@
-/* The portal's plain clinic-facing style. System fonts only; no outside
+/* The portal's plain public style. System fonts only; no outside
    fonts, images or scripts. */
 :root { color-scheme: light dark; --fg: #1d1d1f; --bg: #fafaf8; --muted: #5b5b60; --line: #d4d4d0; --accent: #2f5d50; --error: #a3261b; }
 @media (prefers-color-scheme: dark) { :root { --fg: #ececea; --bg: #18181a; --muted: #a7a7ab; --line: #3a3a3e; --accent: #8fc2b0; --error: #ff8a7a; } }

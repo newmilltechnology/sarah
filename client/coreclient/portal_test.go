@@ -42,7 +42,7 @@ func portalServer(t *testing.T, seen *[]string) http.Handler {
 		case "GET /v1/portal/submissions/s1":
 			_, _ = io.WriteString(w, `{"id":"s1","form_id":"`+portalFormID+`","form_version":1,"submitted_at":"2026-11-21T12:00:00Z","answers":{"q":"SYNTH A"}}`)
 		case "GET /v1/portal/booking-requests":
-			_, _ = io.WriteString(w, `[{"id":"`+portalReqID+`","status":"pending","requester_name":"SYNTH R","start":"2026-11-25T15:00:00Z","end":"2026-11-25T15:50:00Z"}]`)
+			_, _ = io.WriteString(w, `[{"id":"`+portalReqID+`","staff_id":"SYNTH-staff","status":"pending","requester_name":"SYNTH R","start":"2026-11-25T15:00:00Z","end":"2026-11-25T15:50:00Z"}]`)
 		case "POST /v1/portal/booking-requests/" + portalReqID + "/confirm":
 			w.WriteHeader(http.StatusConflict)
 			_, _ = io.WriteString(w, `{"error":"invalid"}`)
@@ -87,7 +87,7 @@ func TestPortalCalls(t *testing.T) {
 	if sub, err := c.PortalSubmission(ctx, "s1"); err != nil || sub.Answers["q"] != "SYNTH A" {
 		t.Fatalf("submission: %v", err)
 	}
-	if reqs, err := c.PortalBookingRequests(ctx, "pending"); err != nil || len(reqs) != 1 || !strings.Contains(seen[len(seen)-1], "?status=pending") {
+	if reqs, err := c.PortalBookingRequests(ctx, "pending"); err != nil || len(reqs) != 1 || reqs[0].StaffID != "SYNTH-staff" || !strings.Contains(seen[len(seen)-1], "?status=pending") {
 		t.Fatalf("requests: %v", err)
 	}
 	_, err = c.ConfirmPortalBooking(ctx, portalReqID, portalClientID)
@@ -97,7 +97,7 @@ func TestPortalCalls(t *testing.T) {
 	}
 	var body map[string]string
 	_ = json.Unmarshal([]byte(strings.SplitN(seen[len(seen)-1], " ", 3)[2]), &body)
-	if body["client_id"] != portalClientID {
+	if body["customer_id"] != portalClientID {
 		t.Fatal("confirm body")
 	}
 	if err := c.DeclinePortalBooking(ctx, portalReqID); err != nil {

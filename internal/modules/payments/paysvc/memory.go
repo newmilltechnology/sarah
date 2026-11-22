@@ -35,9 +35,18 @@ func (m *MemoryStore) InsertCharge(ctx context.Context, c payments.Charge, by st
 	if _, ok := m.charges[c.ID]; ok {
 		return ErrDuplicate
 	}
-	if c.AppointmentRef != "" {
-		for _, o := range m.charges {
-			if o.TenantID == c.TenantID && o.AppointmentRef == c.AppointmentRef && o.Kind == c.Kind && !o.Voided {
+	for _, o := range m.charges {
+		if o.TenantID != c.TenantID || o.Kind != c.Kind || o.Voided {
+			continue
+		}
+		if c.BookingRef != "" && o.BookingRef == c.BookingRef {
+			return ErrDuplicate
+		}
+		if c.Period != "" && o.Period == c.Period {
+			if c.AccountRef != "" && o.AccountRef == c.AccountRef {
+				return ErrDuplicate
+			}
+			if c.AccountRef == "" && o.AccountRef == "" && o.CustomerRef == c.CustomerRef {
 				return ErrDuplicate
 			}
 		}
@@ -147,19 +156,28 @@ func (m *MemoryStore) AddRefund(ctx context.Context, r Refund) (payments.Payment
 	return p, nil
 }
 
-// ListForClient implements Store.
-func (m *MemoryStore) ListForClient(ctx context.Context, tenantID, clientID string) ([]payments.Charge, []payments.Payment, error) {
+// ListForCustomer implements Store.
+func (m *MemoryStore) ListForCustomer(ctx context.Context, tenantID, customerID string) ([]payments.Charge, []payments.Payment, error) {
+	return m.list(tenantID, func(customer, account string) bool { return account == "" && customer == customerID })
+}
+
+// ListForAccount implements Store.
+func (m *MemoryStore) ListForAccount(ctx context.Context, tenantID, accountID string) ([]payments.Charge, []payments.Payment, error) {
+	return m.list(tenantID, func(customer, account string) bool { return account == accountID })
+}
+
+func (m *MemoryStore) list(tenantID string, match func(customer, account string) bool) ([]payments.Charge, []payments.Payment, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var cs []payments.Charge
 	for _, c := range m.charges {
-		if c.TenantID == tenantID && c.ClientRef == clientID {
+		if c.TenantID == tenantID && match(c.CustomerRef, c.AccountRef) {
 			cs = append(cs, c)
 		}
 	}
 	var ps []payments.Payment
 	for _, p := range m.payments {
-		if p.TenantID == tenantID && p.ClientRef == clientID {
+		if p.TenantID == tenantID && match(p.CustomerRef, p.AccountRef) {
 			ps = append(ps, p)
 		}
 	}

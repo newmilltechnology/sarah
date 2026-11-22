@@ -1,6 +1,6 @@
 {{define "book"}}
 <h1>Ask for an appointment</h1>
-<p>Pick a time and leave your name and how to reach you. This is a request: the clinic will contact you to confirm, and nothing is booked until they do.</p>
+<p>Pick a time and leave your name and how to reach you. This is a request: we will contact you to confirm, and nothing is booked until we do.</p>
 {{if .Problem}}<p class="notice error" role="alert">{{.Problem}}</p>{{end}}
 {{if .Openings}}
 <form method="post" autocomplete="off">
@@ -23,11 +23,11 @@
 <button type="submit">Send request</button>
 </form>
 {{else}}
-<p>There are no open times to request right now. Please contact the clinic.</p>
+<p>There are no open times to request right now. Please contact us.</p>
 {{end}}
 {{end}}
 
 {{define "booked"}}
 <h1>Request sent</h1>
-<p>The clinic has your request and will contact you to confirm a time. Nothing is booked until they do.</p>
+<p>We have your request and will contact you to confirm a time. Nothing is booked until we do.</p>
 {{end}}

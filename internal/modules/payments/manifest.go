@@ -5,7 +5,7 @@ import "newmill-platform/internal/phiguard"
 // The identity of this module, as the manifest reports it.
 const (
 	manifestName    = "payments"
-	manifestVersion = "0.1.0"
+	manifestVersion = "0.2.0"
 	manifestOwner   = "New Mill Technology"
 )
 
@@ -18,11 +18,12 @@ const (
 	EventPaymentRefunded  = "payment.refunded"
 )
 
-// The scheduling events this module listens to.
+// The scheduling events this module listens to, in the scheduling module's
+// own words.
 const (
-	ListenAppointmentAttended      = "appointment.attended"
-	ListenAppointmentLateCancelled = "appointment.late_cancelled"
-	ListenAppointmentNoShow        = "appointment.no_show"
+	ListenBookingAttended      = "appointment.attended"
+	ListenBookingLateCancelled = "appointment.late_cancelled"
+	ListenBookingNoShow        = "appointment.no_show"
 )
 
 // ManifestField is one field of the module in the manifest.
@@ -57,7 +58,7 @@ func Manifest() ModuleManifest {
 			EventPaymentFailed, EventPaymentRefunded,
 		},
 		Listens: []string{
-			ListenAppointmentAttended, ListenAppointmentLateCancelled, ListenAppointmentNoShow,
+			ListenBookingAttended, ListenBookingLateCancelled, ListenBookingNoShow,
 		},
 		OutsideServices: []string{"payment processor (not chosen)"},
 	}
