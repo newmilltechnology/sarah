@@ -15,6 +15,7 @@ import (
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/authz/pgpolicy"
+	"newmill-platform/internal/careteam"
 	"newmill-platform/internal/fieldweb"
 	"newmill-platform/internal/identity/keys"
 	"newmill-platform/internal/identity/keys/pgkeys"
@@ -24,6 +25,7 @@ import (
 	"newmill-platform/internal/module"
 	"newmill-platform/internal/modules/clientrecord/clientpg"
 	"newmill-platform/internal/modules/clientrecord/clientsvc"
+	"newmill-platform/internal/modules/clientrecord/notes"
 	"newmill-platform/internal/modules/portal"
 	"newmill-platform/internal/modules/portal/portalfixtures"
 	"newmill-platform/internal/modules/portal/portalpg"
@@ -42,18 +44,36 @@ import (
 	coremigrations "newmill-platform/server/migrations"
 )
 
-// DataDeps builds the clinic data services (client record and scheduling)
-// over PostgreSQL, and the relay for the care-team outbox. It is kept for
-// the seed and acceptance code; the server builds them through its modules.
-func DataDeps(pool *pgxpool.Pool, fieldKey []byte) (server.DataDeps, *audit.Relay, error) {
-	deps := server.Deps{}
+// ClinicData is the clinic data services (client record and scheduling)
+// and their routes, for the seed and acceptance code; the server builds the
+// same through its modules.
+type ClinicData struct {
+	server.DataDeps // the routes, for server.Deps.Data
+	Clients         *clientsvc.Service
+	Notes           *notes.Service
+	CareTeam        *careteam.Service
+	Schedule        *schedsvc.Service
+	ApptTypes       *catalogpg.Store
+}
+
+// DataDeps builds ClinicData over PostgreSQL, and the relay for the
+// care-team outbox.
+func DataDeps(pool *pgxpool.Pool, fieldKey []byte) (ClinicData, *audit.Relay, error) {
+	relay := audit.NewRelay(pgstore.New(pool))
+	deps := server.Deps{Relay: relay}
 	c := &module.Context{Pool: pool, FieldKey: fieldKey, Deps: &deps}
 	for _, m := range []module.Module{ClientRecordModule(), SchedulingModule()} {
 		if err := m.Data(c); err != nil {
-			return server.DataDeps{}, nil, err
+			return ClinicData{}, nil, err
 		}
 	}
-	return deps.Data, audit.NewRelay(pgstore.New(pool)), nil
+	out := ClinicData{DataDeps: deps.Data}
+	out.Clients, _ = module.Get[*clientsvc.Service](c, ServiceClients)
+	out.Notes, _ = module.Get[*notes.Service](c, ServiceNotes)
+	out.CareTeam, _ = module.Get[*careteam.Service](c, ServiceCareTeam)
+	out.Schedule, _ = module.Get[*schedsvc.Service](c, ServiceSchedule)
+	out.ApptTypes, _ = module.Get[*catalogpg.Store](c, ServiceApptTypes)
+	return out, relay, nil
 }
 
 // The security-key relying party. The Wails window's page origin is
@@ -70,21 +90,39 @@ func Deps(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger) (server.Deps
 	return DepsFor(pool, fieldKey, logger, All())
 }
 
-// DepsFor builds the core's dependencies over pool, then runs each module's
-// Data hook in order. A module not in mods is not wired.
+// Wired is a build's server dependencies, and the module context its
+// modules' jobs read the services the modules published.
+type Wired struct {
+	Deps server.Deps
+	ctx  *module.Context
+	mods []module.Module
+}
+
+// DepsFor builds the core's dependencies and runs each module's Data hook;
+// see Wire.
 func DepsFor(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger, mods []module.Module) (server.Deps, error) {
+	w, err := Wire(pool, fieldKey, logger, mods)
+	if err != nil {
+		return server.Deps{}, err
+	}
+	return w.Deps, nil
+}
+
+// Wire builds the core's dependencies over pool, then runs each module's
+// Data hook in order. A module not in mods is not wired.
+func Wire(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger, mods []module.Module) (*Wired, error) {
 	if err := module.Check(coremigrations.FS, mods); err != nil {
-		return server.Deps{}, errors.New("module assembly")
+		return nil, errors.New("module assembly")
 	}
 	registry := settings.NewRegistry()
 	for _, defs := range module.Settings(mods) {
 		if err := registry.Register(defs...); err != nil {
-			return server.Deps{}, errors.New("module settings")
+			return nil, errors.New("module settings")
 		}
 	}
 	rp, err := keys.NewRelyingParty(KeyRPID, []string{KeyOrigin})
 	if err != nil {
-		return server.Deps{}, errors.New("security key relying party")
+		return nil, errors.New("security key relying party")
 	}
 	set := &settings.Settings{Registry: registry, Store: pgsettings.New(pool)}
 	deps := server.Deps{
@@ -106,10 +144,10 @@ func DepsFor(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger, mods []mo
 			continue
 		}
 		if err := m.Data(c); err != nil {
-			return server.Deps{}, err
+			return nil, err
 		}
 	}
-	return deps, nil
+	return &Wired{Deps: deps, ctx: c, mods: mods}, nil
 }
 
 // Portal builds the client portal over pool: its staff routes, for
@@ -229,22 +267,18 @@ func PortalSampleForm(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, 
 // The scheduling catalog gives a system job each clinician's time zone.
 var _ schedsvc.Zones = (*catalogpg.Store)(nil)
 
-// Jobs is every module's periodic background job. A module adds its own
-// line here; it may use the concrete services in deps.Data (for example
-// deps.Data.Clients, deps.Data.Schedule) and build its own stores over pool.
-func Jobs(pool *pgxpool.Pool, deps server.Deps) []server.Job { return JobsFor(pool, deps, All()) }
-
-// JobsFor is the core's own jobs and each module's in mods.
-func JobsFor(pool *pgxpool.Pool, deps server.Deps, mods []module.Module) []server.Job {
+// Jobs is the core's own jobs and every module's, over final, the server's
+// dependencies as cmd/server completed them.
+func (w *Wired) Jobs(final server.Deps) []server.Job {
+	w.ctx.Deps = &final
 	var jobs []server.Job
-	c := &module.Context{Pool: pool, FieldKey: deps.FieldKey, Deps: &deps, Settings: deps.Settings}
-	for _, m := range mods {
+	for _, m := range w.mods {
 		if m.Jobs != nil {
-			jobs = append(jobs, m.Jobs(c)...)
+			jobs = append(jobs, m.Jobs(w.ctx)...)
 		}
 	}
-	if deps.Data.Files != nil {
-		jobs = append(jobs, uploadSweep(deps.Data.Files))
+	if final.Data.Files != nil {
+		jobs = append(jobs, uploadSweep(final.Data.Files))
 	}
 	return jobs
 }
