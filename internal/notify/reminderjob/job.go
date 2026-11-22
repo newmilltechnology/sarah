@@ -5,7 +5,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"newmill-platform/internal/modules/clientrecord/clientsvc"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
+	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/notify"
 	"newmill-platform/internal/notify/pgnotify"
 	"newmill-platform/internal/server"
@@ -22,9 +24,9 @@ import (
 //
 // If something it needs is missing, the Job has no Run, and RunJobs skips it
 // and logs that.
-func Job(pool *pgxpool.Pool, deps server.Deps) server.Job {
+func Job(pool *pgxpool.Pool, deps server.Deps, clients *clientsvc.Service, sched *schedsvc.Service) server.Job {
 	j := server.Job{Name: Name, Every: Every}
-	if pool == nil || deps.Data.Clients == nil || deps.Data.Schedule == nil ||
+	if pool == nil || clients == nil || sched == nil ||
 		deps.Settings == nil || deps.Audit == nil {
 		return j
 	}
@@ -33,9 +35,9 @@ func Job(pool *pgxpool.Pool, deps server.Deps) server.Job {
 		return j
 	}
 	r, err := New(Deps{
-		Schedule: deps.Data.Schedule,
+		Schedule: sched,
 		Zones:    catalog,
-		Clients:  deps.Data.Clients,
+		Clients:  clients,
 		Tenants:  pgtenants.New(pool),
 		Settings: deps.Settings,
 		SendLog:  pgnotify.New(pool),

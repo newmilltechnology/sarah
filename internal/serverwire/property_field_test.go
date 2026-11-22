@@ -58,17 +58,17 @@ func TestPropertyRentJob(t *testing.T) {
 		}
 		return false
 	}
-	if has(Jobs(nil, server.Deps{})) {
+	if has(testJobs(server.Deps{})) {
 		t.Error("rent job in a clinic build")
 	}
-	if !has(Jobs(nil, server.Deps{Build: build.Property})) {
+	if !has(testJobs(server.Deps{Build: build.Property})) {
 		t.Error("no rent job in a property build")
 	}
 	if e := PropertyEraseJob(nil, server.Deps{}); e.Name != propsvc.EraseJobName || e.Every < server.MinJobInterval || e.Run != nil {
 		t.Errorf("erase job %+v", e)
 	}
 	names := map[string]bool{}
-	for _, j := range Jobs(nil, server.Deps{Build: build.Property}) {
+	for _, j := range testJobs(server.Deps{Build: build.Property}) {
 		names[j.Name] = true
 	}
 	if !names[propsvc.EraseJobName] {
