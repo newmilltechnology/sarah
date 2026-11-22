@@ -12,7 +12,6 @@ import (
 	"newmill-platform/internal/ids"
 	"newmill-platform/internal/modules/payments"
 	"newmill-platform/internal/modules/payments/processor/fakeproc"
-	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/phiguard"
 	"newmill-platform/internal/switches"
 )
@@ -51,7 +50,7 @@ func (c *config) Config(ctx context.Context, tenantID string) (payments.Config, 
 
 type prices struct{}
 
-func (prices) SessionPrice(ctx context.Context, tenantID, typeID string) (payments.Money, bool, error) {
+func (prices) BookingPrice(ctx context.Context, tenantID, typeID string) (payments.Money, bool, error) {
 	if typeID == synthType {
 		return payments.Dollars(16000), true, nil
 	}
@@ -133,34 +132,34 @@ func code(err error) phiguard.Code {
 	return ""
 }
 
-func outcome(s scheduling.Status) payments.AppointmentOutcome {
-	return payments.AppointmentOutcome{TenantID: synthTenant, AppointmentID: synthAppt, ClientRef: synthClient,
+func outcome(s payments.BookingStatus) payments.BookingOutcome {
+	return payments.BookingOutcome{TenantID: synthTenant, BookingID: synthAppt, CustomerRef: synthClient,
 		TypeID: synthType, Status: s, At: synthNow, Synthetic: true}
 }
 
 func TestRecordOutcomeOnceOnly(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
-	c, ok, err := f.svc.RecordOutcome(ctx, outcome(scheduling.Attended))
-	if err != nil || !ok || c.Kind != payments.SessionFee || c.Amount != payments.Dollars(16000) {
+	c, ok, err := f.svc.RecordOutcome(ctx, outcome(payments.Attended))
+	if err != nil || !ok || c.Kind != payments.BookingFee || c.Amount != payments.Dollars(16000) {
 		t.Fatalf("RecordOutcome = %+v, %v, %v", c, ok, err)
 	}
-	if _, ok, err := f.svc.RecordOutcome(ctx, outcome(scheduling.Attended)); ok || err != nil {
+	if _, ok, err := f.svc.RecordOutcome(ctx, outcome(payments.Attended)); ok || err != nil {
 		t.Errorf("second RecordOutcome = %v, %v; want nothing added", ok, err)
 	}
-	if _, ok, _ := f.svc.RecordOutcome(ctx, outcome(scheduling.Cancelled)); ok {
+	if _, ok, _ := f.svc.RecordOutcome(ctx, outcome(payments.Cancelled)); ok {
 		t.Error("a timely cancellation was charged")
 	}
-	if _, ok, _ := f.svc.RecordOutcome(ctx, outcome(scheduling.NoShow)); !ok {
+	if _, ok, _ := f.svc.RecordOutcome(ctx, outcome(payments.NoShow)); !ok {
 		t.Error("no-show fee not added")
 	}
 	f.cfg.c.Enabled = false
-	late := outcome(scheduling.LateCancelled)
+	late := outcome(payments.LateCancelled)
 	if _, ok, _ := f.svc.RecordOutcome(ctx, late); ok {
 		t.Error("charged while payments off")
 	}
 	bad := late
-	bad.ClientRef = "SYNTH-bad"
+	bad.CustomerRef = "SYNTH-bad"
 	if _, _, err := f.svc.RecordOutcome(ctx, bad); code(err) != phiguard.ErrInvalid {
 		t.Errorf("bad outcome err = %v", err)
 	}
@@ -172,8 +171,8 @@ func TestRecordOutcomeOnceOnly(t *testing.T) {
 func TestTakeCardPayment(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
-	_, _, _ = f.svc.RecordOutcome(ctx, outcome(scheduling.Attended))
-	p, err := f.svc.TakePayment(ctx, desk, PaymentInput{ClientID: synthClient, AppointmentRef: synthAppt,
+	_, _, _ = f.svc.RecordOutcome(ctx, outcome(payments.Attended))
+	p, err := f.svc.TakePayment(ctx, desk, PaymentInput{Party: Party{CustomerID: synthClient}, BookingRef: synthAppt,
 		Amount: payments.Dollars(16000), Method: payments.Card, Token: fakeproc.TokenOK})
 	if err != nil || p.Status != payments.Succeeded || !strings.HasPrefix(p.ProcessorRef, "SYNTH-fake-ch-") {
 		t.Fatalf("TakePayment = %+v, %v", p, err)
@@ -195,12 +194,12 @@ func TestTakeCardPayment(t *testing.T) {
 func TestDeclinedAndUnknown(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
-	p, err := f.svc.TakePayment(ctx, desk, PaymentInput{ClientID: synthClient, Amount: payments.Dollars(500),
+	p, err := f.svc.TakePayment(ctx, desk, PaymentInput{Party: Party{CustomerID: synthClient}, Amount: payments.Dollars(500),
 		Method: payments.Card, Token: fakeproc.TokenDecline})
 	if err != nil || p.Status != payments.Failed {
 		t.Fatalf("decline = %+v, %v", p, err)
 	}
-	q, err := f.svc.TakePayment(ctx, desk, PaymentInput{ClientID: synthClient, Amount: payments.Dollars(500),
+	q, err := f.svc.TakePayment(ctx, desk, PaymentInput{Party: Party{CustomerID: synthClient}, Amount: payments.Dollars(500),
 		Method: payments.Card, Token: fakeproc.TokenError})
 	if code(err) != phiguard.ErrInternal || q.Status != payments.Pending {
 		t.Fatalf("unknown outcome = %+v, %v; want pending and internal", q, err)
@@ -222,7 +221,7 @@ func TestDeclinedAndUnknown(t *testing.T) {
 func TestCashAndInputChecks(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
-	p, err := f.svc.TakePayment(ctx, desk, PaymentInput{ClientID: synthClient, Amount: payments.Dollars(2000), Method: payments.Cash})
+	p, err := f.svc.TakePayment(ctx, desk, PaymentInput{Party: Party{CustomerID: synthClient}, Amount: payments.Dollars(2000), Method: payments.Cash})
 	if err != nil || p.Status != payments.Succeeded || p.ProcessorRef != "" {
 		t.Fatalf("cash = %+v, %v", p, err)
 	}
@@ -230,18 +229,18 @@ func TestCashAndInputChecks(t *testing.T) {
 		t.Error("cash went to the processor")
 	}
 	for _, in := range []PaymentInput{
-		{ClientID: synthClient, Amount: payments.Dollars(0), Method: payments.Cash},
-		{ClientID: synthClient, Amount: payments.Dollars(100), Method: "SYNTH"},
-		{ClientID: synthClient, Amount: payments.Dollars(100), Method: payments.Card},
-		{ClientID: synthClient, Amount: payments.Dollars(100), Method: payments.Cash, Token: fakeproc.TokenOK},
-		{ClientID: "SYNTH-bad", Amount: payments.Dollars(100), Method: payments.Cash},
+		{Party: Party{CustomerID: synthClient}, Amount: payments.Dollars(0), Method: payments.Cash},
+		{Party: Party{CustomerID: synthClient}, Amount: payments.Dollars(100), Method: "SYNTH"},
+		{Party: Party{CustomerID: synthClient}, Amount: payments.Dollars(100), Method: payments.Card},
+		{Party: Party{CustomerID: synthClient}, Amount: payments.Dollars(100), Method: payments.Cash, Token: fakeproc.TokenOK},
+		{Party: Party{CustomerID: "SYNTH-bad"}, Amount: payments.Dollars(100), Method: payments.Cash},
 	} {
 		if _, err := f.svc.TakePayment(ctx, desk, in); code(err) != phiguard.ErrInvalid {
 			t.Errorf("%+v: err = %v, want invalid", in, err)
 		}
 	}
 	f.cfg.c.Enabled = false
-	if _, err := f.svc.TakePayment(ctx, desk, PaymentInput{ClientID: synthClient, Amount: payments.Dollars(100), Method: payments.Cash}); code(err) != phiguard.ErrForbidden {
+	if _, err := f.svc.TakePayment(ctx, desk, PaymentInput{Party: Party{CustomerID: synthClient}, Amount: payments.Dollars(100), Method: payments.Cash}); code(err) != phiguard.ErrForbidden {
 		t.Errorf("payment while off: %v", err)
 	}
 	if _, err := f.svc.Ledger(ctx, desk, synthClient); err != nil {
@@ -265,18 +264,18 @@ func TestRolesAndCareTeam(t *testing.T) {
 	}
 	other := desk
 	other.TenantID = synthOther
-	_, _, _ = f.svc.RecordOutcome(ctx, outcome(scheduling.Attended))
+	_, _, _ = f.svc.RecordOutcome(ctx, outcome(payments.Attended))
 	if l, err := f.svc.Ledger(ctx, other, synthClient); err == nil && (len(l.Charges) != 0 || len(l.Payments) != 0) {
 		t.Error("other tenant saw this tenant's ledger")
 	}
-	if _, err := f.svc.AddAdjustment(ctx, desk, synthClient, payments.Dollars(-500)); code(err) != phiguard.ErrForbidden {
+	if _, err := f.svc.AddAdjustment(ctx, desk, Party{CustomerID: synthClient}, payments.Dollars(-500)); code(err) != phiguard.ErrForbidden {
 		t.Errorf("desk adjustment err = %v", err)
 	}
-	c, err := f.svc.AddAdjustment(ctx, admin, synthClient, payments.Dollars(-500))
+	c, err := f.svc.AddAdjustment(ctx, admin, Party{CustomerID: synthClient}, payments.Dollars(-500))
 	if err != nil || c.Kind != payments.Adjustment {
 		t.Fatalf("admin adjustment = %+v, %v", c, err)
 	}
-	if _, err := f.svc.AddAdjustment(ctx, admin, synthClient, payments.Dollars(0)); code(err) != phiguard.ErrInvalid {
+	if _, err := f.svc.AddAdjustment(ctx, admin, Party{CustomerID: synthClient}, payments.Dollars(0)); code(err) != phiguard.ErrInvalid {
 		t.Errorf("zero adjustment err = %v", err)
 	}
 	if err := f.svc.VoidCharge(ctx, desk, c.ID); code(err) != phiguard.ErrForbidden {
@@ -300,7 +299,7 @@ func TestRolesAndCareTeam(t *testing.T) {
 func TestRefunds(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
-	card, _ := f.svc.TakePayment(ctx, desk, PaymentInput{ClientID: synthClient, Amount: payments.Dollars(10000), Method: payments.Card, Token: fakeproc.TokenOK})
+	card, _ := f.svc.TakePayment(ctx, desk, PaymentInput{Party: Party{CustomerID: synthClient}, Amount: payments.Dollars(10000), Method: payments.Card, Token: fakeproc.TokenOK})
 	if _, err := f.svc.Refund(ctx, desk, card.ID, payments.Dollars(100)); code(err) != phiguard.ErrForbidden {
 		t.Errorf("desk refund err = %v", err)
 	}
@@ -318,11 +317,11 @@ func TestRefunds(t *testing.T) {
 	if _, err := f.svc.Refund(ctx, admin, card.ID, payments.Dollars(1)); code(err) != phiguard.ErrInvalid {
 		t.Errorf("refund of refunded err = %v", err)
 	}
-	cash, _ := f.svc.TakePayment(ctx, desk, PaymentInput{ClientID: synthClient, Amount: payments.Dollars(500), Method: payments.Cash})
+	cash, _ := f.svc.TakePayment(ctx, desk, PaymentInput{Party: Party{CustomerID: synthClient}, Amount: payments.Dollars(500), Method: payments.Cash})
 	if p, err := f.svc.Refund(ctx, admin, cash.ID, payments.Dollars(500)); err != nil || p.Status != payments.Refunded {
 		t.Errorf("cash refund = %+v, %v", p, err)
 	}
-	declined, _ := f.svc.TakePayment(ctx, desk, PaymentInput{ClientID: synthClient, Amount: payments.Dollars(500), Method: payments.Card, Token: fakeproc.TokenDecline})
+	declined, _ := f.svc.TakePayment(ctx, desk, PaymentInput{Party: Party{CustomerID: synthClient}, Amount: payments.Dollars(500), Method: payments.Card, Token: fakeproc.TokenDecline})
 	if _, err := f.svc.Refund(ctx, admin, declined.ID, payments.Dollars(1)); code(err) != phiguard.ErrInvalid {
 		t.Errorf("refund of declined err = %v", err)
 	}

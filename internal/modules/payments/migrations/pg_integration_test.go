@@ -233,46 +233,74 @@ func TestPaymentsRowsConstraintsAndGrants(t *testing.T) {
 	inTenant(ctx, t, app, tenantA, func(tx pgx.Tx) {
 		chargeID, paymentID := newTestUUID(t), newTestUUID(t)
 		if err := try(ctx, tx,
-			`INSERT INTO charges (id, tenant_id, client_ref, appointment_ref, kind, amount_cents, currency, synthetic)
-			 VALUES ($1, $2, $3, $4, 'session_fee', 15000, 'USD', true)`,
+			`INSERT INTO charges (id, tenant_id, customer_ref, booking_ref, kind, amount_cents, currency, synthetic)
+			 VALUES ($1, $2, $3, $4, 'booking_fee', 15000, 'USD', true)`,
 			chargeID, tenantA, client, appt); err != nil {
 			t.Fatalf("insert charge: %v", err)
 		}
-		dupe := `INSERT INTO charges (tenant_id, client_ref, appointment_ref, kind, amount_cents, currency, synthetic)
-			 VALUES ($1, $2, $3, 'session_fee', 15000, 'USD', true)`
+		dupe := `INSERT INTO charges (tenant_id, customer_ref, booking_ref, kind, amount_cents, currency, synthetic)
+			 VALUES ($1, $2, $3, 'booking_fee', 15000, 'USD', true)`
 		if err := try(ctx, tx, dupe, tenantA, client, appt); sqlState(err) != "23505" {
-			t.Errorf("second session fee for one appointment: err = %v, want unique violation", err)
+			t.Errorf("second booking fee for one booking: err = %v, want unique violation", err)
 		}
 		if err := try(ctx, tx, `UPDATE charges SET voided_at = now() WHERE id = $1`, chargeID); err != nil {
 			t.Fatalf("void charge: %v", err)
 		}
 		if err := try(ctx, tx, dupe, tenantA, client, appt); err != nil {
-			t.Errorf("session fee after the first was voided: %v", err)
+			t.Errorf("booking fee after the first was voided: %v", err)
 		}
 		for _, bad := range []struct{ label, sql string }{
-			{"zero charge", `INSERT INTO charges (tenant_id, client_ref, kind, amount_cents, currency, synthetic) VALUES ($1, $2, 'no_show_fee', 0, 'USD', true)`},
-			{"negative fee", `INSERT INTO charges (tenant_id, client_ref, kind, amount_cents, currency, synthetic) VALUES ($1, $2, 'no_show_fee', -100, 'USD', true)`},
-			{"other currency", `INSERT INTO charges (tenant_id, client_ref, kind, amount_cents, currency, synthetic) VALUES ($1, $2, 'no_show_fee', 100, 'EUR', true)`},
-			{"cash with processor ref", `INSERT INTO payments (tenant_id, client_ref, amount_cents, currency, method, status, processor_ref, idempotency_key, synthetic) VALUES ($1, $2, 100, 'USD', 'cash', 'succeeded', 'SYNTH-ref', 'SYNTH-k0', true)`},
+			{"zero charge", `INSERT INTO charges (tenant_id, customer_ref, kind, amount_cents, currency, synthetic) VALUES ($1, $2, 'no_show_fee', 0, 'USD', true)`},
+			{"negative fee", `INSERT INTO charges (tenant_id, customer_ref, kind, amount_cents, currency, synthetic) VALUES ($1, $2, 'no_show_fee', -100, 'USD', true)`},
+			{"other currency", `INSERT INTO charges (tenant_id, customer_ref, kind, amount_cents, currency, synthetic) VALUES ($1, $2, 'no_show_fee', 100, 'EUR', true)`},
+			{"cash with processor ref", `INSERT INTO payments (tenant_id, customer_ref, amount_cents, currency, method, status, processor_ref, idempotency_key, synthetic) VALUES ($1, $2, 100, 'USD', 'cash', 'succeeded', 'SYNTH-ref', 'SYNTH-k0', true)`},
 		} {
 			if err := try(ctx, tx, bad.sql, tenantA, client); sqlState(err) != "23514" {
 				t.Errorf("%s: err = %v, want check violation", bad.label, err)
 			}
 		}
 		if err := try(ctx, tx,
-			`INSERT INTO charges (tenant_id, client_ref, kind, amount_cents, currency, synthetic) VALUES ($1, $2, 'adjustment', -500, 'USD', true)`,
+			`INSERT INTO charges (tenant_id, customer_ref, kind, amount_cents, currency, synthetic) VALUES ($1, $2, 'adjustment', -500, 'USD', true)`,
 			tenantA, client); err != nil {
 			t.Errorf("credit adjustment refused: %v", err)
 		}
 
+		// Plan v2: a charge on an account alone (a lease), open kinds, a
+		// period, and write-offs.
+		lease := newTestUUID(t)
+		rent := `INSERT INTO charges (tenant_id, account_ref, kind, period, due_on, amount_cents, currency, synthetic)
+			 VALUES ($1, $2, 'rent', '2026-12', '2026-12-01', 150000, 'USD', true)`
+		if err := try(ctx, tx, rent, tenantA, lease); err != nil {
+			t.Errorf("rent on an account: %v", err)
+		}
+		if err := try(ctx, tx, rent, tenantA, lease); sqlState(err) != "23505" {
+			t.Errorf("second rent for one account and month: err = %v, want unique violation", err)
+		}
 		if err := try(ctx, tx,
-			`INSERT INTO payments (id, tenant_id, client_ref, appointment_ref, amount_cents, currency, method, status, processor, processor_ref, idempotency_key, synthetic)
+			`INSERT INTO charges (tenant_id, account_ref, kind, amount_cents, currency, synthetic) VALUES ($1, $2, 'write_off', -500, 'USD', true)`,
+			tenantA, lease); err != nil {
+			t.Errorf("write-off refused: %v", err)
+		}
+		for _, bad := range []struct{ label, sql string }{
+			{"no customer and no account", `INSERT INTO charges (tenant_id, booking_ref, kind, amount_cents, currency, synthetic) VALUES ($1, $2, 'fee', 100, 'USD', true)`},
+			{"positive write-off", `INSERT INTO charges (tenant_id, account_ref, kind, amount_cents, currency, synthetic) VALUES ($1, $2, 'write_off', 500, 'USD', true)`},
+			{"kind not a code", `INSERT INTO charges (tenant_id, account_ref, kind, amount_cents, currency, synthetic) VALUES ($1, $2, 'Rent!', 500, 'USD', true)`},
+			{"bad period", `INSERT INTO charges (tenant_id, account_ref, kind, period, amount_cents, currency, synthetic) VALUES ($1, $2, 'rent', '2026-13', 500, 'USD', true)`},
+			{"payment from nobody", `INSERT INTO payments (tenant_id, booking_ref, amount_cents, currency, method, status, idempotency_key, synthetic) VALUES ($1, $2, 100, 'USD', 'cash', 'succeeded', 'SYNTH-k9', true)`},
+		} {
+			if err := try(ctx, tx, bad.sql, tenantA, lease); sqlState(err) != "23514" {
+				t.Errorf("%s: err = %v, want check violation", bad.label, err)
+			}
+		}
+
+		if err := try(ctx, tx,
+			`INSERT INTO payments (id, tenant_id, customer_ref, booking_ref, amount_cents, currency, method, status, processor, processor_ref, idempotency_key, synthetic)
 			 VALUES ($1, $2, $3, $4, 15000, 'USD', 'card', 'succeeded', 'fake', 'SYNTH-fake-ch-1', 'SYNTH-k1', true)`,
 			paymentID, tenantA, client, appt); err != nil {
 			t.Fatalf("insert payment: %v", err)
 		}
 		if err := try(ctx, tx,
-			`INSERT INTO payments (tenant_id, client_ref, amount_cents, currency, method, status, idempotency_key, synthetic)
+			`INSERT INTO payments (tenant_id, customer_ref, amount_cents, currency, method, status, idempotency_key, synthetic)
 			 VALUES ($1, $2, 100, 'USD', 'cash', 'succeeded', 'SYNTH-k1', true)`,
 			tenantA, client); sqlState(err) != "23505" {
 			t.Errorf("reused idempotency key: err = %v, want unique violation", err)
@@ -299,7 +327,7 @@ func TestPaymentsRowsConstraintsAndGrants(t *testing.T) {
 			t.Errorf("UPDATE payment_refunds as newmill_app: err = %v, want insufficient privilege", err)
 		}
 		if err := try(ctx, tx,
-			`INSERT INTO charges (tenant_id, client_ref, kind, amount_cents, currency, synthetic) VALUES ($1, $2, 'no_show_fee', 100, 'USD', true)`,
+			`INSERT INTO charges (tenant_id, customer_ref, kind, amount_cents, currency, synthetic) VALUES ($1, $2, 'no_show_fee', 100, 'USD', true)`,
 			tenantB, client); sqlState(err) != "42501" {
 			t.Errorf("insert for another tenant: err = %v, want row security violation", err)
 		}
@@ -326,8 +354,8 @@ func TestPaymentsRowsConstraintsAndGrants(t *testing.T) {
 		).Scan(&charges, &payments, &refunds); err != nil {
 			t.Fatal(err)
 		}
-		if charges != 3 || payments != 1 || refunds != 1 {
-			t.Errorf("tenant A sees %d charges, %d payments, %d refunds; want 3, 1, 1", charges, payments, refunds)
+		if charges != 5 || payments != 1 || refunds != 1 {
+			t.Errorf("tenant A sees %d charges, %d payments, %d refunds; want 5, 1, 1", charges, payments, refunds)
 		}
 	})
 }

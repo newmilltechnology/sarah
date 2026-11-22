@@ -113,12 +113,12 @@ func setup(ctx context.Context, t *testing.T) env {
 }
 
 func charge(t *testing.T, tenantID, client, appt string, kind payments.ChargeKind, cents int64) payments.Charge {
-	return payments.Charge{ID: uuid(t), TenantID: tenantID, ClientRef: client, AppointmentRef: appt, Kind: kind,
+	return payments.Charge{ID: uuid(t), TenantID: tenantID, CustomerRef: client, BookingRef: appt, Kind: kind,
 		Amount: payments.Dollars(cents), Synthetic: true, CreatedAt: synthAt}
 }
 
 func payment(t *testing.T, tenantID, client string, method payments.Method, status payments.PaymentStatus, cents int64) payments.Payment {
-	return payments.Payment{ID: uuid(t), TenantID: tenantID, ClientRef: client, Amount: payments.Dollars(cents),
+	return payments.Payment{ID: uuid(t), TenantID: tenantID, CustomerRef: client, Amount: payments.Dollars(cents),
 		Method: method, Status: status, IdempotencyKey: uuid(t), Refunded: payments.Dollars(0), Synthetic: true,
 		CreatedAt: synthAt, UpdatedAt: synthAt}
 }
@@ -128,7 +128,7 @@ func TestChargesLive(t *testing.T) {
 	e := setup(ctx, t)
 	s := e.store
 	client, appt := uuid(t), uuid(t)
-	c := charge(t, e.tenantA, client, appt, payments.SessionFee, 16000)
+	c := charge(t, e.tenantA, client, appt, payments.BookingFee, 16000)
 	if err := s.InsertCharge(ctx, c, ""); err != nil {
 		t.Fatalf("InsertCharge: %v", err)
 	}
@@ -136,7 +136,7 @@ func TestChargesLive(t *testing.T) {
 	if err != nil || got != c {
 		t.Fatalf("GetCharge = %+v, %v; want %+v", got, err, c)
 	}
-	if err := s.InsertCharge(ctx, charge(t, e.tenantA, client, appt, payments.SessionFee, 16000), ""); !errors.Is(err, paysvc.ErrDuplicate) {
+	if err := s.InsertCharge(ctx, charge(t, e.tenantA, client, appt, payments.BookingFee, 16000), ""); !errors.Is(err, paysvc.ErrDuplicate) {
 		t.Errorf("second session fee err = %v, want duplicate", err)
 	}
 	if err := s.InsertCharge(ctx, c, ""); !errors.Is(err, paysvc.ErrDuplicate) {
@@ -158,23 +158,23 @@ func TestChargesLive(t *testing.T) {
 	if !got.Voided || got.VoidedAt == nil || !got.VoidedAt.Equal(synthAt.Add(time.Hour)) {
 		t.Errorf("voided charge read back as %+v", got)
 	}
-	if err := s.InsertCharge(ctx, charge(t, e.tenantA, client, appt, payments.SessionFee, 15000), e.userA); err != nil {
+	if err := s.InsertCharge(ctx, charge(t, e.tenantA, client, appt, payments.BookingFee, 15000), e.userA); err != nil {
 		t.Errorf("new fee after void: %v", err)
 	}
 	adj := charge(t, e.tenantA, client, "", payments.Adjustment, -500)
 	if err := s.InsertCharge(ctx, adj, e.userA); err != nil {
 		t.Errorf("adjustment: %v", err)
 	}
-	bad := charge(t, e.tenantA, client, "", payments.SessionFee, 100)
+	bad := charge(t, e.tenantA, client, "", payments.BookingFee, 100)
 	bad.ID = "SYNTH-not-a-uuid"
 	if err := s.InsertCharge(ctx, bad, ""); !errors.Is(err, ErrInvalid) {
 		t.Errorf("bad id err = %v", err)
 	}
-	cs, ps, err := s.ListForClient(ctx, e.tenantA, client)
+	cs, ps, err := s.ListForCustomer(ctx, e.tenantA, client)
 	if err != nil || len(cs) != 3 || len(ps) != 0 {
-		t.Errorf("ListForClient = %d charges, %d payments, %v", len(cs), len(ps), err)
+		t.Errorf("ListForCustomer = %d charges, %d payments, %v", len(cs), len(ps), err)
 	}
-	if cs, _, _ := s.ListForClient(ctx, e.tenantB, client); len(cs) != 0 {
+	if cs, _, _ := s.ListForCustomer(ctx, e.tenantB, client); len(cs) != 0 {
 		t.Error("other tenant listed this tenant's charges")
 	}
 }
@@ -239,9 +239,9 @@ func TestPaymentsAndRefundsLive(t *testing.T) {
 	if err := s.InsertPayment(ctx, cash, "", ""); err != nil {
 		t.Fatalf("cash InsertPayment: %v", err)
 	}
-	_, ps, err := s.ListForClient(ctx, e.tenantA, client)
+	_, ps, err := s.ListForCustomer(ctx, e.tenantA, client)
 	if err != nil || len(ps) != 2 {
-		t.Errorf("ListForClient payments = %d, %v", len(ps), err)
+		t.Errorf("ListForCustomer payments = %d, %v", len(ps), err)
 	}
 }
 

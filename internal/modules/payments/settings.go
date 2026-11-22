@@ -16,10 +16,10 @@ const (
 	KeyNoShowFee      = "payments.no_show_fee_cents"
 )
 
-// MaxFeeCents is the largest fee a clinic may set: USD 10,000.00.
+// MaxFeeCents is the largest fee a business may set: USD 10,000.00.
 const MaxFeeCents = 1000000
 
-// Config is one clinic's payments settings, read from the core.
+// Config is one business's payments settings, read from the core.
 type Config struct {
 	Enabled        bool
 	ChargeAttended bool
@@ -27,8 +27,8 @@ type Config struct {
 	NoShowFee      Money
 }
 
-// DefaultConfig returns the settings of a clinic that has set nothing:
-// payments off, no session charge and both fees USD 0.
+// DefaultConfig returns the settings of a business that has set nothing:
+// payments off, no booking charge and both fees USD 0.
 func DefaultConfig() Config {
 	return Config{LateCancelFee: Dollars(0), NoShowFee: Dollars(0)}
 }
@@ -53,21 +53,21 @@ func Settings() []settings.Def {
 		{
 			Key:     KeyEnabled,
 			Label:   "Take payments",
-			Help:    "Turns the payments module on for this clinic: charges, payments and fees.",
+			Help:    "Turns the payments module on for this business: charges, payments and fees.",
 			Kind:    settings.Bool,
 			Default: "false",
 		},
 		{
 			Key:     KeyChargeAttended,
-			Label:   "Charge the session price when an appointment is attended",
-			Help:    "Adds the session price from the clinic's fee schedule to the client's balance when an appointment is marked attended.",
+			Label:   "Charge the booking price when a booking is attended",
+			Help:    "Adds the price of the booking's type to the customer's balance when the booking is marked attended.",
 			Kind:    settings.Bool,
 			Default: "false",
 		},
 		{
 			Key:     KeyLateCancelFee,
 			Label:   "Late cancellation fee (cents)",
-			Help:    "Added to the client's balance when an appointment is cancelled inside the cancellation window. 0 means no fee.",
+			Help:    "Added to the customer's balance when a booking is cancelled inside the cancellation window. 0 means no fee.",
 			Kind:    settings.Int,
 			Default: "0",
 			Min:     0,
@@ -76,7 +76,7 @@ func Settings() []settings.Def {
 		{
 			Key:     KeyNoShowFee,
 			Label:   "No-show fee (cents)",
-			Help:    "Added to the client's balance when a client misses an appointment. 0 means no fee.",
+			Help:    "Added to the customer's balance when a customer misses a booking. 0 means no fee.",
 			Kind:    settings.Int,
 			Default: "0",
 			Min:     0,
@@ -85,7 +85,7 @@ func Settings() []settings.Def {
 	}
 }
 
-// LoadConfig reads one clinic's payments settings through the core.
+// LoadConfig reads one business's payments settings through the core.
 func LoadConfig(ctx context.Context, s *settings.Settings, tenantID string) (Config, error) {
 	out := DefaultConfig()
 	var err error
