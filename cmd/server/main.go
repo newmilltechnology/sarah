@@ -103,10 +103,12 @@ func run(ctx context.Context, opts options) error {
 		"action", "outcome", "code",
 	))
 
-	deps, err := serverwire.DepsFor(pool, cfg.FieldKey, logger, assembly())
+	mods := assembly()
+	wired, err := serverwire.Wire(pool, cfg.FieldKey, logger, mods)
 	if err != nil {
 		return err
 	}
+	deps := wired.Deps
 	profile, err := build.Parse(m["NEWMILL_BUILD"])
 	if err != nil {
 		return errors.New("NEWMILL_BUILD must be clinic or property")
@@ -131,8 +133,8 @@ func run(ctx context.Context, opts options) error {
 	// The portal listener carries the portal module's pages; a build
 	// without the portal module has none.
 	var portalSrv *http.Server
-	if module.Has(assembly(), "portal") {
-		portalSrv, err = portalListener(ctx, m, pool, &deps, cfg.FieldKey)
+	if module.Has(mods, "portal") {
+		portalSrv, err = portalListener(ctx, m, pool, wired, &deps, cfg.FieldKey)
 		if err != nil {
 			return errors.New("portal")
 		}
@@ -141,7 +143,7 @@ func run(ctx context.Context, opts options) error {
 		go servePortal(ctx, portalSrv, opts.Certs)
 		fmt.Printf("portal listening on %s\n", portalSrv.Addr)
 	}
-	server.RunJobs(ctx, deps, serverwire.JobsFor(pool, deps, assembly()), m[envClinicID])
+	server.RunJobs(ctx, deps, wired.Jobs(deps), m[envClinicID])
 
 	srv := &http.Server{
 		Addr:              opts.Addr,

@@ -24,10 +24,10 @@ func TestPropertySendJob(t *testing.T) {
 		}
 		return n
 	}
-	if count(Jobs(nil, server.Deps{})) != 0 {
+	if count(testJobs(server.Deps{})) != 0 {
 		t.Error("send job in a clinic build")
 	}
-	if count(Jobs(nil, server.Deps{Build: build.Property})) != 1 {
+	if count(testJobs(server.Deps{Build: build.Property})) != 1 {
 		t.Error("send job not once in a property build")
 	}
 }

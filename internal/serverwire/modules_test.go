@@ -7,6 +7,7 @@ import (
 	"newmill-platform/internal/allmigrations"
 	"newmill-platform/internal/migrate"
 	"newmill-platform/internal/module"
+	"newmill-platform/internal/server"
 	"newmill-platform/internal/settings"
 	coremigrations "newmill-platform/server/migrations"
 )
@@ -62,4 +63,10 @@ func TestAssemblies(t *testing.T) {
 	if got, core := versions(t, neutral), versions(t, coremigrations.FS); len(got) != len(core) {
 		t.Errorf("the neutral build migrates %d versions, the core has %d", len(got), len(core))
 	}
+}
+
+// testJobs is the jobs of the build that carries every module, without a
+// database: modules whose services are missing give jobs that do nothing.
+func testJobs(deps server.Deps) []server.Job {
+	return (&Wired{ctx: &module.Context{}, mods: All()}).Jobs(deps)
 }

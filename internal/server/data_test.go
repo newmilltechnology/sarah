@@ -14,9 +14,11 @@ import (
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/careteam"
 	"newmill-platform/internal/identity/session"
+	"newmill-platform/internal/modules/clientrecord/clienthttp"
 	"newmill-platform/internal/modules/clientrecord/clientsvc"
 	"newmill-platform/internal/modules/clientrecord/notes"
 	"newmill-platform/internal/modules/scheduling"
+	"newmill-platform/internal/modules/scheduling/schedhttp"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/tenants"
 )
@@ -82,12 +84,21 @@ func newDataFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The client record and scheduling are modules: their routes come in
+	// as module routes, as serverwire mounts them.
+	relay := audit.NewRelay(team)
+	var routes []ModuleRoute
+	for _, r := range append(clienthttp.Routes(clienthttp.Deps{Clients: clients, Notes: ns, CareTeam: cts,
+		Kick: func(tenantID string) { _, _ = relay.Run(context.Background(), tenantID) }}),
+		schedhttp.Routes(schedhttp.Deps{Schedule: sched, Types: types{synthTypeID}, Clock: f.clock.Now})...) {
+		routes = append(routes, ModuleRoute{Pattern: r.Pattern, Handler: r.Handler, MaxBody: r.MaxBody})
+	}
 	f.handler = New(Deps{
 		Users: f.users, Sessions: session.NewManager(f.sessions, f.clock.Now), Audit: writer,
 		Tenants: f.tenants, FieldKey: f.fieldKey, Clock: f.clock.Now,
 		Log:   slog.New(slog.NewTextHandler(f.logBuf, nil)),
-		Data:  DataDeps{Clients: clients, Notes: ns, CareTeam: cts, Schedule: sched, ApptTypes: types{synthTypeID}},
-		Relay: audit.NewRelay(team),
+		Data:  DataDeps{Modules: routes},
+		Relay: relay,
 	})
 	return f
 }
@@ -128,13 +139,13 @@ func TestDataRoutesEndToEnd(t *testing.T) {
 	}
 
 	// The admin creates a client and reads it back.
-	rec = call(t, f, http.MethodPost, "/v1/clients", admin, ClientJSON{LegalName: "SYNTH Alder", PreferredName: "SYNTH Al",
+	rec = call(t, f, http.MethodPost, "/v1/clients", admin, clienthttp.ClientJSON{LegalName: "SYNTH Alder", PreferredName: "SYNTH Al",
 		DateOfBirth: "1990-04-02", Email: "synth.alder@example.invalid", ReminderChannels: []string{"email"}})
 	assertStatus(t, rec, http.StatusCreated)
 	clientID := idOf(t, rec)
 	rec = call(t, f, http.MethodGet, "/v1/clients/"+clientID, admin, nil)
 	assertStatus(t, rec, http.StatusOK)
-	var got ClientJSON
+	var got clienthttp.ClientJSON
 	_ = json.Unmarshal(rec.Body.Bytes(), &got)
 	if got.LegalName != "SYNTH Alder" || got.DateOfBirth != "1990-04-02" || !got.Synthetic || got.Status != "active" {
 		t.Fatalf("client = %+v", got)
@@ -226,7 +237,7 @@ func TestDataRoutesNeedAVerifiedSession(t *testing.T) {
 	admin := loginVerified(t, f, tenantID, adminEmail)
 	assertStatus(t, call(t, f, http.MethodGet, "/v1/clients/SYNTH", admin, nil), http.StatusNotFound)
 	assertStatus(t, call(t, f, http.MethodGet, "/v1/appointments?from=x&to=y", admin, nil), http.StatusBadRequest)
-	assertStatus(t, call(t, f, http.MethodPost, "/v1/clients", admin, ClientJSON{LegalName: "SYNTH", DateOfBirth: "02/04/1990"}), http.StatusBadRequest)
+	assertStatus(t, call(t, f, http.MethodPost, "/v1/clients", admin, clienthttp.ClientJSON{LegalName: "SYNTH", DateOfBirth: "02/04/1990"}), http.StatusBadRequest)
 	// The clinic routes are not mounted on a server without the services.
 	plain := newFixture(t)
 	tok := loginVerified(t, plain, tenantID, adminEmail)

@@ -25,8 +25,9 @@ const envPortalAddr = "NEWMILL_PORTAL_ADDR"
 
 // portalListener builds the portal when env turns it on: it adds the
 // portal's staff routes to deps and returns the server for its own listener,
-// or nil when the portal is off.
-func portalListener(ctx context.Context, env map[string]string, pool *pgxpool.Pool, deps *server.Deps, fieldKey []byte) (*http.Server, error) {
+// or nil when the portal is off. wired is the build's module wiring, whose
+// client and scheduling services the portal reuses.
+func portalListener(ctx context.Context, env map[string]string, pool *pgxpool.Pool, wired *serverwire.Wired, deps *server.Deps, fieldKey []byte) (*http.Server, error) {
 	addr := env[envPortalAddr]
 	if addr == "" {
 		return nil, nil
@@ -51,7 +52,7 @@ func portalListener(ctx context.Context, env map[string]string, pool *pgxpool.Po
 			return nil, err
 		}
 	}
-	routes, public, err := serverwire.Portal(pool, deps, "https://"+addr, relay, field, resident)
+	routes, public, err := wired.Portal(pool, deps, "https://"+addr, relay, field, resident)
 	if err != nil {
 		return nil, err
 	}

@@ -79,17 +79,21 @@ func TestModuleRouteBodyLimit(t *testing.T) {
 }
 
 func TestModulePatternRules(t *testing.T) {
-	good := []string{"GET /v1/portal/forms", "POST /v1/portal/clients/{id}/links", "/v1/telehealth/x", "GET /v1/synth-mod/a/b"}
+	// Since plan v2 step 2 the client record and scheduling are modules, so
+	// their segments are open to modules; only the core's own are not.
+	good := []string{"GET /v1/portal/forms", "POST /v1/portal/clients/{id}/links", "/v1/telehealth/x", "GET /v1/synth-mod/a/b",
+		"GET /v1/clients", "GET /v1/clients/{id}/x", "GET /v1/appointments/x", "GET /v1/care-team/x", "GET /v1/appointment-types",
+		"GET /v1/portal", "GET /v1/portal/"}
 	for _, p := range good {
 		if err := checkModulePattern(p); err != nil {
 			t.Errorf("%q refused", p)
 		}
 	}
 	bad := []string{
-		"GET /v1/login/x", "POST /v1/mfa/verify", "GET /v1/admin/x", "GET /v1/clients/{id}/x", "GET /v1/appointments/x",
-		"GET /v1/keys/x", "GET /v1/staff/x", "POST /v1/enroll/x", "GET /v1/care-team/x", "GET /v1/me/x", "POST /v1/logout/x",
-		"GET /v1/appointment-types/x",
-		"GET /v1/portal", "GET /v1/portal/", "GET /v1/", "GET /", "/", "GET /v2/portal/x", "GET /portal/x",
+		"GET /v1/login/x", "POST /v1/mfa/verify", "GET /v1/admin/x", "GET /v1/uploads/x", "POST /v1/uploads",
+		"GET /v1/keys/x", "GET /v1/staff/x", "POST /v1/enroll/x", "GET /v1/me/x", "POST /v1/logout/x",
+
+		"GET /v1/", "GET /", "/", "GET /v2/portal/x", "GET /portal/x",
 		"GET /v1/Portal/x", "GET /v1/../admin/x", "get /v1/portal/x", "GET example.invalid/v1/portal/x", "",
 	}
 	for _, p := range bad {
@@ -97,7 +101,7 @@ func TestModulePatternRules(t *testing.T) {
 			t.Errorf("%q accepted", p)
 		}
 	}
-	for _, p := range []string{"GET /v1/admin/settings", "GET /v1/synthmodule"} {
+	for _, p := range []string{"GET /v1/admin/settings", "GET /v1/staff"} {
 		func() {
 			defer func() {
 				if recover() == nil {
