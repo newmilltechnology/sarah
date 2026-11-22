@@ -7,6 +7,7 @@ import (
 
 // LinkStore keeps links. Every method is scoped to one clinic: a link of
 // another clinic is ErrNotFound.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 type LinkStore interface {
 	// InsertLink saves a link that passes CheckLink.
 	InsertLink(ctx context.Context, l Link) error
@@ -33,6 +34,7 @@ type LinkStore interface {
 }
 
 // FormStore keeps form definitions. A saved form never changes.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 type FormStore interface {
 	// InsertForm saves a form that passes CheckForm. A second form with the
 	// same clinic, name and version, or the same id, is ErrDuplicate.
@@ -44,6 +46,7 @@ type FormStore interface {
 }
 
 // SubmissionStore keeps submissions, sealed.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 type SubmissionStore interface {
 	// Submit uses the submission's link at SubmittedAt and saves the
 	// submission, all or nothing. The link must be the clinic's, for the
@@ -62,9 +65,9 @@ type SubmissionStore interface {
 type BookingStore interface {
 	// InsertBookingRequest saves a request that passes CheckBookingRequest.
 	InsertBookingRequest(ctx context.Context, b BookingRequest) error
-	// BookingRequestByID returns the clinic's request.
+	// BookingRequestByID returns the business's request.
 	BookingRequestByID(ctx context.Context, tenantID, id string) (BookingRequest, error)
-	// BookingRequests returns the clinic's requests with status, oldest
+	// BookingRequests returns the business's requests with status, oldest
 	// first; an empty status returns all of them.
 	BookingRequests(ctx context.Context, tenantID, status string) ([]BookingRequest, error)
 	// DecideBookingRequest moves a pending request to confirmed or

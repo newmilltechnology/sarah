@@ -17,26 +17,27 @@ import (
 // Catalog is the part of the Scheduling catalog the booking page reads
 // (catalogpg).
 type Catalog interface {
-	ScheduleFor(ctx context.Context, tenantID, clinicianID string) (scheduling.Schedule, bool, error)
+	ScheduleFor(ctx context.Context, tenantID, staffID string) (scheduling.Schedule, bool, error)
 	AppointmentTypes(ctx context.Context, tenantID string) ([]scheduling.AppointmentType, error)
 }
 
 // Free is the Scheduling slots finder (slots.Finder).
 type Free interface {
-	Free(ctx context.Context, tenantID, clinicianID string, loc *time.Location, from, to time.Time, length, step time.Duration) ([]availability.Interval, error)
+	Free(ctx context.Context, tenantID, staffID string, loc *time.Location, from, to time.Time, length, step time.Duration) ([]availability.Interval, error)
 }
 
 // Limits of the public booking page.
 const (
-	// OpeningStep is the grid openings start on, in the clinic's time.
+	// OpeningStep is the grid openings start on, in the staff member's time.
 	OpeningStep = 30 * time.Minute
 	// MaxOpenings is the most openings one page lists.
 	MaxOpenings = 60
 )
 
-// Openings lists a clinic's free slots for the public booking page: every
-// enabled clinician with a schedule, for every appointment type, from the
-// Scheduling module's slots finder, which reads free and busy time only.
+// Openings lists a business's free slots for the public booking page: every
+// enabled staff member who takes appointments and has a schedule, for every
+// appointment type, from the Scheduling module's slots finder, which reads
+// free and busy time only.
 type Openings struct {
 	Staff   users.Lister
 	Catalog Catalog
@@ -61,6 +62,8 @@ func (o Openings) Openings(ctx context.Context, tenantID string, from, to time.T
 	}
 	var out []portal.Opening
 	for _, u := range staff {
+		// The core's role for staff who take appointments is still named
+		// clinician; the core and scheduling threads rename it (plan v2 step 4).
 		if u.Role != authz.RoleClinician || u.DisabledAt != nil {
 			continue
 		}
@@ -88,7 +91,7 @@ func (o Openings) Openings(ctx context.Context, tenantID string, from, to time.T
 				if iv.Start.Before(from) || !iv.Start.Before(to) {
 					continue
 				}
-				out = append(out, portal.Opening{ClinicianID: u.ID, ClinicianName: u.DisplayName, TypeID: typ.ID,
+				out = append(out, portal.Opening{StaffID: u.ID, StaffName: u.DisplayName, TypeID: typ.ID,
 					TypeName: typ.Name, Start: iv.Start, End: iv.End, Location: loc})
 			}
 		}
@@ -110,7 +113,7 @@ type Booker struct {
 var _ portal.Booker = Booker{}
 
 // Book implements portal.Booker.
-func (b Booker) Book(ctx context.Context, a authz.Actor, r portal.BookingRequest, clientID, apptID string) error {
+func (b Booker) Book(ctx context.Context, a authz.Actor, r portal.BookingRequest, customerID, apptID string) error {
 	if b.Schedule == nil {
 		return portal.ErrInternal
 	}
@@ -118,8 +121,10 @@ func (b Booker) Book(ctx context.Context, a authz.Actor, r portal.BookingRequest
 	if b.Clock != nil {
 		now = b.Clock()
 	}
+	// ClinicianID and ClientRef are Scheduling's own names until its neutral
+	// split (plan v2 step 4).
 	_, err := b.Schedule.Book(ctx, a, scheduling.Appointment{
-		ID: apptID, TenantID: a.TenantID, ClinicianID: r.ClinicianID, ClientRef: clientID, TypeID: r.AppointmentTypeID,
+		ID: apptID, TenantID: a.TenantID, ClinicianID: r.StaffID, ClientRef: customerID, TypeID: r.AppointmentTypeID,
 		Start: r.Start, End: r.End, Status: scheduling.Booked, Synthetic: true, CreatedAt: now, UpdatedAt: now,
 	})
 	switch {

@@ -1,14 +1,14 @@
 // Package portalpg implements portal.Store on PostgreSQL, over the Portal
-// module's tables (migrations 8001 to 8004).
+// module's tables (migrations 8001 to 8005).
 //
 // Answers and requesters are sealed with the field key before they leave the
 // process and opened after they are read (internal/fieldcrypt, AES-GCM),
-// bound to their clinic and row, so a sealed value moved to another row does
+// bound to their tenant and row, so a sealed value moved to another row does
 // not open. Every method checks its input before any query, runs inside
 // tenancy.WithTenant, filters by tenant_id as well as row level security,
 // and passes values only as bind parameters. A foreign key check bypasses
 // row level security, so every reference to another row (a form, a link, a
-// clinician) is also checked explicitly within the clinic. Using a link and
+// staff member) is also checked explicitly within the tenant. Using a link and
 // deciding a request are single conditional UPDATEs, so two callers racing
 // for the same row cannot both win. Nothing deletes a row.
 package portalpg
@@ -80,12 +80,12 @@ const (
 	submissionCols   = `id::text, link_id::text, client_id::text, form_id::text, form_version, answers_enc, submitted_at, synthetic`
 	submissionSQL    = `SELECT ` + submissionCols + ` FROM portal_submissions WHERE tenant_id = $1 AND id = $2`
 	submissionsSQL   = `SELECT ` + submissionCols + ` FROM portal_submissions WHERE tenant_id = $1 AND client_id = $2 ORDER BY submitted_at, id`
-	clinicianOKSQL   = `SELECT EXISTS (SELECT 1 FROM users WHERE tenant_id = $1 AND id = $2)`
+	staffOKSQL       = `SELECT EXISTS (SELECT 1 FROM users WHERE tenant_id = $1 AND id = $2)`
 	insertBookingSQL = `INSERT INTO portal_booking_requests
-		(id, tenant_id, clinician_id, appointment_type_id, starts_at, ends_at, requester_name_enc, requester_contact_enc,
+		(id, tenant_id, staff_id, appointment_type_id, starts_at, ends_at, requester_name_enc, requester_contact_enc,
 		 status, created_at, synthetic)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`
-	bookingCols = `id::text, clinician_id::text, appointment_type_id::text, starts_at, ends_at,
+	bookingCols = `id::text, staff_id::text, appointment_type_id::text, starts_at, ends_at,
 		requester_name_enc, requester_contact_enc, status, created_at, decided_by::text, decided_at, appointment_id::text, synthetic`
 	bookingSQL  = `SELECT ` + bookingCols + ` FROM portal_booking_requests WHERE tenant_id = $1 AND id = $2`
 	bookingsSQL = `SELECT ` + bookingCols + ` FROM portal_booking_requests
@@ -397,8 +397,8 @@ func (s *Store) SubmissionsForClient(ctx context.Context, tenantID, clientID str
 	return out, nil
 }
 
-// InsertBookingRequest implements portal.BookingStore. A clinician the
-// clinic does not have is ErrNotFound.
+// InsertBookingRequest implements portal.BookingStore. A staff member the
+// business does not have is ErrNotFound.
 func (s *Store) InsertBookingRequest(ctx context.Context, b portal.BookingRequest) error {
 	b, err := portal.CheckBookingRequest(b)
 	if err != nil {
@@ -410,13 +410,13 @@ func (s *Store) InsertBookingRequest(ctx context.Context, b portal.BookingReques
 	}
 	err = tenancy.WithTenant(ctx, s.pool, b.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var ok bool
-		if err := tx.QueryRow(ctx, clinicianOKSQL, b.TenantID, b.ClinicianID).Scan(&ok); err != nil {
+		if err := tx.QueryRow(ctx, staffOKSQL, b.TenantID, b.StaffID).Scan(&ok); err != nil {
 			return err
 		}
 		if !ok {
 			return portal.ErrNotFound
 		}
-		_, err := tx.Exec(ctx, insertBookingSQL, b.ID, b.TenantID, b.ClinicianID, b.AppointmentTypeID, b.Start, b.End,
+		_, err := tx.Exec(ctx, insertBookingSQL, b.ID, b.TenantID, b.StaffID, b.AppointmentTypeID, b.Start, b.End,
 			name, contact, b.Status, b.CreatedAt, b.Synthetic)
 		return err
 	})
@@ -430,7 +430,7 @@ func (s *Store) scanBooking(row pgx.Row, tenantID string) (portal.BookingRequest
 		decidedBy     *string
 		apptID        *string
 	)
-	if err := row.Scan(&b.ID, &b.ClinicianID, &b.AppointmentTypeID, &b.Start, &b.End, &name, &contact,
+	if err := row.Scan(&b.ID, &b.StaffID, &b.AppointmentTypeID, &b.Start, &b.End, &name, &contact,
 		&b.Status, &b.CreatedAt, &decidedBy, &b.DecidedAt, &apptID, &b.Synthetic); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return portal.BookingRequest{}, portal.ErrNotFound

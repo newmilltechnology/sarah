@@ -1,5 +1,5 @@
 // Package paysvc is the payments module's service: it records fees from
-// appointment outcomes, takes payments through a processor, voids charges,
+// booking outcomes and charges posted by other modules, takes payments through a processor, voids charges,
 // refunds payments and shows a client's ledger, each behind the core's
 // decision (internal/guard) and audited by id only.
 package paysvc
@@ -25,8 +25,9 @@ var (
 // Store keeps charges, payments and refunds. Every call names its tenant,
 // and an implementation never returns another tenant's rows.
 type Store interface {
-	// InsertCharge saves c. A second non-voided fee of the same kind for
-	// the same appointment is ErrDuplicate.
+	// InsertCharge saves c. A second non-voided charge of the same kind for
+	// the same booking, or for the same account (else customer) and
+	// period, is ErrDuplicate.
 	InsertCharge(ctx context.Context, c payments.Charge, by string) error
 	// GetCharge returns one charge, or ErrNotFound.
 	GetCharge(ctx context.Context, tenantID, chargeID string) (payments.Charge, error)
@@ -46,8 +47,12 @@ type Store interface {
 	// payment and moves its status, all at once. ErrNotFound,
 	// ErrNotRefundable or ErrRefundTooLarge.
 	AddRefund(ctx context.Context, r Refund) (payments.Payment, error)
-	// ListForClient returns a client's charges and payments, oldest first.
-	ListForClient(ctx context.Context, tenantID, clientID string) ([]payments.Charge, []payments.Payment, error)
+	// ListForCustomer returns a customer's charges and payments that are on
+	// no account, oldest first.
+	ListForCustomer(ctx context.Context, tenantID, customerID string) ([]payments.Charge, []payments.Payment, error)
+	// ListForAccount returns an account's charges and payments, oldest
+	// first.
+	ListForAccount(ctx context.Context, tenantID, accountID string) ([]payments.Charge, []payments.Payment, error)
 }
 
 // Refund is one refund as the store records it.

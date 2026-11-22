@@ -11,15 +11,15 @@ import (
 	"newmill-platform/internal/modules/portal/portalweb"
 )
 
-// BookPrefix is where the public booking pages live: /portal/book/{clinic}.
+// BookPrefix is where the public booking pages live: /portal/book/{tenant}.
 const BookPrefix = "/portal/book/"
 
 // Booking page limits.
 const (
 	// BookRatePerMinutePerIP is the booking section's per-IP limit.
 	BookRatePerMinutePerIP = 20
-	// bookPostsPerClinic bounds the requests one clinic takes a minute.
-	bookPostsPerClinic = 30
+	// bookPostsPerTenant bounds the requests one business takes a minute.
+	bookPostsPerTenant = 30
 	bookBodyBytes      = 16 << 10
 	// BookingWindow is how far ahead the page offers openings.
 	BookingWindow = 14 * 24 * time.Hour
@@ -27,13 +27,13 @@ const (
 	bookingLead = 24 * time.Hour
 )
 
-// Book serves the public booking pages. A page exists only for a clinic
+// Book serves the public booking pages. A page exists only for a business
 // with the portal and self-booking on; every other path is 404.
 type Book struct {
 	svc         *portal.Service
 	openings    portal.Openings
 	clock       func() time.Time
-	clinicLimit *portalweb.Limiter
+	tenantLimit *portalweb.Limiter
 }
 
 // NewBook returns the booking pages over svc and openings. clock nil is
@@ -42,7 +42,7 @@ func NewBook(svc *portal.Service, openings portal.Openings, clock func() time.Ti
 	if clock == nil {
 		clock = time.Now
 	}
-	return &Book{svc: svc, openings: openings, clock: clock, clinicLimit: portalweb.NewLimiter(bookPostsPerClinic, clock)}
+	return &Book{svc: svc, openings: openings, clock: clock, tenantLimit: portalweb.NewLimiter(bookPostsPerTenant, clock)}
 }
 
 // BookSection returns the booking pages as a section to mount.
@@ -75,7 +75,7 @@ type openingView struct {
 	Checked bool
 }
 
-// bookForm is what the client typed, kept when the page comes back.
+// bookForm is what the requester typed, kept when the page comes back.
 type bookForm struct {
 	Choice  string
 	Name    string
@@ -89,9 +89,9 @@ type bookView struct {
 	bookForm
 }
 
-// openingValue names an opening in the form: clinician, type and start.
+// openingValue names an opening in the form: staff member, type and start.
 func openingValue(o portal.Opening) string {
-	return o.ClinicianID + "." + o.TypeID + "." + strconv.FormatInt(o.Start.Unix(), 10)
+	return o.StaffID + "." + o.TypeID + "." + strconv.FormatInt(o.Start.Unix(), 10)
 }
 
 func openingLabel(o portal.Opening) string {
@@ -99,7 +99,7 @@ func openingLabel(o portal.Opening) string {
 	if loc == nil {
 		loc = time.UTC
 	}
-	return o.Start.In(loc).Format("Mon 2 Jan, 3:04 PM") + " (" + loc.String() + ") · " + o.TypeName + " with " + o.ClinicianName
+	return o.Start.In(loc).Format("Mon 2 Jan, 3:04 PM") + " (" + loc.String() + ") · " + o.TypeName + " with " + o.StaffName
 }
 
 func (h *Book) window() (time.Time, time.Time) {
@@ -124,7 +124,7 @@ func (h *Book) page(w http.ResponseWriter, r *http.Request, tenantID string, sta
 
 func (h *Book) post(w http.ResponseWriter, r *http.Request, tenantID string) {
 	ctx := r.Context()
-	if !h.clinicLimit.Allow(tenantID) {
+	if !h.tenantLimit.Allow(tenantID) {
 		portalweb.TooMany(w)
 		return
 	}
@@ -140,7 +140,7 @@ func (h *Book) post(w http.ResponseWriter, r *http.Request, tenantID string) {
 	}
 	f := bookForm{Choice: r.PostForm.Get("opening"), Name: strings.TrimSpace(r.PostForm.Get("name")),
 		Contact: strings.TrimSpace(r.PostForm.Get("contact"))}
-	clinician, typeID, start, ok := parseOpening(f.Choice)
+	staffID, typeID, start, ok := parseOpening(f.Choice)
 	if !ok {
 		f.Problem = "Pick one of the open times."
 		h.page(w, r, tenantID, http.StatusUnprocessableEntity, csrf, f)
@@ -156,7 +156,7 @@ func (h *Book) post(w http.ResponseWriter, r *http.Request, tenantID string) {
 			return
 		}
 		for i := range list {
-			if list[i].ClinicianID == clinician && list[i].TypeID == typeID && list[i].Start.Equal(start) {
+			if list[i].StaffID == staffID && list[i].TypeID == typeID && list[i].Start.Equal(start) {
 				chosen = &list[i]
 				break
 			}
@@ -168,14 +168,14 @@ func (h *Book) post(w http.ResponseWriter, r *http.Request, tenantID string) {
 		return
 	}
 	_, err := h.svc.RequestBooking(ctx, tenantID, portal.BookingRequest{
-		ClinicianID: chosen.ClinicianID, AppointmentTypeID: chosen.TypeID, Start: chosen.Start, End: chosen.End,
+		StaffID: chosen.StaffID, AppointmentTypeID: chosen.TypeID, Start: chosen.Start, End: chosen.End,
 		RequesterName: f.Name, RequesterContact: f.Contact,
 	})
 	switch {
 	case err == nil:
 		render(w, http.StatusOK, "Request sent", "booked", nil)
 	case err == portal.ErrBadRequest:
-		f.Problem = "Enter your name and a phone number or email the clinic can reach you at."
+		f.Problem = "Enter your name and a phone number or email we can reach you at."
 		h.page(w, r, tenantID, http.StatusUnprocessableEntity, csrf, f)
 	case err == portal.ErrMissing:
 		portalweb.NotFound(w)
@@ -185,7 +185,7 @@ func (h *Book) post(w http.ResponseWriter, r *http.Request, tenantID string) {
 }
 
 // parseOpening reads an opening value.
-func parseOpening(v string) (clinician, typeID string, start time.Time, ok bool) {
+func parseOpening(v string) (staffID, typeID string, start time.Time, ok bool) {
 	parts := strings.Split(v, ".")
 	if len(parts) != 3 || !ids.IsUUID(parts[0]) || !ids.IsUUID(parts[1]) {
 		return "", "", time.Time{}, false

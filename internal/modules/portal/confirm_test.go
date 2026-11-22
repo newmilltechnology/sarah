@@ -17,12 +17,12 @@ import (
 type fakeBooker struct {
 	mu        sync.Mutex
 	err       error
-	booked    map[string]string // appointment id -> client id
+	booked    map[string]string // appointment id -> customer id
 	cancelled []string
 	onBook    func()
 }
 
-func (f *fakeBooker) Book(_ context.Context, _ authz.Actor, _ portal.BookingRequest, clientID, apptID string) error {
+func (f *fakeBooker) Book(_ context.Context, _ authz.Actor, _ portal.BookingRequest, customerID, apptID string) error {
 	if f.onBook != nil {
 		f.onBook()
 	}
@@ -31,7 +31,7 @@ func (f *fakeBooker) Book(_ context.Context, _ authz.Actor, _ portal.BookingRequ
 	if f.err != nil {
 		return f.err
 	}
-	f.booked[apptID] = clientID
+	f.booked[apptID] = customerID
 	return nil
 }
 
@@ -95,7 +95,7 @@ func TestConfirmSlotTakenStaysPending(t *testing.T) {
 	if o := e.outcomes(e.tenant, portal.AuditBookingDecided); count(o, portal.OutcomeSlotTaken) != 1 {
 		t.Fatalf("audit %v", o)
 	}
-	// The clinic can still decline it.
+	// The business can still decline it.
 	if err := svc.DeclineBooking(ctx, e.staff, b.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestConfirmSlotTakenStaysPending(t *testing.T) {
 	_, svc2, fb2, b2 := confirmEnv(t)
 	fb2.err = portal.ErrBadRequest
 	if _, err := svc2.ConfirmBooking(ctx, e.staff, b2.ID, e.client); err == nil {
-		t.Fatal("unbookable client confirmed")
+		t.Fatal("unbookable customer confirmed")
 	}
 	fb2.err = errors.New("SYNTH down")
 	if _, err := svc2.ConfirmBooking(ctx, e.staff, b2.ID, e.client); err == nil {
@@ -132,7 +132,7 @@ func TestConfirmDenials(t *testing.T) {
 	e, svc, _, b := confirmEnv(t)
 	ctx := context.Background()
 	if _, err := svc.ConfirmBooking(ctx, e.staff, b.ID, "SYNTH-not-a-uuid"); !errors.Is(err, portal.ErrBadRequest) {
-		t.Fatalf("bad client: %v", err)
+		t.Fatalf("bad customer: %v", err)
 	}
 	e.gate.allow[portal.OpDecideBooking] = false
 	if _, err := svc.ConfirmBooking(ctx, e.staff, b.ID, e.client); err != portal.ErrForbidden {

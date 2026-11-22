@@ -62,11 +62,11 @@ func (p *portalFake) PortalSubmission(ctx context.Context, id string) (coreclien
 }
 func (p *portalFake) PortalBookingRequests(ctx context.Context, status string) ([]coreclient.PortalBookingRequest, error) {
 	start := time.Date(2026, 11, 25, 15, 0, 0, 0, time.UTC)
-	return []coreclient.PortalBookingRequest{{ID: fakeRequest, ClinicianID: fakeClinician, AppointmentTypeID: fakeType, Start: start, End: start.Add(50 * time.Minute),
+	return []coreclient.PortalBookingRequest{{ID: fakeRequest, StaffID: fakeClinician, AppointmentTypeID: fakeType, Start: start, End: start.Add(50 * time.Minute),
 		RequesterName: "SYNTH Requester", RequesterContact: "SYNTH-requester@example.invalid", Status: "pending"}}, nil
 }
-func (p *portalFake) ConfirmPortalBooking(ctx context.Context, id, clientID string) (coreclient.PortalBookingRequest, error) {
-	p.log("confirm:" + id + ":" + clientID)
+func (p *portalFake) ConfirmPortalBooking(ctx context.Context, id, customerID string) (coreclient.PortalBookingRequest, error) {
+	p.log("confirm:" + id + ":" + customerID)
 	return coreclient.PortalBookingRequest{}, p.confirmErr
 }
 func (p *portalFake) DeclinePortalBooking(ctx context.Context, id string) error {
@@ -223,7 +223,7 @@ func TestPortalMadeLinkShownOnce(t *testing.T) {
 func TestPortalBookingDecisions(t *testing.T) {
 	h, p := signedInPortal(t, "admin")
 	p.confirmErr = &coreclient.APIError{Status: 409, Code: "invalid"}
-	rec := send(h, http.MethodPost, "/portal/bookings/"+fakeRequest+"/confirm", url.Values{"client_id": {fakeClient}})
+	rec := send(h, http.MethodPost, "/portal/bookings/"+fakeRequest+"/confirm", url.Values{"customer_id": {fakeClient}})
 	if loc := rec.Header().Get("Location"); loc != "/portal?error=slot" {
 		t.Fatalf("slot taken went to %q", loc)
 	}
@@ -232,11 +232,11 @@ func TestPortalBookingDecisions(t *testing.T) {
 		t.Fatal("the 409 is not shown clearly")
 	}
 	p.confirmErr = &coreclient.APIError{Status: 400, Code: "invalid"}
-	if loc := send(h, http.MethodPost, "/portal/bookings/"+fakeRequest+"/confirm", url.Values{"client_id": {fakeClient}}).Header().Get("Location"); loc != "/portal?error=client" {
+	if loc := send(h, http.MethodPost, "/portal/bookings/"+fakeRequest+"/confirm", url.Values{"customer_id": {fakeClient}}).Header().Get("Location"); loc != "/portal?error=customer" {
 		t.Fatalf("bad client went to %q", loc)
 	}
 	p.confirmErr = nil
-	if rec := send(h, http.MethodPost, "/portal/bookings/"+fakeRequest+"/confirm", url.Values{"client_id": {fakeClient}}); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/portal?notice=booked" {
+	if rec := send(h, http.MethodPost, "/portal/bookings/"+fakeRequest+"/confirm", url.Values{"customer_id": {fakeClient}}); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/portal?notice=booked" {
 		t.Fatalf("confirm = %d to %q", rec.Code, rec.Header().Get("Location"))
 	}
 	if rec := send(h, http.MethodPost, "/portal/bookings/"+fakeRequest+"/decline", url.Values{}); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/portal?notice=declined" {

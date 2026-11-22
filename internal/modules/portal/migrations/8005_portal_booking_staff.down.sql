@@ -1,0 +1,2 @@
+ALTER TABLE portal_booking_requests RENAME CONSTRAINT portal_booking_requests_staff_id_fkey TO portal_booking_requests_clinician_id_fkey;
+ALTER TABLE portal_booking_requests RENAME COLUMN staff_id TO clinician_id;

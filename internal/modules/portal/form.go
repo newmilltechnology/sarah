@@ -59,6 +59,7 @@ type FormField struct {
 
 // Form is one version of a clinic's form. A saved version never changes; a
 // change is a new version.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 type Form struct {
 	ID        string
 	TenantID  string
@@ -169,6 +170,7 @@ func okText(s string, max int) bool {
 
 // Answers maps a field key to its answer. Date answers are DateLayout, yesno
 // answers Yes or No, choice answers one of the field's options.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 type Answers map[string]string
 
 // String never shows an answer.

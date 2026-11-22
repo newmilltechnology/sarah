@@ -62,13 +62,13 @@ var submissionFields = []fieldSpec{
 	{"synthetic", phiguard.P0},
 }
 
-// bookingFields are the fields of BookingRequest: operational PHI (P1) as
-// Scheduling's appointments are, except the ids of the request and clinic,
+// bookingFields are the fields of BookingRequest: operational personal data (P1) as
+// Scheduling's appointments are, except the ids of the request and tenant,
 // the deciding staff member and the synthetic flag.
 var bookingFields = []fieldSpec{
 	{"id", phiguard.P0},
 	{"tenant_id", phiguard.P0},
-	{"clinician_id", phiguard.P1},
+	{"staff_id", phiguard.P1},
 	{"appointment_type_id", phiguard.P1},
 	{"start", phiguard.P1},
 	{"end", phiguard.P1},

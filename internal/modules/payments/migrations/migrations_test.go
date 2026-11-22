@@ -39,9 +39,11 @@ var wantGrants = map[string]string{
 }
 
 // allowedLiterals are the only quoted literals the files may hold: the kind,
-// method, status and currency values and the tenant policy's setting key.
+// method, status and currency values, the kind and period patterns, and the
+// tenant policy's setting key.
 var allowedLiterals = map[string]bool{
 	"session_fee": true, "late_cancel_fee": true, "no_show_fee": true, "adjustment": true,
+	"write_off": true, `^[a-z][a-z0-9_]{1,39}$`: true, `^2[01][0-9]{2}-(0[1-9]|1[0-2])$`: true,
 	"card": true, "cash": true, "check": true,
 	"pending": true, "succeeded": true, "failed": true, "refunded": true, "partly_refunded": true,
 	"USD":           true,
@@ -215,10 +217,10 @@ func TestNoColumnForCardData(t *testing.T) {
 	}
 }
 
-func TestClientAndAppointmentRefsHaveNoForeignKey(t *testing.T) {
+func TestClientAndBookingRefsHaveNoForeignKey(t *testing.T) {
 	for _, mig := range loadMigrations(t) {
 		for _, line := range strings.Split(mig.UpSQL, "\n") {
-			if (strings.Contains(line, "client_ref") || strings.Contains(line, "appointment_ref")) &&
+			if (strings.Contains(line, "customer_ref") || strings.Contains(line, "booking_ref")) &&
 				strings.Contains(line, "REFERENCES") {
 				t.Errorf("version %d: %s", mig.Version, strings.TrimSpace(line))
 			}

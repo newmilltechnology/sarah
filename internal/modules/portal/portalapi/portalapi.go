@@ -31,7 +31,7 @@ type Route struct {
 
 // Config is what the routes need besides the Service.
 type Config struct {
-	// PublicBaseURL is the portal listener's address as clients reach it,
+	// PublicBaseURL is the portal listener's address as people reach it,
 	// such as "https://localhost:8444". Empty leaves link answers with the
 	// path only.
 	PublicBaseURL string
@@ -52,6 +52,8 @@ type api struct {
 func Routes(svc *portal.Service, c Config) []Route {
 	a := &api{svc: svc, base: strings.TrimRight(c.PublicBaseURL, "/")}
 	return []Route{
+		// Clinical layer (plan v2): the forms, links and submissions routes
+		// are intake and move there; wording left as is.
 		{"GET /v1/portal/forms", a.formsList},
 		{"POST /v1/portal/forms", a.formAdd},
 		{"POST /v1/portal/clients/{id}/links", a.linkMake},
@@ -59,6 +61,7 @@ func Routes(svc *portal.Service, c Config) []Route {
 		{"POST /v1/portal/links/{id}/revoke", a.linkRevoke},
 		{"GET /v1/portal/clients/{id}/submissions", a.submissionsList},
 		{"GET /v1/portal/submissions/{id}", a.submissionGet},
+		// Booking requests: the neutral portal.
 		{"GET /v1/portal/booking-requests", a.bookingsList},
 		{"POST /v1/portal/booking-requests/{id}/confirm", a.bookingConfirm},
 		{"POST /v1/portal/booking-requests/{id}/decline", a.bookingDecline},
@@ -185,6 +188,7 @@ type linkJSON struct {
 }
 
 // IntakePath is the path of a link's intake page.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 func IntakePath(tenantID, token string) string {
 	return "/portal/intake/" + portal.LinkRef(tenantID, token)
 }
@@ -279,7 +283,7 @@ func (a *api) submissionGet(w http.ResponseWriter, r *http.Request, actor authz.
 
 type bookingJSON struct {
 	ID                string     `json:"id"`
-	ClinicianID       string     `json:"clinician_id"`
+	StaffID           string     `json:"staff_id"`
 	AppointmentTypeID string     `json:"appointment_type_id"`
 	Start             time.Time  `json:"start"`
 	End               time.Time  `json:"end"`
@@ -293,7 +297,7 @@ type bookingJSON struct {
 }
 
 func bookingToJSON(b portal.BookingRequest) bookingJSON {
-	return bookingJSON{ID: b.ID, ClinicianID: b.ClinicianID, AppointmentTypeID: b.AppointmentTypeID, Start: b.Start, End: b.End,
+	return bookingJSON{ID: b.ID, StaffID: b.StaffID, AppointmentTypeID: b.AppointmentTypeID, Start: b.Start, End: b.End,
 		RequesterName: b.RequesterName, RequesterContact: b.RequesterContact, Status: b.Status, CreatedAt: b.CreatedAt,
 		DecidedBy: b.DecidedBy, DecidedAt: b.DecidedAt, AppointmentID: b.AppointmentID}
 }
@@ -317,7 +321,7 @@ func (a *api) bookingsList(w http.ResponseWriter, r *http.Request, actor authz.A
 }
 
 type confirmBody struct {
-	ClientID string `json:"client_id"`
+	CustomerID string `json:"customer_id"`
 }
 
 func (a *api) bookingConfirm(w http.ResponseWriter, r *http.Request, actor authz.Actor) {
@@ -329,7 +333,7 @@ func (a *api) bookingConfirm(w http.ResponseWriter, r *http.Request, actor authz
 	if !readJSON(w, r, smallBody, &in) {
 		return
 	}
-	b, err := a.svc.ConfirmBooking(r.Context(), actor, id, in.ClientID)
+	b, err := a.svc.ConfirmBooking(r.Context(), actor, id, in.CustomerID)
 	if err != nil {
 		writeServiceError(w, err)
 		return

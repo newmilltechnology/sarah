@@ -13,6 +13,7 @@ import (
 
 // Submission is a client's answers to one version of a form, made through one
 // link. Answers are stored sealed as one blob and never printed or logged.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 type Submission struct {
 	ID          string
 	TenantID    string
@@ -61,12 +62,12 @@ func AnswersAAD(tenantID, clientID, submissionID string) []byte {
 	return []byte("portal_submissions.answers_enc:" + tenantID + ":" + clientID + ":" + submissionID)
 }
 
-// RequesterNameAAD binds a sealed requester name to its clinic and request.
+// RequesterNameAAD binds a sealed requester name to its tenant and request.
 func RequesterNameAAD(tenantID, requestID string) []byte {
 	return []byte("portal_booking_requests.requester_name_enc:" + tenantID + ":" + requestID)
 }
 
-// RequesterContactAAD binds a sealed requester contact to its clinic and
+// RequesterContactAAD binds a sealed requester contact to its tenant and
 // request.
 func RequesterContactAAD(tenantID, requestID string) []byte {
 	return []byte("portal_booking_requests.requester_contact_enc:" + tenantID + ":" + requestID)
@@ -75,6 +76,7 @@ func RequesterContactAAD(tenantID, requestID string) []byte {
 var errSeal = errors.New("portal: sealing failed")
 
 // SealAnswers seals a submission's answers as one blob with the field key.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 func SealAnswers(key []byte, s Submission) ([]byte, error) {
 	plain, err := json.Marshal(map[string]string(s.Answers))
 	if err != nil {
@@ -88,6 +90,7 @@ func SealAnswers(key []byte, s Submission) ([]byte, error) {
 }
 
 // OpenAnswers opens answers sealed by SealAnswers for the same submission.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 func OpenAnswers(key, sealed []byte, tenantID, clientID, submissionID string) (Answers, error) {
 	plain, err := fieldcrypt.Open(key, sealed, AnswersAAD(tenantID, clientID, submissionID))
 	if err != nil {

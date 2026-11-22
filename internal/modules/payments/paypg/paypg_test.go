@@ -28,8 +28,8 @@ func TestBadIDsRefusedBeforeDatabase(t *testing.T) {
 		if _, err := s.GetPayment(ctx, bad, good); !errors.Is(err, ErrInvalid) {
 			t.Errorf("GetPayment(%q) err = %v", bad, err)
 		}
-		if _, _, err := s.ListForClient(ctx, good, bad); !errors.Is(err, ErrInvalid) {
-			t.Errorf("ListForClient(%q) err = %v", bad, err)
+		if _, _, err := s.ListForCustomer(ctx, good, bad); !errors.Is(err, ErrInvalid) {
+			t.Errorf("ListForCustomer(%q) err = %v", bad, err)
 		}
 		if err := s.VoidCharge(ctx, good, bad, "", time.Now()); !errors.Is(err, ErrInvalid) {
 			t.Errorf("VoidCharge(%q) err = %v", bad, err)

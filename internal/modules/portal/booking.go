@@ -18,14 +18,15 @@ const (
 	MaxBookingLength         = 8 * time.Hour
 )
 
-// BookingRequest is a requester's ask for one slot with one clinician. It is
-// a request, not a booking: staff confirm it, which books the appointment
-// through Scheduling, or decline it. RequesterName and RequesterContact are stored
-// sealed and never printed or logged.
+// BookingRequest is a requester's ask for one slot with one staff member. It
+// is a request, not a booking: staff confirm it, which books the appointment
+// through Scheduling, or decline it. StaffID is the staff member the slot is
+// with. RequesterName and RequesterContact are stored sealed and never
+// printed or logged.
 type BookingRequest struct {
 	ID                string
 	TenantID          string
-	ClinicianID       string
+	StaffID           string
 	AppointmentTypeID string
 	Start             time.Time
 	End               time.Time
@@ -60,7 +61,7 @@ func (b BookingRequest) LogValue() slog.Value {
 // trimmed and its times in UTC whole microseconds. A new request is pending
 // and undecided.
 func CheckBookingRequest(b BookingRequest) (BookingRequest, error) {
-	for _, id := range []string{b.ID, b.TenantID, b.ClinicianID, b.AppointmentTypeID} {
+	for _, id := range []string{b.ID, b.TenantID, b.StaffID, b.AppointmentTypeID} {
 		if !ids.IsUUID(id) {
 			return BookingRequest{}, ErrInvalid
 		}
@@ -86,24 +87,26 @@ func CanDecide(from, to string) bool {
 	return from == StatusPending && (to == StatusConfirmed || to == StatusDeclined)
 }
 
-// Opening is one free slot a clinic offers on its public booking page: free
-// and busy time only (P0), with the clinician's and the appointment type's
-// display names, which are clinic configuration, not client data.
+// Opening is one free slot a business offers on its public booking page:
+// free and busy time only (P0), with the staff member's and the appointment
+// type's display names, which are the business's configuration, not
+// customer data.
 type Opening struct {
-	ClinicianID   string
-	ClinicianName string
-	TypeID        string
-	TypeName      string
-	Start         time.Time
-	End           time.Time
-	// Location is the clinic's time zone, for showing the time.
+	StaffID   string
+	StaffName string
+	TypeID    string
+	TypeName  string
+	Start     time.Time
+	End       time.Time
+	// Location is the staff member's time zone, for showing the time.
 	Location *time.Location
 }
 
-// Openings lists a clinic's free slots, so this package never reaches into
+// Openings lists a business's free slots, so this package never reaches into
 // the Scheduling module.
 type Openings interface {
-	// Openings returns the clinic's openings starting in [from, to), by start.
+	// Openings returns the business's openings starting in [from, to), by
+	// start.
 	Openings(ctx context.Context, tenantID string, from, to time.Time) ([]Opening, error)
 }
 
@@ -111,10 +114,10 @@ type Openings interface {
 // confirmed request, as the staff member confirming it, so the Scheduling
 // service checks and audits the booking itself.
 type Booker interface {
-	// Book books an appointment apptID for clientID in the request's slot.
-	// A slot no longer free is ErrConflict; a client or slot the actor may
+	// Book books an appointment apptID for customerID in the request's slot.
+	// A slot no longer free is ErrConflict; a customer or slot the actor may
 	// not book is ErrBadRequest.
-	Book(ctx context.Context, a authz.Actor, r BookingRequest, clientID, apptID string) error
+	Book(ctx context.Context, a authz.Actor, r BookingRequest, customerID, apptID string) error
 	// Cancel cancels the appointment apptID, undoing Book.
 	Cancel(ctx context.Context, a authz.Actor, apptID string) error
 }
