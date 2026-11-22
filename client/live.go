@@ -180,9 +180,12 @@ type pageView struct {
 	Error  string
 	Notice string
 	Data   any
+	// Links are the module nav links for Me (filled by render).
+	Links []navLink
 }
 
 func (h *liveHandler) render(w http.ResponseWriter, r *http.Request, page string, v pageView) {
+	v.Links = navFor(v.Me)
 	var buf strings.Builder
 	if err := h.tmpl[page].ExecuteTemplate(&buf, "layout", v); err != nil {
 		writePlain(w, http.StatusInternalServerError, "page error\n")
@@ -455,16 +458,6 @@ func writeRaw(w http.ResponseWriter, status int, b []byte) {
 func (h *liveHandler) signedIn(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
 	switch {
-	case path == "/":
-		h.clientsPage(w, r)
-	case path == "/clients/new":
-		h.newClient(w, r)
-	case strings.HasPrefix(path, "/clients/"):
-		h.clientRoutes(w, r, strings.TrimPrefix(path, "/clients/"))
-	case path == "/schedule":
-		h.schedulePage(w, r)
-	case strings.HasPrefix(path, "/appointments/") && r.Method == http.MethodPost:
-		h.appointmentAction(w, r, strings.TrimPrefix(path, "/appointments/"))
 	case path == "/settings":
 		h.settingsPage(w, r, "", "")
 	case strings.HasPrefix(path, "/settings/") && r.Method == http.MethodPost:
@@ -475,18 +468,16 @@ func (h *liveHandler) signedIn(w http.ResponseWriter, r *http.Request) {
 		h.staffAction(w, r, strings.TrimPrefix(path, "/staff/"))
 	case path == "/backup":
 		h.backupPage(w, r)
-	case path == "/estimates" || strings.HasPrefix(path, "/estimates/"):
-		h.estimatesRoutes(w, r)
 	case path == "/keys":
 		h.keysPage(w, r, "", "")
 	case strings.HasPrefix(path, "/keys/") && r.Method == http.MethodPost:
 		h.keyAction(w, r, strings.TrimPrefix(path, "/keys/"))
-	case path == "/portal" || strings.HasPrefix(path, "/portal/"):
-		h.portalRoutes(w, r)
-	case path == "/property" || strings.HasPrefix(path, "/property/"):
-		h.propertyRoutes(w, r)
-	case strings.HasPrefix(path, "/visit/"):
-		h.visitRoutes(w, r)
+	case h.serveModule(w, r):
+		// A module's page (window_modules.go).
+	case path == "/":
+		// No module claims the home page: the core's own landing is the
+		// settings page.
+		h.settingsPage(w, r, "", "")
 	default:
 		writePlain(w, http.StatusNotFound, "not found\n")
 	}

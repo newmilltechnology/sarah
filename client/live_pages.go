@@ -16,14 +16,8 @@ const liveLayout = `{{define "layout"}}<!DOCTYPE html>
 <aside class="side">
   <picture><source media="(prefers-color-scheme: light)" srcset="/brand/lockup.svg"><img class="lockup" src="/brand/lockup-reverse.svg" alt="New Mill"></picture>
   <div class="product">Bedstone</div>
-  {{if ne .Me.Build "property"}}
-  <a class="nav{{if eq .Nav "clients"}} on{{end}}" href="/">Clients</a>
-  <a class="nav{{if eq .Nav "schedule"}} on{{end}}" href="/schedule">Schedule</a>
-  <a class="nav{{if eq .Nav "estimates"}} on{{end}}" href="/estimates">Estimates</a>
-  <a class="nav{{if eq .Nav "portal"}} on{{end}}" href="/portal">Portal</a>
-  {{end}}
-  <a class="nav{{if eq .Nav "property"}} on{{end}}" href="/property">Property</a>
-  {{if eq .Me.Role "admin"}}<a class="nav{{if eq .Nav "staff"}} on{{end}}" href="/staff">Staff</a>{{end}}
+  {{$nav := .Nav}}{{range .Links}}<a class="nav{{if eq $nav .Key}} on{{end}}" href="{{.Href}}">{{.Label}}</a>
+  {{end}}{{if eq .Me.Role "admin"}}<a class="nav{{if eq .Nav "staff"}} on{{end}}" href="/staff">Staff</a>{{end}}
   <a class="nav{{if or (eq .Nav "settings") (eq .Nav "keys") (eq .Nav "backup")}} on{{end}}" href="/settings">Settings</a>
   <span class="side-preview">Signed in as {{.Me.DisplayName}}</span>
   <form class="signout" method="post" action="/signout"><button type="submit">Sign out</button></form>

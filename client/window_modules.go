@@ -1,0 +1,92 @@
+package main
+
+import (
+	"net/http"
+	"strings"
+
+	"newmill-platform/client/coreclient"
+)
+
+// The window's module registry (plan v2, 2026-11-22): each module's pages
+// register themselves, with their nav links, from their own file; the
+// window's core (sign-in, settings, staff, keys, backup) knows none of them.
+// A build leaves a module's file out and the module is gone from the window.
+
+// navLink is one entry in the side nav.
+type navLink struct {
+	Key   string // matched against pageView.Nav to mark the current page
+	Label string
+	Href  string
+}
+
+// windowModule is a module's part of the window.
+type windowModule struct {
+	Name string
+	// Nav are the module's side-nav links, shown when Show says so (nil
+	// Show: always).
+	Nav  []navLink
+	Show func(me coreclient.Me) bool
+	// Home is true for the module whose page "/" shows; the first
+	// registered wins.
+	Home bool
+	// Match reports whether a path is this module's; Serve answers it.
+	Match func(path string) bool
+	Serve func(h *liveHandler, w http.ResponseWriter, r *http.Request)
+}
+
+var windowModules []windowModule
+
+// registerWindow adds a module's pages; each module file calls it from
+// init.
+func registerWindow(m windowModule) {
+	if m.Name == "" || m.Match == nil || m.Serve == nil {
+		panic("window: bad module " + m.Name)
+	}
+	for _, x := range windowModules {
+		if x.Name == m.Name {
+			panic("window: module registered twice: " + m.Name)
+		}
+	}
+	windowModules = append(windowModules, m)
+}
+
+// prefixMatch matches a path that is p, or below p + "/".
+func prefixMatch(ps ...string) func(string) bool {
+	return func(path string) bool {
+		for _, p := range ps {
+			if path == p || strings.HasPrefix(path, p+"/") {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// navFor is the module nav links me sees, in registration order.
+func navFor(me coreclient.Me) []navLink {
+	var out []navLink
+	for _, m := range windowModules {
+		if m.Show != nil && !m.Show(me) {
+			continue
+		}
+		out = append(out, m.Nav...)
+	}
+	return out
+}
+
+// serveModule answers a signed-in path from the module that claims it;
+// false when none does.
+func (h *liveHandler) serveModule(w http.ResponseWriter, r *http.Request) bool {
+	path := r.URL.Path
+	for _, m := range windowModules {
+		if (path == "/" && m.Home) || (path != "/" && m.Match(path)) {
+			m.Serve(h, w, r)
+			return true
+		}
+	}
+	return false
+}
+
+// notPropertyBuild keeps the clinic modules' links out of a property build
+// until the builds leave those modules out altogether (plan v2 step 7).
+func notPropertyBuild(me coreclient.Me) bool { return me.Build != "property" }
