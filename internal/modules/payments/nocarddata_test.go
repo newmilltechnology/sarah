@@ -16,7 +16,7 @@ func TestNoPlaceForCardData(t *testing.T) {
 	banned := []string{"card", "pan", "cvc", "cvv", "expir", "number"}
 	for _, v := range []any{
 		payments.Money{}, payments.Charge{}, payments.Payment{}, payments.Config{},
-		payments.AppointmentOutcome{}, payments.ManifestField{}, payments.ModuleManifest{},
+		payments.BookingOutcome{}, payments.ManifestField{}, payments.ModuleManifest{},
 		payments.FieldError{},
 		processor.ChargeRequest{}, processor.ChargeResult{}, processor.RefundRequest{},
 		processor.RefundResult{}, processor.InvalidField{},

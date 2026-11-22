@@ -1,6 +1,6 @@
 // Package paypg implements paysvc.Store on PostgreSQL over the payments
-// module's charges, payments and payment_refunds tables (migrations 4001 and
-// 4002).
+// module's charges, payments and payment_refunds tables (migrations 4001 to
+// 4003).
 //
 // Every operation runs inside tenancy.WithTenant, so row level security scopes
 // the transaction to the tenant, and every value is bound as a parameter. Ids
@@ -118,21 +118,25 @@ type scanner interface {
 	Scan(dest ...any) error
 }
 
-const chargeCols = `id::text, tenant_id::text, client_ref::text, COALESCE(appointment_ref::text, ''),
-	kind, amount_cents, currency, voided_at, synthetic, created_at`
+const chargeCols = `id::text, tenant_id::text, COALESCE(customer_ref::text, ''), COALESCE(account_ref::text, ''),
+	COALESCE(booking_ref::text, ''), kind, COALESCE(period, ''), due_on, amount_cents, currency, voided_at, synthetic, created_at`
 
 func scanCharge(row scanner) (payments.Charge, error) {
 	var (
 		c        payments.Charge
 		kind     string
 		voidedAt *time.Time
+		dueOn    *time.Time
 	)
-	if err := row.Scan(&c.ID, &c.TenantID, &c.ClientRef, &c.AppointmentRef, &kind,
+	if err := row.Scan(&c.ID, &c.TenantID, &c.CustomerRef, &c.AccountRef, &c.BookingRef, &kind, &c.Period, &dueOn,
 		&c.Amount.Cents, &c.Amount.Currency, &voidedAt, &c.Synthetic, &c.CreatedAt); err != nil {
 		return payments.Charge{}, err
 	}
 	c.Kind = payments.ChargeKind(kind)
 	c.CreatedAt = c.CreatedAt.UTC()
+	if dueOn != nil {
+		c.DueOn = time.Date(dueOn.Year(), dueOn.Month(), dueOn.Day(), 0, 0, 0, 0, time.UTC)
+	}
 	if voidedAt != nil {
 		t := voidedAt.UTC()
 		c.Voided, c.VoidedAt = true, &t
@@ -140,7 +144,8 @@ func scanCharge(row scanner) (payments.Charge, error) {
 	return c, nil
 }
 
-const paymentCols = `id::text, tenant_id::text, client_ref::text, COALESCE(appointment_ref::text, ''),
+const paymentCols = `id::text, tenant_id::text, COALESCE(customer_ref::text, ''), COALESCE(account_ref::text, ''),
+	COALESCE(booking_ref::text, ''),
 	amount_cents, currency, method, status, COALESCE(processor_ref, ''), idempotency_key,
 	refunded_cents, synthetic, created_at, updated_at`
 
@@ -149,7 +154,7 @@ func scanPayment(row scanner) (payments.Payment, error) {
 		p              payments.Payment
 		method, status string
 	)
-	if err := row.Scan(&p.ID, &p.TenantID, &p.ClientRef, &p.AppointmentRef, &p.Amount.Cents, &p.Amount.Currency,
+	if err := row.Scan(&p.ID, &p.TenantID, &p.CustomerRef, &p.AccountRef, &p.BookingRef, &p.Amount.Cents, &p.Amount.Currency,
 		&method, &status, &p.ProcessorRef, &p.IdempotencyKey, &p.Refunded.Cents, &p.Synthetic,
 		&p.CreatedAt, &p.UpdatedAt); err != nil {
 		return payments.Payment{}, err
@@ -168,16 +173,20 @@ func (s *Store) InsertCharge(ctx context.Context, c payments.Charge, by string) 
 	if !optionalUUIDsOK(by) {
 		return ErrInvalid
 	}
-	var voidedAt any
+	var voidedAt, dueOn any
 	if c.VoidedAt != nil {
 		voidedAt = c.VoidedAt.UTC()
 	}
+	if !c.DueOn.IsZero() {
+		dueOn = c.DueOn
+	}
 	err := tenancy.WithTenant(ctx, s.pool, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO charges
-			(id, tenant_id, client_ref, appointment_ref, kind, amount_cents, currency, voided_at, voided_by, created_by, synthetic, created_at)
-			VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8, $9::uuid, $10::uuid, $11, $12)`,
-			c.ID, c.TenantID, c.ClientRef, nullable(c.AppointmentRef), string(c.Kind), c.Amount.Cents, c.Amount.Currency,
-			voidedAt, nil, nullable(by), c.Synthetic, c.CreatedAt.UTC())
+			(id, tenant_id, customer_ref, account_ref, booking_ref, kind, period, due_on, amount_cents, currency,
+			 voided_at, voided_by, created_by, synthetic, created_at)
+			VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6, $7, $8::date, $9, $10, $11, $12::uuid, $13::uuid, $14, $15)`,
+			c.ID, c.TenantID, nullable(c.CustomerRef), nullable(c.AccountRef), nullable(c.BookingRef), string(c.Kind),
+			nullable(c.Period), dueOn, c.Amount.Cents, c.Amount.Currency, voidedAt, nil, nullable(by), c.Synthetic, c.CreatedAt.UTC())
 		if sqlState(err) == uniqueViolation {
 			return paysvc.ErrDuplicate
 		}
@@ -238,10 +247,10 @@ func (s *Store) InsertPayment(ctx context.Context, p payments.Payment, processor
 	}
 	err := tenancy.WithTenant(ctx, s.pool, p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO payments
-			(id, tenant_id, client_ref, appointment_ref, amount_cents, currency, method, status, processor, processor_ref,
+			(id, tenant_id, customer_ref, account_ref, booking_ref, amount_cents, currency, method, status, processor, processor_ref,
 			 idempotency_key, refunded_cents, created_by, synthetic, created_at, updated_at)
-			VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12, $13::uuid, $14, $15, $16)`,
-			p.ID, p.TenantID, p.ClientRef, nullable(p.AppointmentRef), p.Amount.Cents, p.Amount.Currency, string(p.Method),
+			VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6, $7, $8, $9, $10, $11, $12, $13, $14::uuid, $15, $16, $17)`,
+			p.ID, p.TenantID, nullable(p.CustomerRef), nullable(p.AccountRef), nullable(p.BookingRef), p.Amount.Cents, p.Amount.Currency, string(p.Method),
 			string(p.Status), nullable(processorName), nullable(p.ProcessorRef), p.IdempotencyKey, p.Refunded.Cents,
 			nullable(by), p.Synthetic, p.CreatedAt.UTC(), p.UpdatedAt.UTC())
 		if sqlState(err) == uniqueViolation {
@@ -348,9 +357,21 @@ func (s *Store) AddRefund(ctx context.Context, r paysvc.Refund) (payments.Paymen
 	return out, final("add refund", err)
 }
 
-// ListForClient implements paysvc.Store.
-func (s *Store) ListForClient(ctx context.Context, tenantID, clientID string) ([]payments.Charge, []payments.Payment, error) {
-	if !uuidsOK(tenantID, clientID) {
+// ListForCustomer implements paysvc.Store: the customer's rows on no
+// account.
+func (s *Store) ListForCustomer(ctx context.Context, tenantID, customerID string) ([]payments.Charge, []payments.Payment, error) {
+	return s.list(ctx, tenantID, customerID, "customer_ref = $2::uuid AND account_ref IS NULL", "list for customer")
+}
+
+// ListForAccount implements paysvc.Store.
+func (s *Store) ListForAccount(ctx context.Context, tenantID, accountID string) ([]payments.Charge, []payments.Payment, error) {
+	return s.list(ctx, tenantID, accountID, "account_ref = $2::uuid", "list for account")
+}
+
+// list reads the charges and payments matching where, a fixed condition on
+// $2 written in this file; no value is formatted into it.
+func (s *Store) list(ctx context.Context, tenantID, id, where, operation string) ([]payments.Charge, []payments.Payment, error) {
+	if !uuidsOK(tenantID, id) {
 		return nil, nil, ErrInvalid
 	}
 	var (
@@ -359,7 +380,7 @@ func (s *Store) ListForClient(ctx context.Context, tenantID, clientID string) ([
 	)
 	err := tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT `+chargeCols+` FROM charges
-			WHERE tenant_id = $1::uuid AND client_ref = $2::uuid ORDER BY created_at, id`, tenantID, clientID)
+			WHERE tenant_id = $1::uuid AND `+where+` ORDER BY created_at, id`, tenantID, id)
 		if err != nil {
 			return err
 		}
@@ -376,7 +397,7 @@ func (s *Store) ListForClient(ctx context.Context, tenantID, clientID string) ([
 			return err
 		}
 		rows, err = tx.Query(ctx, `SELECT `+paymentCols+` FROM payments
-			WHERE tenant_id = $1::uuid AND client_ref = $2::uuid ORDER BY created_at, id`, tenantID, clientID)
+			WHERE tenant_id = $1::uuid AND `+where+` ORDER BY created_at, id`, tenantID, id)
 		if err != nil {
 			return err
 		}
@@ -392,7 +413,7 @@ func (s *Store) ListForClient(ctx context.Context, tenantID, clientID string) ([
 		return rows.Err()
 	})
 	if err != nil {
-		return nil, nil, final("list for client", err)
+		return nil, nil, final(operation, err)
 	}
 	return cs, ps, nil
 }

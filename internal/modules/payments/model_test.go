@@ -22,14 +22,14 @@ var synthAt = time.Date(2026, 11, 20, 15, 0, 0, 0, time.UTC)
 
 func goodCharge() Charge {
 	return Charge{
-		ID: synthID, TenantID: synthTenant, ClientRef: synthClient, AppointmentRef: synthAppt,
-		Kind: SessionFee, Amount: Dollars(15000), Synthetic: true, CreatedAt: synthAt,
+		ID: synthID, TenantID: synthTenant, CustomerRef: synthClient, BookingRef: synthAppt,
+		Kind: BookingFee, Amount: Dollars(15000), Synthetic: true, CreatedAt: synthAt,
 	}
 }
 
 func goodPayment() Payment {
 	return Payment{
-		ID: synthID, TenantID: synthTenant, ClientRef: synthClient, Amount: Dollars(15000),
+		ID: synthID, TenantID: synthTenant, CustomerRef: synthClient, Amount: Dollars(15000),
 		Method: Card, Status: Succeeded, ProcessorRef: "SYNTH-fake-ch-1",
 		IdempotencyKey: "SYNTH-key-1", Synthetic: true, CreatedAt: synthAt, UpdatedAt: synthAt,
 	}
@@ -93,7 +93,7 @@ func TestChargeValidate(t *testing.T) {
 		t.Errorf("credit adjustment: %v", err)
 	}
 	noAppt := goodCharge()
-	noAppt.AppointmentRef = ""
+	noAppt.BookingRef = ""
 	if err := noAppt.Validate(); err != nil {
 		t.Errorf("no appointment ref: %v", err)
 	}
@@ -106,8 +106,8 @@ func TestChargeValidate(t *testing.T) {
 		{"bad id", func(c *Charge) { c.ID = synthBad }, "id"},
 		{"upper-case id", func(c *Charge) { c.ID = strings.ToUpper(synthID) }, "id"},
 		{"bad tenant", func(c *Charge) { c.TenantID = "" }, "tenant_id"},
-		{"bad client", func(c *Charge) { c.ClientRef = synthBad }, "client_ref"},
-		{"bad appointment", func(c *Charge) { c.AppointmentRef = synthBad }, "appointment_ref"},
+		{"bad client", func(c *Charge) { c.CustomerRef = synthBad }, "customer_ref"},
+		{"bad appointment", func(c *Charge) { c.BookingRef = synthBad }, "booking_ref"},
 		{"bad kind", func(c *Charge) { c.Kind = "SYNTH" }, "kind"},
 		{"other currency", func(c *Charge) { c.Amount = Money{Cents: 15000, Currency: "SYNTH"} }, "amount"},
 		{"zero", func(c *Charge) { c.Amount = Dollars(0) }, "amount"},
@@ -154,8 +154,8 @@ func TestPaymentValidate(t *testing.T) {
 	}{
 		{"bad id", func(p *Payment) { p.ID = synthBad }, "id"},
 		{"bad tenant", func(p *Payment) { p.TenantID = synthBad }, "tenant_id"},
-		{"bad client", func(p *Payment) { p.ClientRef = "" }, "client_ref"},
-		{"bad appointment", func(p *Payment) { p.AppointmentRef = synthBad }, "appointment_ref"},
+		{"bad client", func(p *Payment) { p.CustomerRef = "" }, "customer_ref"},
+		{"bad appointment", func(p *Payment) { p.BookingRef = synthBad }, "booking_ref"},
 		{"zero amount", func(p *Payment) { p.Amount = Dollars(0) }, "amount"},
 		{"negative amount", func(p *Payment) { p.Amount = Dollars(-1) }, "amount"},
 		{"other currency", func(p *Payment) { p.Amount.Currency = "SYNTH" }, "amount"},
@@ -220,8 +220,8 @@ func TestBalance(t *testing.T) {
 		t.Errorf("mixed tenants err = %v", err)
 	}
 	otherClient := goodPayment()
-	otherClient.ClientRef = synthClient2
-	if _, err := Balance([]Charge{session}, []Payment{otherClient}); !errors.Is(err, ErrMixedClients) {
+	otherClient.CustomerRef = synthClient2
+	if _, err := Balance([]Charge{session}, []Payment{otherClient}); !errors.Is(err, ErrMixedAccounts) {
 		t.Errorf("mixed clients err = %v", err)
 	}
 	euro := goodCharge()

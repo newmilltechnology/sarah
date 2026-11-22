@@ -93,11 +93,11 @@ type Payment struct {
 	UpdatedAt      time.Time
 }
 
-// asPayments is p in the payments module's shape, the lease standing in for
-// the client, so the payments module's rules and balance apply unchanged.
+// asPayments is p in the payments module's shape, the lease as the account,
+// so the payments module's rules and balance apply unchanged.
 func (p Payment) asPayments() payments.Payment {
 	return payments.Payment{
-		ID: p.ID, TenantID: p.TenantID, ClientRef: p.LeaseID, Amount: p.Amount, Method: p.Method,
+		ID: p.ID, TenantID: p.TenantID, AccountRef: p.LeaseID, Amount: p.Amount, Method: p.Method,
 		Status: p.Status, ProcessorRef: p.ProcessorRef, IdempotencyKey: p.IdempotencyKey,
 		Refunded: p.Refunded, Synthetic: p.Synthetic, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
 	}
@@ -130,7 +130,7 @@ func (p Payment) Validate() error {
 func Balance(charges []Charge, pays []Payment) (payments.Money, error) {
 	cs := make([]payments.Charge, len(charges))
 	for i, c := range charges {
-		cs[i] = payments.Charge{ID: c.ID, TenantID: c.TenantID, ClientRef: c.LeaseID, Kind: payments.Adjustment,
+		cs[i] = payments.Charge{ID: c.ID, TenantID: c.TenantID, AccountRef: c.LeaseID, Kind: payments.Adjustment,
 			Amount: c.Amount, Voided: c.Voided, VoidedAt: c.VoidedAt, Synthetic: c.Synthetic, CreatedAt: c.CreatedAt}
 	}
 	ps := make([]payments.Payment, len(pays))

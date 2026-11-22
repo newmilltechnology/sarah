@@ -23,9 +23,10 @@ const (
 	ActionRefund       = "payment.refund"
 	ActionLedgerRead   = "payment.ledger_read"
 
-	ObjectCharge  = "payment_charge"
-	ObjectPayment = "payment"
-	ObjectClient  = "client_record"
+	ObjectCharge   = "payment_charge"
+	ObjectPayment  = "payment"
+	ObjectCustomer = "customer"
+	ObjectAccount  = "payment_account"
 
 	OutcomeAllowed   = "allowed"
 	OutcomeSucceeded = "succeeded"
@@ -39,7 +40,7 @@ const (
 
 // Errors a caller sees: codes only.
 var (
-	// ErrOff is returned for a change while the clinic has payments off.
+	// ErrOff is returned for a change while the business has payments off.
 	ErrOff = &phiguard.ClientError{Code: phiguard.ErrForbidden}
 	// ErrForbidden is returned when the module's own rule refuses an actor
 	// the core allowed (a void or refund by anyone but an admin).
@@ -55,25 +56,40 @@ var (
 	ErrInternal = &phiguard.ClientError{Code: phiguard.ErrInternal}
 )
 
-// ConfigSource gives a clinic's payments settings; the wiring reads them
+// ConfigSource gives a business's payments settings; the wiring reads them
 // from the core with payments.LoadConfig.
 type ConfigSource interface {
 	Config(ctx context.Context, tenantID string) (payments.Config, error)
 }
 
-// Ledger is a client's charges, payments and balance.
+// Ledger is one customer's or one account's charges, payments and balance.
 type Ledger struct {
 	Charges  []payments.Charge
 	Payments []payments.Payment
 	Balance  payments.Money
 }
 
+// Party names who owes: a customer, an account (a lease, say), or both.
+// At least one is set; a balance is kept per account when there is one,
+// else per customer.
+type Party struct {
+	CustomerID string
+	AccountID  string
+}
+
+func (p Party) valid() bool {
+	if p.CustomerID == "" && p.AccountID == "" {
+		return false
+	}
+	return (p.CustomerID == "" || ids.IsUUID(p.CustomerID)) && (p.AccountID == "" || ids.IsUUID(p.AccountID))
+}
+
 // PaymentInput is what the desk enters to take a payment.
 type PaymentInput struct {
-	ClientID       string
-	AppointmentRef string // may be empty
-	Amount         payments.Money
-	Method         payments.Method
+	Party
+	BookingRef string // may be empty
+	Amount     payments.Money
+	Method     payments.Method
 	// Token is the payment-method token from the processor's hosted card
 	// fields; card payments only. It is passed to the processor and never
 	// stored or logged.
@@ -116,14 +132,15 @@ func (s *Service) record(ctx context.Context, tenantID, actorID, action, objectT
 	return nil
 }
 
-// check runs the core decision for a P1 object of clientID.
-func (s *Service) check(ctx context.Context, a authz.Actor, act authz.Action, objType, objID, clientID string, hidden bool) error {
+// check runs the core decision for a P1 object owed by customerID, which is
+// empty for a row on an account alone.
+func (s *Service) check(ctx context.Context, a authz.Actor, act authz.Action, objType, objID, customerID string, hidden bool) error {
 	return s.guard.Check(ctx, a.TenantID, a, act,
-		authz.Object{TenantID: a.TenantID, Type: objType, ID: objID, ClientRef: clientID},
+		authz.Object{TenantID: a.TenantID, Type: objType, ID: objID, ClientRef: customerID},
 		phiguard.P1, guard.CheckOptions{Hidden: hidden})
 }
 
-// on reports whether the clinic has payments on.
+// on reports whether the business has payments on.
 func (s *Service) on(ctx context.Context, tenantID string) (payments.Config, error) {
 	cfg, err := s.config.Config(ctx, tenantID)
 	if err != nil {
@@ -135,12 +152,12 @@ func (s *Service) on(ctx context.Context, tenantID string) (payments.Config, err
 	return cfg, nil
 }
 
-// RecordOutcome adds what a client owes for an appointment outcome, if the
-// clinic's fee rules say anything is owed. It is called by the module's
+// RecordOutcome adds what is owed for a booking outcome, if the business's
+// fee rules say anything is owed. It is called by the module's
 // event listener, not by a person, so it is audited with no actor. A second
 // call for the same outcome adds nothing and reports false.
-func (s *Service) RecordOutcome(ctx context.Context, o payments.AppointmentOutcome) (payments.Charge, bool, error) {
-	if !ids.IsUUID(o.TenantID) || !ids.IsUUID(o.AppointmentID) || !ids.IsUUID(o.ClientRef) {
+func (s *Service) RecordOutcome(ctx context.Context, o payments.BookingOutcome) (payments.Charge, bool, error) {
+	if !ids.IsUUID(o.TenantID) || !ids.IsUUID(o.BookingID) || !(Party{o.CustomerRef, o.AccountRef}).valid() {
 		return payments.Charge{}, false, ErrInvalid
 	}
 	cfg, err := s.config.Config(ctx, o.TenantID)
@@ -149,7 +166,7 @@ func (s *Service) RecordOutcome(ctx context.Context, o payments.AppointmentOutco
 	}
 	c, ok, err := payments.FeeFor(ctx, cfg, s.prices, o)
 	if err != nil {
-		_ = s.record(ctx, o.TenantID, "", ActionChargeCreate, ObjectCharge, o.AppointmentID, OutcomeError)
+		_ = s.record(ctx, o.TenantID, "", ActionChargeCreate, ObjectCharge, o.BookingID, OutcomeError)
 		return payments.Charge{}, false, ErrInternal
 	}
 	if !ok {
@@ -172,18 +189,68 @@ func (s *Service) RecordOutcome(ctx context.Context, o payments.AppointmentOutco
 	}
 }
 
-// AddAdjustment adds a manual charge (positive) or credit (negative) to a
-// client's ledger. The core's P1 write rule applies, then the module's own:
-// admin only.
-func (s *Service) AddAdjustment(ctx context.Context, a authz.Actor, clientID string, amount payments.Money) (payments.Charge, error) {
+// PostCharge adds a charge an industry layer worked out by its own rules
+// (a month's rent, a late fee). It is called by that module's job, not by a
+// person, so it is audited with no actor. The ID is set here. A second
+// charge of the same kind for the same booking, or for the same account (or
+// customer) and period, adds nothing and reports false. A charge refused by
+// validation is ErrInvalid; while payments are off, ErrOff.
+func (s *Service) PostCharge(ctx context.Context, c payments.Charge) (payments.Charge, bool, error) {
+	if !ids.IsUUID(c.TenantID) {
+		return payments.Charge{}, false, ErrInvalid
+	}
+	var err error
+	if c.ID, err = ids.NewUUID(); err != nil {
+		return payments.Charge{}, false, ErrInternal
+	}
+	if _, err := s.on(ctx, c.TenantID); err != nil {
+		_ = s.record(ctx, c.TenantID, "", ActionChargeCreate, ObjectCharge, c.ID, OutcomeDenied)
+		return payments.Charge{}, false, err
+	}
+	if c.Voided || c.Validate() != nil {
+		_ = s.record(ctx, c.TenantID, "", ActionChargeCreate, ObjectCharge, c.ID, OutcomeDenied)
+		return payments.Charge{}, false, ErrInvalid
+	}
+	if err := s.record(ctx, c.TenantID, "", ActionChargeCreate, ObjectCharge, c.ID, OutcomeAllowed); err != nil {
+		return payments.Charge{}, false, err
+	}
+	switch err := s.store.InsertCharge(ctx, c, ""); {
+	case err == nil:
+		return c, true, nil
+	case errors.Is(err, ErrDuplicate):
+		return payments.Charge{}, false, nil
+	default:
+		_ = s.record(ctx, c.TenantID, "", ActionChargeCreate, ObjectCharge, c.ID, OutcomeError)
+		return payments.Charge{}, false, ErrInternal
+	}
+}
+
+// AddAdjustment adds a manual charge (positive) or credit (negative) for a
+// party. The core's P1 write rule applies, then the module's own: admin
+// only.
+func (s *Service) AddAdjustment(ctx context.Context, a authz.Actor, who Party, amount payments.Money) (payments.Charge, error) {
+	return s.manual(ctx, a, who, payments.Adjustment, amount)
+}
+
+// WriteOff gives up on amount (positive) of what a party owes: it adds a
+// write-off, a credit, to the ledger. Admin only, as for an adjustment.
+func (s *Service) WriteOff(ctx context.Context, a authz.Actor, who Party, amount payments.Money) (payments.Charge, error) {
+	if amount.Cents <= 0 {
+		return payments.Charge{}, ErrInvalid
+	}
+	return s.manual(ctx, a, who, payments.WriteOff, payments.Money{Cents: -amount.Cents, Currency: amount.Currency})
+}
+
+// manual adds a charge a person enters: an adjustment or a write-off.
+func (s *Service) manual(ctx context.Context, a authz.Actor, who Party, kind payments.ChargeKind, amount payments.Money) (payments.Charge, error) {
 	id, err := ids.NewUUID()
 	if err != nil {
 		return payments.Charge{}, ErrInternal
 	}
-	if !ids.IsUUID(clientID) {
+	if !who.valid() {
 		return payments.Charge{}, ErrInvalid
 	}
-	if err := s.check(ctx, a, authz.ActionWrite, ObjectCharge, id, clientID, false); err != nil {
+	if err := s.check(ctx, a, authz.ActionWrite, ObjectCharge, id, who.CustomerID, false); err != nil {
 		return payments.Charge{}, err
 	}
 	if a.Role != authz.RoleAdmin {
@@ -195,7 +262,7 @@ func (s *Service) AddAdjustment(ctx context.Context, a authz.Actor, clientID str
 		return payments.Charge{}, err
 	}
 	c := payments.Charge{
-		ID: id, TenantID: a.TenantID, ClientRef: clientID, Kind: payments.Adjustment,
+		ID: id, TenantID: a.TenantID, CustomerRef: who.CustomerID, AccountRef: who.AccountID, Kind: kind,
 		Amount: amount, Synthetic: true, CreatedAt: s.clock().UTC(),
 	}
 	if err := c.Validate(); err != nil {
@@ -225,7 +292,7 @@ func (s *Service) VoidCharge(ctx context.Context, a authz.Actor, chargeID string
 	if err != nil {
 		return ErrInternal
 	}
-	if err := s.check(ctx, a, authz.ActionWrite, ObjectCharge, chargeID, c.ClientRef, false); err != nil {
+	if err := s.check(ctx, a, authz.ActionWrite, ObjectCharge, chargeID, c.CustomerRef, false); err != nil {
 		return err
 	}
 	if a.Role != authz.RoleAdmin {
@@ -246,7 +313,7 @@ func (s *Service) VoidCharge(ctx context.Context, a authz.Actor, chargeID string
 	}
 }
 
-// TakePayment records a payment from a client. A card payment is saved as
+// TakePayment records a payment from a customer or onto an account. A card payment is saved as
 // pending first, then sent to the processor with the hosted-fields token,
 // then finished as succeeded or failed (a decline is a failed payment, not
 // an error). When the processor's answer is unknown the payment stays
@@ -261,10 +328,10 @@ func (s *Service) TakePayment(ctx context.Context, a authz.Actor, in PaymentInpu
 	if err != nil {
 		return payments.Payment{}, ErrInternal
 	}
-	if !ids.IsUUID(in.ClientID) {
+	if !in.Party.valid() {
 		return payments.Payment{}, ErrInvalid
 	}
-	if err := s.check(ctx, a, authz.ActionWrite, ObjectPayment, id, in.ClientID, false); err != nil {
+	if err := s.check(ctx, a, authz.ActionWrite, ObjectPayment, id, in.CustomerID, false); err != nil {
 		return payments.Payment{}, err
 	}
 	if _, err := s.on(ctx, a.TenantID); err != nil {
@@ -273,7 +340,7 @@ func (s *Service) TakePayment(ctx context.Context, a authz.Actor, in PaymentInpu
 	}
 	now := s.clock().UTC()
 	p := payments.Payment{
-		ID: id, TenantID: a.TenantID, ClientRef: in.ClientID, AppointmentRef: in.AppointmentRef,
+		ID: id, TenantID: a.TenantID, CustomerRef: in.CustomerID, AccountRef: in.AccountID, BookingRef: in.BookingRef,
 		Amount: in.Amount, Method: in.Method, Status: payments.Succeeded, IdempotencyKey: key,
 		Synthetic: true, CreatedAt: now, UpdatedAt: now,
 	}
@@ -334,7 +401,7 @@ func (s *Service) Refund(ctx context.Context, a authz.Actor, paymentID string, a
 	if err != nil {
 		return payments.Payment{}, ErrInternal
 	}
-	if err := s.check(ctx, a, authz.ActionWrite, ObjectPayment, paymentID, p.ClientRef, false); err != nil {
+	if err := s.check(ctx, a, authz.ActionWrite, ObjectPayment, paymentID, p.CustomerRef, false); err != nil {
 		return payments.Payment{}, err
 	}
 	if a.Role != authz.RoleAdmin {
@@ -378,26 +445,41 @@ func (s *Service) Refund(ctx context.Context, a authz.Actor, paymentID string, a
 	return out, nil
 }
 
-// Ledger returns a client's charges, payments and balance to an actor the
-// core's P1 read rule allows. Every call is audited.
-func (s *Service) Ledger(ctx context.Context, a authz.Actor, clientID string) (Ledger, error) {
-	if !ids.IsUUID(clientID) {
+// Ledger returns a customer's own charges, payments and balance (the rows
+// on no account) to an actor the core's P1 read rule allows. Every call is
+// audited.
+func (s *Service) Ledger(ctx context.Context, a authz.Actor, customerID string) (Ledger, error) {
+	if !ids.IsUUID(customerID) {
 		return Ledger{}, ErrInvalid
 	}
-	if err := s.check(ctx, a, authz.ActionRead, ObjectClient, clientID, clientID, true); err != nil {
+	return s.ledger(ctx, a, ObjectCustomer, customerID, customerID, s.store.ListForCustomer)
+}
+
+// AccountLedger returns one account's charges, payments and balance, as
+// Ledger does for a customer.
+func (s *Service) AccountLedger(ctx context.Context, a authz.Actor, accountID string) (Ledger, error) {
+	if !ids.IsUUID(accountID) {
+		return Ledger{}, ErrInvalid
+	}
+	return s.ledger(ctx, a, ObjectAccount, accountID, "", s.store.ListForAccount)
+}
+
+func (s *Service) ledger(ctx context.Context, a authz.Actor, objType, objID, customerID string,
+	list func(ctx context.Context, tenantID, id string) ([]payments.Charge, []payments.Payment, error)) (Ledger, error) {
+	if err := s.check(ctx, a, authz.ActionRead, objType, objID, customerID, true); err != nil {
 		return Ledger{}, err
 	}
-	cs, ps, err := s.store.ListForClient(ctx, a.TenantID, clientID)
+	cs, ps, err := list(ctx, a.TenantID, objID)
 	if err != nil {
-		_ = s.record(ctx, a.TenantID, a.UserID, ActionLedgerRead, ObjectClient, clientID, OutcomeError)
+		_ = s.record(ctx, a.TenantID, a.UserID, ActionLedgerRead, objType, objID, OutcomeError)
 		return Ledger{}, ErrInternal
 	}
 	bal, err := payments.Balance(cs, ps)
 	if err != nil {
-		_ = s.record(ctx, a.TenantID, a.UserID, ActionLedgerRead, ObjectClient, clientID, OutcomeError)
+		_ = s.record(ctx, a.TenantID, a.UserID, ActionLedgerRead, objType, objID, OutcomeError)
 		return Ledger{}, ErrInternal
 	}
-	if err := s.record(ctx, a.TenantID, a.UserID, ActionLedgerRead, ObjectClient, clientID, OutcomeAllowed); err != nil {
+	if err := s.record(ctx, a.TenantID, a.UserID, ActionLedgerRead, objType, objID, OutcomeAllowed); err != nil {
 		return Ledger{}, err
 	}
 	return Ledger{Charges: cs, Payments: ps, Balance: bal}, nil
