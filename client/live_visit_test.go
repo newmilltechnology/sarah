@@ -19,7 +19,7 @@ const (
 	fakeVisitLink = "https://127.0.0.1:8444/portal/visit/" + fakeClinic + ".SYNTH-secret"
 )
 
-// visitFake is the window's fake server with the telehealth routes on. Its
+// visitFake is the window's fake server with the video visit routes on. Its
 // visit calls run on the relay's goroutine too, so they keep their own lock.
 type visitFake struct {
 	*fakeAPI
@@ -50,7 +50,7 @@ func (v *visitFake) OpenVisit(ctx context.Context, appt string) (coreclient.Visi
 	}
 	v.opened++
 	out := v.visit()
-	out.ClientLink = fakeVisitLink
+	out.GuestLink = fakeVisitLink
 	return out, nil
 }
 func (v *visitFake) GetVisit(ctx context.Context, id string) (coreclient.Visit, error) {

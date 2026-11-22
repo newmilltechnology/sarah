@@ -10,10 +10,10 @@ import (
 	"net/url"
 )
 
-// The telehealth staff calls (/v1/telehealth/...). The server mounts them
+// The video visit staff calls (/v1/videovisits/...). The server mounts them
 // while it runs the client portal; when it does not, they answer 404.
 
-// Visit is a video visit as the clinician sees it. ClientLink is the client's
+// Visit is a video visit as the clinician sees it. GuestLink is the client's
 // single-use link: the server returns it once, from OpenVisit. Show it once
 // and keep it nowhere.
 type Visit struct {
@@ -21,19 +21,19 @@ type Visit struct {
 	AppointmentID string            `json:"appointmentId"`
 	Status        string            `json:"status"`
 	ICEServers    []json.RawMessage `json:"iceServers"`
-	ClientLink    string            `json:"clientLink,omitempty"`
+	GuestLink     string            `json:"guestLink,omitempty"`
 }
 
 // OpenVisit opens the video visit of an appointment.
 func (c *Client) OpenVisit(ctx context.Context, appointmentID string) (Visit, error) {
 	var out Visit
-	return out, c.call(ctx, http.MethodPost, "/v1/telehealth/visits", map[string]string{"appointmentId": appointmentID}, nil, &out)
+	return out, c.call(ctx, http.MethodPost, "/v1/videovisits/visits", map[string]string{"appointmentId": appointmentID}, nil, &out)
 }
 
 // GetVisit reads a visit.
 func (c *Client) GetVisit(ctx context.Context, id string) (Visit, error) {
 	var out Visit
-	return out, c.call(ctx, http.MethodGet, "/v1/telehealth/visits/"+url.PathEscape(id), nil, nil, &out)
+	return out, c.call(ctx, http.MethodGet, "/v1/videovisits/visits/"+url.PathEscape(id), nil, nil, &out)
 }
 
 // FindVisit returns the appointment's open visit, without the client's
@@ -41,19 +41,19 @@ func (c *Client) GetVisit(ctx context.Context, id string) (Visit, error) {
 // caller's.
 func (c *Client) FindVisit(ctx context.Context, appointmentID string) (Visit, error) {
 	var out Visit
-	return out, c.call(ctx, http.MethodGet, "/v1/telehealth/visits?appointment_id="+url.QueryEscape(appointmentID), nil, nil, &out)
+	return out, c.call(ctx, http.MethodGet, "/v1/videovisits/visits?appointment_id="+url.QueryEscape(appointmentID), nil, nil, &out)
 }
 
 // AdmitVisit lets the waiting client in.
 func (c *Client) AdmitVisit(ctx context.Context, id string) (Visit, error) {
 	var out Visit
-	return out, c.call(ctx, http.MethodPost, "/v1/telehealth/visits/"+url.PathEscape(id)+"/admit", map[string]string{}, nil, &out)
+	return out, c.call(ctx, http.MethodPost, "/v1/videovisits/visits/"+url.PathEscape(id)+"/admit", map[string]string{}, nil, &out)
 }
 
 // EndVisit ends the visit, or cancels it if it never started.
 func (c *Client) EndVisit(ctx context.Context, id string) (Visit, error) {
 	var out Visit
-	return out, c.call(ctx, http.MethodPost, "/v1/telehealth/visits/"+url.PathEscape(id)+"/end", map[string]string{}, nil, &out)
+	return out, c.call(ctx, http.MethodPost, "/v1/videovisits/visits/"+url.PathEscape(id)+"/end", map[string]string{}, nil, &out)
 }
 
 // VisitSignal passes one signaling message (an offer, an ICE candidate or a
@@ -62,7 +62,7 @@ func (c *Client) VisitSignal(ctx context.Context, id string, msg json.RawMessage
 	if !json.Valid(msg) {
 		return errors.New("coreclient: signal is not JSON")
 	}
-	return c.call(ctx, http.MethodPost, "/v1/telehealth/visits/"+url.PathEscape(id)+"/signal", nil, msg, nil)
+	return c.call(ctx, http.MethodPost, "/v1/videovisits/visits/"+url.PathEscape(id)+"/signal", nil, msg, nil)
 }
 
 // VisitEvents opens the visit's event stream (server-sent events). It runs
@@ -72,7 +72,7 @@ func (c *Client) VisitEvents(ctx context.Context, id string) (io.ReadCloser, err
 	if c.token == "" {
 		return nil, ErrNotSignedIn
 	}
-	route := "/v1/telehealth/visits/" + url.PathEscape(id) + "/events"
+	route := "/v1/videovisits/visits/" + url.PathEscape(id) + "/events"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+route, nil)
 	if err != nil {
 		return nil, fmt.Errorf("coreclient: %s: %w", route, err)

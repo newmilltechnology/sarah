@@ -253,7 +253,7 @@ func (h *liveHandler) visitOpen(w http.ResponseWriter, r *http.Request, api visi
 	h.startRelay(api, v.ID)
 	_, me := h.state()
 	h.render(w, r, "visit", pageView{Title: "Video visit", Me: me, Nav: "schedule",
-		Data: visitView{ID: v.ID, Status: v.Status, Link: v.ClientLink, ICE: iceJSON(v.ICEServers)}})
+		Data: visitView{ID: v.ID, Status: v.Status, Link: v.GuestLink, ICE: iceJSON(v.ICEServers)}})
 }
 
 // visitPage shows a visit this clinician holds, without the client's link.

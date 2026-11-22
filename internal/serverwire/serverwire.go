@@ -35,7 +35,7 @@ import (
 	"newmill-platform/internal/modules/scheduling/schedpg"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/modules/scheduling/slots"
-	"newmill-platform/internal/modules/telehealth/turnrelay"
+	"newmill-platform/internal/modules/videovisits/turnrelay"
 	"newmill-platform/internal/residentweb"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/settings"

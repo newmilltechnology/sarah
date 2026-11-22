@@ -37,8 +37,8 @@ import (
 	"newmill-platform/internal/modules/scheduling/schedhttp"
 	"newmill-platform/internal/modules/scheduling/schedpg"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
-	"newmill-platform/internal/modules/telehealth"
-	telemigrations "newmill-platform/internal/modules/telehealth/migrations"
+	"newmill-platform/internal/modules/videovisits"
+	telemigrations "newmill-platform/internal/modules/videovisits/migrations"
 	notifymigrations "newmill-platform/internal/notify/migrations"
 	"newmill-platform/internal/notify/reminderjob"
 	"newmill-platform/internal/notify/reminders"
@@ -161,9 +161,11 @@ func ClaimsModule() module.Module {
 	return module.Module{Name: "claims", Requires: []string{"clientrecord"}, Migrations: claimmigrations.FS, Settings: claims.Settings}
 }
 
-// TelehealthModule is video visits; its routes ride on the portal listener.
+// TelehealthModule is video visits, a neutral module: a host meets a guest
+// on video for a scheduled appointment. The clinical layer gives it its words
+// (see clinicalVideoWords). Its routes ride on the portal listener.
 func TelehealthModule() module.Module {
-	return module.Module{Name: "telehealth", Requires: []string{"scheduling"}, Migrations: telemigrations.FS, Settings: telehealth.Settings}
+	return module.Module{Name: "videovisits", Requires: []string{"scheduling"}, Migrations: telemigrations.FS, Settings: videovisits.Settings}
 }
 
 // EstimatesModule is Good Faith Estimates and superbills.

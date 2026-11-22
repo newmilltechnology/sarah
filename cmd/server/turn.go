@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net"
 
-	"newmill-platform/internal/modules/telehealth/turnrelay"
+	"newmill-platform/internal/modules/videovisits/turnrelay"
 )
 
 // The video visits' TURN relay runs only when all three are set; there are
