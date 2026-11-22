@@ -15,6 +15,7 @@ import (
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/module"
 	"newmill-platform/internal/modules/claims"
+	"newmill-platform/internal/modules/claims/claimhttp"
 	"newmill-platform/internal/modules/claims/claimspg"
 	"newmill-platform/internal/modules/claims/claimsvc"
 	"newmill-platform/internal/modules/claims/clearinghouse"
@@ -57,11 +58,13 @@ import (
 
 // Names under which the clinic modules publish their services.
 const (
-	ServiceClients   = "clientrecord.clients"  // *clientsvc.Service
-	ServiceNotes     = "clientrecord.notes"    // *notes.Service
-	ServiceCareTeam  = "clientrecord.careteam" // *careteam.Service
-	ServiceSchedule  = "scheduling.schedule"   // *schedsvc.Service
-	ServiceApptTypes = "scheduling.types"      // *catalogpg.Store
+	ServiceClients        = "clientrecord.clients"  // *clientsvc.Service
+	ServiceNotes          = "clientrecord.notes"    // *notes.Service
+	ServiceCareTeam       = "clientrecord.careteam" // *careteam.Service
+	ServiceSchedule       = "scheduling.schedule"   // *schedsvc.Service
+	ServiceApptTypes      = "scheduling.types"      // *catalogpg.Store
+	ServiceClaims         = "claims.service"        // *claimsvc.Service
+	ServiceClaimsCoverage = "claims.coverage"       // claimsvc.Filing: ClaimsWillBeFiled only
 )
 
 func addRoutes(c *module.Context, rs []apihttp.Route) {
@@ -166,12 +169,13 @@ func RemindersModule() module.Module {
 // TODO(plan v2 step 3): require "clinical" once the clinical layer exists as
 // a module; no module has that name yet.
 //
-// Data builds the claims store and service at boot so a broken wiring fails
-// the start. The server's dependencies have no claims slot and no claims
-// routes yet, so the service is not kept. Its only clearinghouse is the
-// local fake; the Stedi adapter stays unwired (no job, no route, not a
-// setting choice). Nothing yet supplies the 837 parties, so a submission
-// fails closed.
+// Data builds the claims store and service, publishes the service under
+// ServiceClaims and its ClaimsWillBeFiled alone under ServiceClaimsCoverage
+// (a claimsvc.Filing: a type assertion on it cannot reach the service), and
+// mounts the claims routes. Its only clearinghouse is the local fake; the
+// Stedi adapter stays unwired (no job, no route, not a setting choice).
+// Nothing yet supplies the 837 parties, so a submission fails closed with
+// claims_not_configured.
 func ClaimsModule() module.Module {
 	return module.Module{Name: "claims", Requires: []string{"clientrecord", "scheduling"}, Migrations: claimmigrations.FS,
 		Settings: claims.Settings, Data: func(c *module.Context) error {
@@ -179,29 +183,34 @@ func ClaimsModule() module.Module {
 			if err != nil {
 				return errors.New("claims store")
 			}
-			if _, err := claimsvc.New(claimsvc.Deps{
+			svc, err := claimsvc.New(claimsvc.Deps{
 				Store: store, Policies: pgpolicy.New(c.Pool), Writer: audit.NewWriter(pgstore.New(c.Pool)), Settings: c.Settings,
 				Providers: map[string]clearinghouse.Provider{claims.ClearinghouseFake: fakech.New(fakech.Options{Now: time.Now})},
 				Parties:   noClaimParties{},
-			}); err != nil {
+			})
+			if err != nil {
 				return errors.New("claims service")
 			}
+			if c.Provide(ServiceClaims, svc) != nil || c.Provide(ServiceClaimsCoverage, svc.Filing()) != nil {
+				return errors.New("claims services")
+			}
+			addRoutes(c, claimhttp.Routes(claimhttp.Deps{Claims: svc}))
 			return nil
 		}}
 }
 
 // noClaimParties is the claims service's Parties until the clinic profile and
-// the client record supply them: every call is refused.
+// the client record supply them: every call is refused with
+// claimsvc.ErrPartiesUnavailable, so Submit sends nothing and answers
+// claims_not_configured.
 type noClaimParties struct{}
 
-var errNoClaimParties = errors.New("claims: no 837 parties wired")
-
 func (noClaimParties) Batch(context.Context, string) (x837.Batch, error) {
-	return x837.Batch{}, errNoClaimParties
+	return x837.Batch{}, claimsvc.ErrPartiesUnavailable
 }
 
 func (noClaimParties) Item(context.Context, string, claims.Claim) (x837.Item, error) {
-	return x837.Item{}, errNoClaimParties
+	return x837.Item{}, claimsvc.ErrPartiesUnavailable
 }
 
 // TelehealthModule is video visits; its routes ride on the portal listener.

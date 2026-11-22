@@ -147,6 +147,28 @@ func (s *Store) GetPayer(ctx context.Context, tenantID, payerRef string) (claims
 	return p, found, err
 }
 
+// ListPayers implements claimstore.Store.
+func (s *Store) ListPayers(ctx context.Context, tenantID string) ([]claims.Payer, error) {
+	var out []claims.Payer
+	err := s.tx(ctx, tenantID, "list payers", func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT id::text, tenant_id::text, name, payer_id, synthetic
+			FROM claim_payers WHERE tenant_id = $1 ORDER BY name, id`, tenantID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var p claims.Payer
+			if err := rows.Scan(&p.ID, &p.TenantID, &p.Name, &p.PayerID, &p.Synthetic); err != nil {
+				return err
+			}
+			out = append(out, p)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
 // PutCoverage implements claimstore.Store.
 func (s *Store) PutCoverage(ctx context.Context, c claims.Coverage) error {
 	if err := c.Validate(); err != nil {

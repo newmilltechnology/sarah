@@ -65,6 +65,12 @@ func Run(t *testing.T, s claimstore.Store, tenantA, tenantB string) {
 	if _, ok, _ := s.GetPayer(ctx, tenantB, pA.ID); ok {
 		t.Fatal("payer visible to another tenant")
 	}
+	if list, err := s.ListPayers(ctx, tenantA); err != nil || len(list) != 1 || list[0] != pA {
+		t.Fatalf("ListPayers = %+v %v", list, err)
+	}
+	if list, err := s.ListPayers(ctx, "5e1f0000-0000-4000-8000-0000000000ff"); err != nil || len(list) != 0 {
+		t.Fatalf("ListPayers of an empty tenant = %d %v", len(list), err)
+	}
 	dup := pA
 	dup.ID = "5e1f0000-0000-4000-8000-000000000001"
 	if err := s.PutPayer(ctx, dup); !errors.Is(err, claimstore.ErrConflict) {

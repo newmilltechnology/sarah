@@ -52,10 +52,20 @@ var (
 	ErrForbidden = &phiguard.ClientError{Code: phiguard.ErrForbidden}
 	ErrInvalid   = &phiguard.ClientError{Code: phiguard.ErrInvalid}
 	ErrInternal  = &phiguard.ClientError{Code: phiguard.ErrInternal}
+	// ErrNotConfigured means the build cannot send claims yet: nothing
+	// supplies the 837 parties (see ErrPartiesUnavailable).
+	ErrNotConfigured = &phiguard.ClientError{Code: CodeNotConfigured}
 )
 
 // ErrMissingDependency is returned by New when a dependency is nil.
 var ErrMissingDependency = errors.New("claimsvc: missing dependency")
+
+// CodeNotConfigured is the code of ErrNotConfigured.
+const CodeNotConfigured phiguard.Code = "claims_not_configured"
+
+// ErrPartiesUnavailable is what a Parties returns when it has nothing to
+// supply; Submit then sends nothing and answers ErrNotConfigured.
+var ErrPartiesUnavailable = errors.New("claimsvc: 837 parties unavailable")
 
 // Object types in audit events and authz objects.
 const (
@@ -489,13 +499,13 @@ func (s *Service) Submit(ctx context.Context, tenantID string, actor authz.Actor
 	}
 	batch, err := s.d.Parties.Batch(ctx, tenantID)
 	if err != nil {
-		return "", ErrInternal
+		return "", s.partiesErr(ctx, tenantID, actor, err)
 	}
 	batch.Items = nil
 	for _, c := range list {
 		it, err := s.d.Parties.Item(ctx, tenantID, c)
 		if err != nil {
-			return "", ErrInternal
+			return "", s.partiesErr(ctx, tenantID, actor, err)
 		}
 		it.Claim = c
 		batch.Items = append(batch.Items, it)
@@ -694,4 +704,77 @@ func (s *Service) applyRemit(ctx context.Context, tenantID string, actor authz.A
 		}
 	}
 	return nil
+}
+
+// ListPayers returns the clinic's payers. Admin and billing.
+func (s *Service) ListPayers(ctx context.Context, tenantID string, actor authz.Actor) ([]claims.Payer, error) {
+	obj := authz.Object{Type: objPayer}
+	if err := s.check(ctx, tenantID, actor, authz.ActionRead, obj, phiguard.P0, claimperm.ActionViewPayers, false, true); err != nil {
+		return nil, err
+	}
+	out, err := s.d.Store.ListPayers(ctx, tenantID)
+	if err != nil {
+		return nil, ErrInternal
+	}
+	return out, nil
+}
+
+// EndCoverage sets the last day a client's coverage is active. The coverage
+// must be the client's; the day must not be before its first day.
+func (s *Service) EndCoverage(ctx context.Context, tenantID string, actor authz.Actor, clientRef, coverageID string, last time.Time) (claims.Coverage, error) {
+	obj := authz.Object{Type: objCoverage, ID: coverageID, ClientRef: clientRef}
+	if err := s.check(ctx, tenantID, actor, authz.ActionWrite, obj, phiguard.P1, claimperm.ActionManageCoverage, true, true); err != nil {
+		return claims.Coverage{}, err
+	}
+	list, err := s.d.Store.ListCoverage(ctx, tenantID, clientRef)
+	if err != nil {
+		return claims.Coverage{}, ErrInternal
+	}
+	for _, c := range list {
+		if c.ID != coverageID {
+			continue
+		}
+		day := claims.DateOf(last)
+		if day.Before(claims.DateOf(c.EffectiveFrom)) {
+			return claims.Coverage{}, ErrInvalid
+		}
+		c.EffectiveTo = &day
+		c.UpdatedAt = s.now()
+		if err := s.d.Store.PutCoverage(ctx, c); err != nil {
+			return claims.Coverage{}, storeErr(err)
+		}
+		if err := s.record(ctx, tenantID, actor, claims.EventCoverageSaved, objCoverage, c.ID, guard.OutcomeAllowed); err != nil {
+			return claims.Coverage{}, err
+		}
+		return c, nil
+	}
+	return claims.Coverage{}, s.guard.NotFound(ctx, tenantID, actor, authz.Object{TenantID: tenantID, Type: objCoverage, ID: coverageID})
+}
+
+// Filing is the one question another module may ask the Claims module:
+// whether claims will be filed for a client. The Good Faith Estimates module
+// gets this, not the Service.
+type Filing interface {
+	ClaimsWillBeFiled(ctx context.Context, tenantID string, actor authz.Actor, clientID string) (bool, error)
+}
+
+type filingOnly struct{ s *Service }
+
+func (f filingOnly) ClaimsWillBeFiled(ctx context.Context, tenantID string, actor authz.Actor, clientID string) (bool, error) {
+	return f.s.ClaimsWillBeFiled(ctx, tenantID, actor, clientID)
+}
+
+// Filing returns a value that answers ClaimsWillBeFiled and nothing else:
+// a type assertion on it cannot reach the Service.
+func (s *Service) Filing() Filing { return filingOnly{s} }
+
+// partiesErr turns a Parties failure into the caller's error: not
+// configured when the build supplies no parties, internal otherwise. Either
+// way the attempt is audited and nothing is sent.
+func (s *Service) partiesErr(ctx context.Context, tenantID string, actor authz.Actor, err error) error {
+	_ = s.record(ctx, tenantID, actor, claims.EventClaimSubmitted, objBatch, "", guard.OutcomeError)
+	if errors.Is(err, ErrPartiesUnavailable) {
+		return ErrNotConfigured
+	}
+	return ErrInternal
 }

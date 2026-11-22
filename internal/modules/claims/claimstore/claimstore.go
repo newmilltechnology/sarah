@@ -35,6 +35,8 @@ type Store interface {
 	PutPayer(ctx context.Context, p claims.Payer) error
 	// GetPayer returns a payer.
 	GetPayer(ctx context.Context, tenantID, payerRef string) (claims.Payer, bool, error)
+	// ListPayers returns a tenant's payers, by name then id.
+	ListPayers(ctx context.Context, tenantID string) ([]claims.Payer, error)
 	// PutCoverage inserts or replaces a coverage by id. Its payer must exist
 	// in the tenant.
 	PutCoverage(ctx context.Context, c claims.Coverage) error
@@ -152,6 +154,25 @@ func (m *MemoryStore) GetPayer(ctx context.Context, tenantID, payerRef string) (
 	defer m.mu.RUnlock()
 	p, ok := m.payers[key{tenantID, payerRef}]
 	return p, ok, nil
+}
+
+// ListPayers implements Store.
+func (m *MemoryStore) ListPayers(ctx context.Context, tenantID string) ([]claims.Payer, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []claims.Payer
+	for k, p := range m.payers {
+		if k.tenant == tenantID {
+			out = append(out, p)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, nil
 }
 
 // PutCoverage implements Store.
