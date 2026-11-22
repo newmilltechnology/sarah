@@ -1,0 +1,182 @@
+package serverwire
+
+import (
+	"errors"
+	"time"
+
+	"newmill-platform/internal/audit"
+	"newmill-platform/internal/audit/pgstore"
+	"newmill-platform/internal/authz/pgpolicy"
+	"newmill-platform/internal/build"
+	"newmill-platform/internal/careteam"
+	"newmill-platform/internal/careteam/pgcareteam"
+	"newmill-platform/internal/identity/users/pgusers"
+	"newmill-platform/internal/module"
+	"newmill-platform/internal/modules/claims"
+	claimmigrations "newmill-platform/internal/modules/claims/migrations"
+	"newmill-platform/internal/modules/clientrecord/clientpg"
+	"newmill-platform/internal/modules/clientrecord/clientsvc"
+	clientmigrations "newmill-platform/internal/modules/clientrecord/migrations"
+	"newmill-platform/internal/modules/clientrecord/notes"
+	"newmill-platform/internal/modules/clientrecord/notes/notespg"
+	"newmill-platform/internal/modules/estimates"
+	estmigrations "newmill-platform/internal/modules/estimates/migrations"
+	"newmill-platform/internal/modules/payments"
+	paymigrations "newmill-platform/internal/modules/payments/migrations"
+	"newmill-platform/internal/modules/portal"
+	portalmigrations "newmill-platform/internal/modules/portal/migrations"
+	"newmill-platform/internal/modules/progressnotes"
+	notesmigrations "newmill-platform/internal/modules/progressnotes/migrations"
+	"newmill-platform/internal/modules/property"
+	propmigrations "newmill-platform/internal/modules/property/migrations"
+	"newmill-platform/internal/modules/scheduling/catalogpg"
+	schedmigrations "newmill-platform/internal/modules/scheduling/migrations"
+	"newmill-platform/internal/modules/scheduling/schedpg"
+	"newmill-platform/internal/modules/scheduling/schedsvc"
+	"newmill-platform/internal/modules/telehealth"
+	telemigrations "newmill-platform/internal/modules/telehealth/migrations"
+	notifymigrations "newmill-platform/internal/notify/migrations"
+	"newmill-platform/internal/notify/reminderjob"
+	"newmill-platform/internal/notify/reminders"
+	"newmill-platform/internal/server"
+	"newmill-platform/internal/settings"
+)
+
+// Every module as it plugs in today (step 1 of plan v2, 2026-11-22: the
+// same wiring as before, now per module). The clinic modules still sit on
+// the core's own client and appointment routes; step 2 moves those into
+// clientrecord and scheduling.
+
+// ClientRecordModule is the client record: clients, notes and the care team.
+func ClientRecordModule() module.Module {
+	return module.Module{Name: "clientrecord", Migrations: clientmigrations.FS, Data: func(c *module.Context) error {
+		writer := audit.NewWriter(pgstore.New(c.Pool))
+		policies := pgpolicy.New(c.Pool)
+		store, err := clientpg.New(c.Pool)
+		if err != nil {
+			return errors.New("client store")
+		}
+		clients, err := clientsvc.New(store, policies, writer)
+		if err != nil {
+			return errors.New("client service")
+		}
+		noteStore, err := notespg.New(c.Pool, c.FieldKey)
+		if err != nil {
+			return errors.New("note store")
+		}
+		noteSvc, err := notes.NewService(noteStore, policies, writer, time.Now)
+		if err != nil {
+			return errors.New("note service")
+		}
+		team, err := careteam.NewService(pgcareteam.New(c.Pool), writer, "server")
+		if err != nil {
+			return errors.New("care team service")
+		}
+		c.Deps.Data.Clients, c.Deps.Data.Notes, c.Deps.Data.CareTeam = clients, noteSvc, team
+		return nil
+	}}
+}
+
+// SchedulingModule is appointments and their types.
+func SchedulingModule() module.Module {
+	return module.Module{Name: "scheduling", Requires: []string{"clientrecord"}, Migrations: schedmigrations.FS,
+		Data: func(c *module.Context) error {
+			store, err := schedpg.New(c.Pool)
+			if err != nil {
+				return errors.New("appointment store")
+			}
+			sched, err := schedsvc.New(store, pgpolicy.New(c.Pool), audit.NewWriter(pgstore.New(c.Pool)), c.Deps.Data.Clients, time.Now)
+			if err != nil {
+				return errors.New("schedule service")
+			}
+			catalog, err := catalogpg.New(c.Pool)
+			if err != nil {
+				return errors.New("appointment catalog")
+			}
+			c.Deps.Data.Schedule, c.Deps.Data.ApptTypes = sched, catalog
+			return nil
+		}}
+}
+
+// ProgressNotesModule is note drafts, formats and psychotherapy notes.
+func ProgressNotesModule() module.Module {
+	return module.Module{Name: "progressnotes", Requires: []string{"clientrecord", "scheduling"},
+		Migrations: notesmigrations.FS, Settings: progressnotes.Settings}
+}
+
+// PaymentsModule is charges, payments and the ledger.
+func PaymentsModule() module.Module {
+	return module.Module{Name: "payments", Migrations: paymigrations.FS, Settings: payments.Settings}
+}
+
+// RemindersModule is appointment reminders through the notify gateway.
+func RemindersModule() module.Module {
+	return module.Module{Name: "reminders", Requires: []string{"clientrecord", "scheduling"},
+		Migrations: notifymigrations.FS, Settings: reminders.Settings,
+		Jobs: func(c *module.Context) []server.Job { return []server.Job{reminderjob.Job(c.Pool, *c.Deps)} }}
+}
+
+// ClaimsModule is insurance claims.
+func ClaimsModule() module.Module {
+	return module.Module{Name: "claims", Requires: []string{"clientrecord"}, Migrations: claimmigrations.FS, Settings: claims.Settings}
+}
+
+// TelehealthModule is video visits; its routes ride on the portal listener.
+func TelehealthModule() module.Module {
+	return module.Module{Name: "telehealth", Requires: []string{"scheduling"}, Migrations: telemigrations.FS, Settings: telehealth.Settings}
+}
+
+// EstimatesModule is Good Faith Estimates and superbills.
+func EstimatesModule() module.Module {
+	return module.Module{Name: "estimates", Requires: []string{"clientrecord", "scheduling"}, Migrations: estmigrations.FS,
+		Settings: estimates.Settings, Data: func(c *module.Context) error {
+			est, err := Estimates(c.Pool, c.Deps.Data.Clients, c.Deps.Data.Schedule, c.Settings, pgusers.New(c.Pool), time.Local)
+			if err != nil {
+				return err
+			}
+			c.Deps.Data.Estimates = est
+			return nil
+		}}
+}
+
+// PortalModule is the client portal; it runs on its own listener.
+func PortalModule() module.Module {
+	return module.Module{Name: "portal", Requires: []string{"clientrecord", "scheduling"}, Migrations: portalmigrations.FS, Settings: portal.Settings}
+}
+
+// PropertyModule is property management.
+func PropertyModule() module.Module {
+	return module.Module{Name: "property", Requires: []string{"payments", "portal", "reminders"}, Migrations: propmigrations.FS,
+		Settings: property.Settings, Data: func(c *module.Context) error {
+			routes, kinds, err := Property(c.Pool, c.FieldKey, c.Settings)
+			if err != nil {
+				return err
+			}
+			c.Deps.Data.Modules = append(c.Deps.Data.Modules, routes...)
+			c.Deps.Data.Uploads = append(c.Deps.Data.Uploads, kinds...)
+			return nil
+		},
+		Jobs: func(c *module.Context) []server.Job {
+			// Until the assemblies replace NEWMILL_BUILD, property's jobs run in
+			// a property build only, as before.
+			if c.Deps.Build != build.Property {
+				return nil
+			}
+			return []server.Job{PropertyRentJob(c.Pool, *c.Deps), PropertyEraseJob(c.Pool, *c.Deps), PropertySendJob(c.Pool, *c.Deps)}
+		}}
+}
+
+// The assemblies: which modules a build carries.
+
+// All is every module: the build as it has been until now.
+func All() []module.Module {
+	return []module.Module{ClientRecordModule(), SchedulingModule(), ProgressNotesModule(), PaymentsModule(), RemindersModule(), ClaimsModule(),
+		TelehealthModule(), EstimatesModule(), PortalModule(), PropertyModule()}
+}
+
+// Neutral is the core alone, for now; the neutral base modules join it as
+// they are split out (plan v2 steps 2 to 5).
+func Neutral() []module.Module { return nil }
+
+// ModuleSettings is every module's settings declarations in All.
+func ModuleSettings() [][]settings.Def { return module.Settings(All()) }

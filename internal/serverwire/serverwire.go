@@ -15,86 +15,45 @@ import (
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/authz/pgpolicy"
-	"newmill-platform/internal/build"
-	"newmill-platform/internal/careteam"
-	"newmill-platform/internal/careteam/pgcareteam"
 	"newmill-platform/internal/fieldweb"
 	"newmill-platform/internal/identity/keys"
 	"newmill-platform/internal/identity/keys/pgkeys"
 	"newmill-platform/internal/identity/session"
 	"newmill-platform/internal/identity/session/pgsession"
 	"newmill-platform/internal/identity/users/pgusers"
-	"newmill-platform/internal/modules/claims"
+	"newmill-platform/internal/module"
 	"newmill-platform/internal/modules/clientrecord/clientpg"
 	"newmill-platform/internal/modules/clientrecord/clientsvc"
-	"newmill-platform/internal/modules/clientrecord/notes"
-	"newmill-platform/internal/modules/clientrecord/notes/notespg"
-	"newmill-platform/internal/modules/estimates"
-	"newmill-platform/internal/modules/payments"
 	"newmill-platform/internal/modules/portal"
 	"newmill-platform/internal/modules/portal/portalfixtures"
 	"newmill-platform/internal/modules/portal/portalpg"
 	"newmill-platform/internal/modules/portal/portalwire"
-	"newmill-platform/internal/modules/progressnotes"
-	"newmill-platform/internal/modules/property"
 	"newmill-platform/internal/modules/scheduling/availpg"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/modules/scheduling/schedpg"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/modules/scheduling/slots"
-	"newmill-platform/internal/modules/telehealth"
 	"newmill-platform/internal/modules/telehealth/turnrelay"
-	"newmill-platform/internal/notify/reminderjob"
-	"newmill-platform/internal/notify/reminders"
 	"newmill-platform/internal/residentweb"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/settings"
 	"newmill-platform/internal/settings/pgsettings"
 	"newmill-platform/internal/tenants/pgtenants"
+	coremigrations "newmill-platform/server/migrations"
 )
 
-// DataDeps builds the services behind the data routes over PostgreSQL, all
-// writing to one audit chain store, and the relay for the care-team outbox.
+// DataDeps builds the clinic data services (client record and scheduling)
+// over PostgreSQL, and the relay for the care-team outbox. It is kept for
+// the seed and acceptance code; the server builds them through its modules.
 func DataDeps(pool *pgxpool.Pool, fieldKey []byte) (server.DataDeps, *audit.Relay, error) {
-	chain := pgstore.New(pool)
-	writer := audit.NewWriter(chain)
-	policies := pgpolicy.New(pool)
-
-	clientStore, err := clientpg.New(pool)
-	if err != nil {
-		return server.DataDeps{}, nil, errors.New("client store")
+	deps := server.Deps{}
+	c := &module.Context{Pool: pool, FieldKey: fieldKey, Deps: &deps}
+	for _, m := range []module.Module{ClientRecordModule(), SchedulingModule()} {
+		if err := m.Data(c); err != nil {
+			return server.DataDeps{}, nil, err
+		}
 	}
-	clients, err := clientsvc.New(clientStore, policies, writer)
-	if err != nil {
-		return server.DataDeps{}, nil, errors.New("client service")
-	}
-	noteStore, err := notespg.New(pool, fieldKey)
-	if err != nil {
-		return server.DataDeps{}, nil, errors.New("note store")
-	}
-	noteSvc, err := notes.NewService(noteStore, policies, writer, time.Now)
-	if err != nil {
-		return server.DataDeps{}, nil, errors.New("note service")
-	}
-	team, err := careteam.NewService(pgcareteam.New(pool), writer, "server")
-	if err != nil {
-		return server.DataDeps{}, nil, errors.New("care team service")
-	}
-	apptStore, err := schedpg.New(pool)
-	if err != nil {
-		return server.DataDeps{}, nil, errors.New("appointment store")
-	}
-	sched, err := schedsvc.New(apptStore, policies, writer, clients, time.Now)
-	if err != nil {
-		return server.DataDeps{}, nil, errors.New("schedule service")
-	}
-	catalog, err := catalogpg.New(pool)
-	if err != nil {
-		return server.DataDeps{}, nil, errors.New("appointment catalog")
-	}
-	return server.DataDeps{
-		Clients: clients, Notes: noteSvc, CareTeam: team, Schedule: sched, ApptTypes: catalog,
-	}, audit.NewRelay(chain), nil
+	return deps.Data, audit.NewRelay(pgstore.New(pool)), nil
 }
 
 // The security-key relying party. The Wails window's page origin is
@@ -105,12 +64,20 @@ const (
 	KeyOrigin = "http://wails.localhost"
 )
 
-// Deps builds every server dependency over pool: identity, sessions, the
-// audit chain, switches, security keys and the data services. logger may be
-// nil.
+// Deps builds every server dependency for the build that carries every
+// module (All). logger may be nil.
 func Deps(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger) (server.Deps, error) {
+	return DepsFor(pool, fieldKey, logger, All())
+}
+
+// DepsFor builds the core's dependencies over pool, then runs each module's
+// Data hook in order. A module not in mods is not wired.
+func DepsFor(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger, mods []module.Module) (server.Deps, error) {
+	if err := module.Check(coremigrations.FS, mods); err != nil {
+		return server.Deps{}, errors.New("module assembly")
+	}
 	registry := settings.NewRegistry()
-	for _, defs := range ModuleSettings() {
+	for _, defs := range module.Settings(mods) {
 		if err := registry.Register(defs...); err != nil {
 			return server.Deps{}, errors.New("module settings")
 		}
@@ -119,25 +86,9 @@ func Deps(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger) (server.Deps
 	if err != nil {
 		return server.Deps{}, errors.New("security key relying party")
 	}
-	data, relay, err := DataDeps(pool, fieldKey)
-	if err != nil {
-		return server.Deps{}, err
-	}
 	set := &settings.Settings{Registry: registry, Store: pgsettings.New(pool)}
-	userStore := pgusers.New(pool)
-	// The server runs at the clinic, so its local zone is the clinic's.
-	data.Estimates, err = Estimates(pool, data.Clients, data.Schedule, set, userStore, time.Local)
-	if err != nil {
-		return server.Deps{}, err
-	}
-	propertyRoutes, propertyKinds, err := Property(pool, fieldKey, set)
-	if err != nil {
-		return server.Deps{}, err
-	}
-	data.Modules = append(data.Modules, propertyRoutes...)
-	data.Uploads = append(data.Uploads, propertyKinds...)
-	return server.Deps{
-		Users:        userStore,
+	deps := server.Deps{
+		Users:        pgusers.New(pool),
 		Sessions:     session.NewManager(pgsession.New(pool), time.Now),
 		Audit:        audit.NewWriter(pgstore.New(pool)),
 		Tenants:      pgtenants.New(pool),
@@ -146,25 +97,19 @@ func Deps(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger) (server.Deps
 		Log:          logger,
 		Keys:         pgkeys.New(pool),
 		RelyingParty: rp,
-		Data:         data,
-		Relay:        relay,
+		Relay:        audit.NewRelay(pgstore.New(pool)),
 		Settings:     set,
-	}, nil
-}
-
-// ModuleSettings is every module's settings declarations. A module adds its
-// own line here: modules.<name>.Settings().
-func ModuleSettings() [][]settings.Def {
-	return [][]settings.Def{
-		reminders.Settings(),
-		payments.Settings(),
-		claims.Settings(),
-		telehealth.Settings(),
-		progressnotes.Settings(),
-		estimates.Settings(),
-		portal.Settings(),
-		property.Settings(),
 	}
+	c := &module.Context{Pool: pool, FieldKey: fieldKey, Deps: &deps, Settings: set}
+	for _, m := range mods {
+		if m.Data == nil {
+			continue
+		}
+		if err := m.Data(c); err != nil {
+			return server.Deps{}, err
+		}
+	}
+	return deps, nil
 }
 
 // Portal builds the client portal over pool: its staff routes, for
@@ -287,17 +232,19 @@ var _ schedsvc.Zones = (*catalogpg.Store)(nil)
 // Jobs is every module's periodic background job. A module adds its own
 // line here; it may use the concrete services in deps.Data (for example
 // deps.Data.Clients, deps.Data.Schedule) and build its own stores over pool.
-func Jobs(pool *pgxpool.Pool, deps server.Deps) []server.Job {
-	jobs := []server.Job{
-		reminderjob.Job(pool, deps),
+func Jobs(pool *pgxpool.Pool, deps server.Deps) []server.Job { return JobsFor(pool, deps, All()) }
+
+// JobsFor is the core's own jobs and each module's in mods.
+func JobsFor(pool *pgxpool.Pool, deps server.Deps, mods []module.Module) []server.Job {
+	var jobs []server.Job
+	c := &module.Context{Pool: pool, FieldKey: deps.FieldKey, Deps: &deps, Settings: deps.Settings}
+	for _, m := range mods {
+		if m.Jobs != nil {
+			jobs = append(jobs, m.Jobs(c)...)
+		}
 	}
 	if deps.Data.Files != nil {
 		jobs = append(jobs, uploadSweep(deps.Data.Files))
-	}
-	if deps.Build == build.Property {
-		jobs = append(jobs, PropertyRentJob(pool, deps))
-		jobs = append(jobs, PropertyEraseJob(pool, deps))
-		jobs = append(jobs, PropertySendJob(pool, deps))
 	}
 	return jobs
 }

@@ -19,6 +19,7 @@ import (
 
 	"newmill-platform/internal/build"
 	"newmill-platform/internal/config"
+	"newmill-platform/internal/module"
 	"newmill-platform/internal/phiguard"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/serverwire"
@@ -102,7 +103,7 @@ func run(ctx context.Context, opts options) error {
 		"action", "outcome", "code",
 	))
 
-	deps, err := serverwire.Deps(pool, cfg.FieldKey, logger)
+	deps, err := serverwire.DepsFor(pool, cfg.FieldKey, logger, assembly())
 	if err != nil {
 		return err
 	}
@@ -127,15 +128,20 @@ func run(ctx context.Context, opts options) error {
 		deps.Backup = bm
 		go server.NightlyBackup(ctx, deps, m[envClinicID])
 	}
-	portalSrv, err := portalListener(ctx, m, pool, &deps, cfg.FieldKey)
-	if err != nil {
-		return errors.New("portal")
+	// The portal listener carries the portal module's pages; a build
+	// without the portal module has none.
+	var portalSrv *http.Server
+	if module.Has(assembly(), "portal") {
+		portalSrv, err = portalListener(ctx, m, pool, &deps, cfg.FieldKey)
+		if err != nil {
+			return errors.New("portal")
+		}
 	}
 	if portalSrv != nil {
 		go servePortal(ctx, portalSrv, opts.Certs)
 		fmt.Printf("portal listening on %s\n", portalSrv.Addr)
 	}
-	server.RunJobs(ctx, deps, serverwire.Jobs(pool, deps), m[envClinicID])
+	server.RunJobs(ctx, deps, serverwire.JobsFor(pool, deps, assembly()), m[envClinicID])
 
 	srv := &http.Server{
 		Addr:              opts.Addr,
