@@ -139,7 +139,13 @@ func EstimatesModule() module.Module {
 		}}
 }
 
-// PortalModule is the client portal; it runs on its own listener.
+// PortalModule is the portal: the public pages frame, booking requests and
+// (until plan v2 moves them to the clinical layer) intake forms. Its tables
+// and settings plug in here. It has no Data hook and no Jobs: its staff
+// routes are built with its own public listener, which is off unless
+// NEWMILL_PORTAL_ADDR is set and which the registry has no hook for, so
+// cmd/server builds both through Portal, from the services clientrecord and
+// scheduling put in the server's dependencies.
 func PortalModule() module.Module {
 	return module.Module{Name: "portal", Requires: []string{"clientrecord", "scheduling"}, Migrations: portalmigrations.FS, Settings: portal.Settings}
 }

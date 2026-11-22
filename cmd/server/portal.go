@@ -51,7 +51,7 @@ func portalListener(ctx context.Context, env map[string]string, pool *pgxpool.Po
 			return nil, err
 		}
 	}
-	routes, public, err := serverwire.Portal(pool, fieldKey, "https://"+addr, deps.Settings.Locks, relay, field, resident)
+	routes, public, err := serverwire.Portal(pool, deps, "https://"+addr, relay, field, resident)
 	if err != nil {
 		return nil, err
 	}

@@ -14,7 +14,6 @@ import (
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/authz"
-	"newmill-platform/internal/authz/pgpolicy"
 	"newmill-platform/internal/fieldweb"
 	"newmill-platform/internal/identity/keys"
 	"newmill-platform/internal/identity/keys/pgkeys"
@@ -23,7 +22,6 @@ import (
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/module"
 	"newmill-platform/internal/modules/clientrecord/clientpg"
-	"newmill-platform/internal/modules/clientrecord/clientsvc"
 	"newmill-platform/internal/modules/portal"
 	"newmill-platform/internal/modules/portal/portalfixtures"
 	"newmill-platform/internal/modules/portal/portalpg"
@@ -112,29 +110,31 @@ func DepsFor(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger, mods []mo
 	return deps, nil
 }
 
-// Portal builds the client portal over pool: its staff routes, for
+// Portal builds the portal over pool: its staff routes, for
 // server.Deps.Data.Modules, and the handler of its own public listener.
-// Telehealth's clinician routes and client video page ride along with it.
-// publicBaseURL is that listener's address as clients reach it; links carry
-// it. locks are the build's locked settings; relay, when not nil, is the
-// video visits' TURN relay.
-func Portal(pool *pgxpool.Pool, fieldKey []byte, publicBaseURL string, locks settings.Locks, relay *turnrelay.Relay, field *fieldweb.Field, resident *residentweb.Portal) ([]server.ModuleRoute, http.Handler, error) {
-	registry := settings.NewRegistry()
-	for _, defs := range ModuleSettings() {
-		if err := registry.Register(defs...); err != nil {
-			return nil, nil, errors.New("module settings")
-		}
+// Telehealth's staff routes and video page ride along with it. deps is the
+// server's dependencies as the build's modules made them: PortalModule
+// Requires clientrecord and scheduling, so their services are there, and
+// the portal reuses them and the build's settings (with its locks) rather
+// than building its own. publicBaseURL is that listener's address as people
+// reach it; links carry it. relay, when not nil, is the video visits' TURN
+// relay.
+//
+// The module registry has no hook for a second listener or for the
+// environment that turns it on (NEWMILL_PORTAL_ADDR), so cmd/server still
+// calls this itself when the portal is on, and the portal's staff routes
+// stay off when it is not.
+func Portal(pool *pgxpool.Pool, deps *server.Deps, publicBaseURL string, relay *turnrelay.Relay, field *fieldweb.Field, resident *residentweb.Portal) ([]server.ModuleRoute, http.Handler, error) {
+	if deps == nil || deps.Settings == nil || deps.Data.Clients == nil || deps.Data.Schedule == nil {
+		return nil, nil, errors.New("portal needs the clientrecord and scheduling modules")
 	}
+	locks := deps.Settings.Locks
 	writer := audit.NewWriter(pgstore.New(pool))
 	clientStore, err := clientpg.New(pool)
 	if err != nil {
 		return nil, nil, errors.New("client store")
 	}
-	clients, err := clientsvc.New(clientStore, pgpolicy.New(pool), writer)
-	if err != nil {
-		return nil, nil, errors.New("client service")
-	}
-	store, err := portalpg.New(pool, fieldKey)
+	store, err := portalpg.New(pool, deps.FieldKey)
 	if err != nil {
 		return nil, nil, errors.New("portal store")
 	}
@@ -154,16 +154,12 @@ func Portal(pool *pgxpool.Pool, fieldKey []byte, publicBaseURL string, locks set
 	if err != nil {
 		return nil, nil, errors.New("slots")
 	}
-	sched, err := schedsvc.New(appts, pgpolicy.New(pool), writer, clients, time.Now)
-	if err != nil {
-		return nil, nil, errors.New("schedule service")
-	}
 	built, err := portalwire.Build(portalwire.Inputs{
-		Store: store, Clients: clients, ClientStore: clientStore, Writer: writer,
-		Settings:      &settings.Settings{Registry: registry, Store: pgsettings.New(pool), Locks: locks},
+		Store: store, Clients: deps.Data.Clients, ClientStore: clientStore, Writer: writer,
+		Settings:      deps.Settings,
 		PublicBaseURL: publicBaseURL,
 		Openings:      portalwire.Openings{Staff: pgusers.New(pool), Catalog: catalog, Slots: finder},
-		Booker:        portalwire.Booker{Schedule: sched},
+		Booker:        portalwire.Booker{Schedule: deps.Data.Schedule},
 	})
 	if err != nil {
 		return nil, nil, errors.New("portal")
