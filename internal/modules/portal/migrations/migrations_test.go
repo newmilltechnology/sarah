@@ -47,6 +47,10 @@ var allowedLiterals = map[string]bool{
 // change).
 var insertOnly = map[string]bool{"portal_forms": true, "portal_submissions": true}
 
+// alterOnly names the versions that change an existing table and create none
+// (8005 renames a column to its neutral name, plan v2).
+var alterOnly = map[int64]bool{8005: true}
+
 func loadMigrations(t *testing.T) []migrate.Migration {
 	t.Helper()
 	migs, err := migrate.FromFS(FS)
@@ -154,7 +158,7 @@ func TestEveryTableHasRLSAndPolicy(t *testing.T) {
 		"    WITH CHECK (tenant_id = current_setting('app.tenant_id')::uuid);"
 	for _, mig := range loadMigrations(t) {
 		tables := createdTables(mig.UpSQL)
-		if len(tables) == 0 {
+		if len(tables) == 0 && !alterOnly[mig.Version] {
 			t.Errorf("version %d (%s) creates no table", mig.Version, mig.Name)
 		}
 		for _, table := range tables {
@@ -239,7 +243,7 @@ func TestDownDropsUpTables(t *testing.T) {
 
 // TestMergesWithCoreMigrations checks that this module's files and the core's
 // merge into one set internal/migrate can order on its own: every core version
-// first, in the core's own order, then this module's 8001 to 8004, with
+// first, in the core's own order, then this module's 8001 to 8005, with
 // no version appearing twice. The core's migrations are imported under a
 // different name because both packages are called migrations.
 func TestMergesWithCoreMigrations(t *testing.T) {
@@ -271,11 +275,11 @@ func TestMergesWithCoreMigrations(t *testing.T) {
 		got = append(got, mig.Version)
 	}
 
-	own := make([]int64, 0, 4)
+	own := make([]int64, 0, 5)
 	for _, mig := range loadMigrations(t) {
 		own = append(own, mig.Version)
 	}
-	if wantOwn := []int64{minVersion, minVersion + 1, minVersion + 2, minVersion + 3}; !slices.Equal(own, wantOwn) {
+	if wantOwn := []int64{minVersion, minVersion + 1, minVersion + 2, minVersion + 3, minVersion + 4}; !slices.Equal(own, wantOwn) {
 		t.Fatalf("this module's versions = %v, want %v", own, wantOwn)
 	}
 

@@ -11,6 +11,7 @@ import (
 // so this package never reaches into the Client Record module. Both answer
 // false, not an error, for a client that does not exist or that the actor
 // may not see.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 type ClientAccess interface {
 	// ClientVisible reports whether the client exists in the actor's clinic
 	// and the actor may see it.
@@ -29,6 +30,8 @@ type ClientAccess interface {
 //	list forms                   admin, front desk, clinician
 //	add form                     admin
 //	list, decide booking requests admin, front desk
+//
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 type RoleGate struct {
 	Clients ClientAccess
 }

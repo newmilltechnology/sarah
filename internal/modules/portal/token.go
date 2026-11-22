@@ -20,6 +20,7 @@ var tokenLen = base64.RawURLEncoding.EncodedLen(TokenBytes)
 // NewToken returns a fresh link token, 32 bytes from crypto/rand in base64url
 // without padding, and its hash, the only part that may be stored. The token
 // goes to the caller once and is never kept.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 func NewToken() (token string, hash []byte, err error) {
 	raw := make([]byte, TokenBytes)
 	if _, err := rand.Read(raw); err != nil {
@@ -68,6 +69,7 @@ func ParseLinkRef(ref string) (tenantID, token string, ok bool) {
 // CheckLink refuses a link before it is stored and returns it with its times
 // in UTC whole microseconds. A new link is unused, unlocked, unrevoked, has
 // no failed checks, and expires after it was made.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 func CheckLink(l Link) (Link, error) {
 	for _, id := range []string{l.ID, l.TenantID, l.ClientID, l.FormID, l.CreatedBy} {
 		if !ids.IsUUID(id) {

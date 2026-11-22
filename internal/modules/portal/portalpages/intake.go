@@ -27,6 +27,7 @@ import (
 )
 
 // IntakePrefix is where the intake pages live.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 const IntakePrefix = "/portal/intake/"
 
 // Cookie names and lifetimes.
@@ -53,6 +54,7 @@ type intakeSession struct {
 }
 
 // Intake serves the intake pages.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 type Intake struct {
 	svc       *portal.Service
 	clock     func() time.Time

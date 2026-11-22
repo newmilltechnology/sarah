@@ -4,7 +4,7 @@
 // This module owns versions 8001-8999. internal/migrate merges every
 // module's files with the core's and applies them as one ordered set, so
 // each file here lands after the core's, Client Record's and Scheduling's.
-// The portal refers to clients and appointment types by value only, with no
+// The portal refers to customers and appointment types by value only, with no
 // foreign key into those modules, so it depends on the core tables alone.
 package migrations
 

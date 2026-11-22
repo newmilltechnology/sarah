@@ -193,7 +193,8 @@ func Portal(pool *pgxpool.Pool, deps *server.Deps, publicBaseURL string, relay *
 
 // PortalSampleForm puts the synthetic "SYNTH Sample intake" form in the
 // clinic of a, an admin, through the portal's service (audited), once:
-// running it again changes nothing.
+// running it again changes nothing. Clinical layer (plan v2): intake, moves
+// there; wording left as is.
 func PortalSampleForm(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, a authz.Actor) error {
 	registry := settings.NewRegistry()
 	for _, defs := range ModuleSettings() {

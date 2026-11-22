@@ -82,21 +82,21 @@ func TestPolicyHeaders(t *testing.T) {
 
 func TestMountPrefixRules(t *testing.T) {
 	s := NewServer(nil)
-	if err := s.Mount(Section{Prefix: "/portal/intake/", Handler: ok()}); err != nil {
+	if err := s.Mount(Section{Prefix: "/portal/forms/", Handler: ok()}); err != nil {
 		t.Fatal(err)
 	}
 	bad := map[string]error{
-		"/portal/":            ErrBadPrefix,
-		"/portal":             ErrBadPrefix,
-		"/other/":             ErrBadPrefix,
-		"/portal/x":           ErrBadPrefix,
-		"/portal/../x/":       ErrBadPrefix,
-		"/portal//x/":         ErrBadPrefix,
-		"/portal/X/":          ErrBadPrefix,
-		"/portal/static/":     ErrBadPrefix,
-		"/portal/static/x/":   ErrBadPrefix,
-		"/portal/intake/":     ErrOverlap,
-		"/portal/intake/sub/": ErrOverlap,
+		"/portal/":           ErrBadPrefix,
+		"/portal":            ErrBadPrefix,
+		"/other/":            ErrBadPrefix,
+		"/portal/x":          ErrBadPrefix,
+		"/portal/../x/":      ErrBadPrefix,
+		"/portal//x/":        ErrBadPrefix,
+		"/portal/X/":         ErrBadPrefix,
+		"/portal/static/":    ErrBadPrefix,
+		"/portal/static/x/":  ErrBadPrefix,
+		"/portal/forms/":     ErrOverlap,
+		"/portal/forms/sub/": ErrOverlap,
 	}
 	for p, want := range bad {
 		if err := s.Mount(Section{Prefix: p, Handler: ok()}); !errors.Is(err, want) {
@@ -106,7 +106,7 @@ func TestMountPrefixRules(t *testing.T) {
 	if err := s.Mount(Section{Prefix: "/portal/book/"}); !errors.Is(err, ErrNoHandler) {
 		t.Errorf("nil handler: %v", err)
 	}
-	// The telehealth prefix is reserved for that module, which may mount it.
+	// The visit prefix is reserved for the module that mounts it.
 	if err := s.Mount(Section{Prefix: VisitPrefix, Handler: ok()}); err != nil {
 		t.Errorf("visit: %v", err)
 	}
@@ -119,11 +119,11 @@ func TestMountPrefixRules(t *testing.T) {
 
 func TestRoutingAndNotFound(t *testing.T) {
 	s := NewServer(nil)
-	_ = s.Mount(Section{Prefix: "/portal/intake/", Handler: ok()})
-	if w := get(s, "/portal/intake/abc", "192.0.2.1"); w.Code != 200 || w.Body.String() != "SYNTH ok" {
+	_ = s.Mount(Section{Prefix: "/portal/forms/", Handler: ok()})
+	if w := get(s, "/portal/forms/abc", "192.0.2.1"); w.Code != 200 || w.Body.String() != "SYNTH ok" {
 		t.Fatalf("section: %d", w.Code)
 	}
-	for _, p := range []string{"/portal/", "/portal/intakex", "/portal/visit/x", "/", "/api/clients"} {
+	for _, p := range []string{"/portal/", "/portal/formsx", "/portal/visit/x", "/", "/api/customers"} {
 		w := get(s, p, "192.0.2.1")
 		if w.Code != http.StatusNotFound || w.Header().Get("Content-Security-Policy") == "" {
 			t.Errorf("%s: %d", p, w.Code)

@@ -156,7 +156,7 @@ func TestBookingRequestChecks(t *testing.T) {
 		func(b *portal.BookingRequest) { b.End = b.Start.Add(9 * time.Hour) },
 		func(b *portal.BookingRequest) { b.RequesterContact = "" },
 		func(b *portal.BookingRequest) { b.RequesterName = strings.Repeat("a", portal.MaxRequesterNameRunes+1) },
-		func(b *portal.BookingRequest) { b.ClinicianID = "x" },
+		func(b *portal.BookingRequest) { b.StaffID = "x" },
 	} {
 		c := b
 		m(&c)

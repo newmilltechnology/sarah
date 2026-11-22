@@ -1,9 +1,11 @@
-// Package portal is the client portal module: the part a clinic's clients
-// use from home, through single-use links and booking requests, never
-// through accounts.
+// Package portal is the portal module: the part a business's customers use
+// from home, through single-use links and booking requests, never through
+// accounts.
 //
 // It holds four things, each with a memory store here and a PostgreSQL store
-// in portalpg:
+// in portalpg. Links, forms and submissions are intake: plan v2 moves them
+// to the clinical layer, so their clinic wording is left as is and marked
+// "Clinical layer (plan v2)". Booking requests are the neutral base.
 //
 //   - Links: a single-use link for one client and one purpose ("intake"). The
 //     token is 32 bytes from crypto/rand, base64url without padding, handed to
@@ -82,6 +84,7 @@ var (
 
 // Link is one single-use client link. TokenHash is the SHA-256 of the
 // token's 32 random bytes; the token itself is never stored.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 type Link struct {
 	ID           string
 	TenantID     string

@@ -65,10 +65,10 @@ type PortalSubmission struct {
 }
 
 // PortalBookingRequest is a request from the public booking page. The
-// requester's name and contact are PHI: never log them.
+// requester's name and contact are personal data: never log them.
 type PortalBookingRequest struct {
 	ID                string     `json:"id"`
-	ClinicianID       string     `json:"clinician_id"`
+	StaffID           string     `json:"staff_id"`
 	AppointmentTypeID string     `json:"appointment_type_id"`
 	Start             time.Time  `json:"start"`
 	End               time.Time  `json:"end"`
@@ -130,13 +130,13 @@ func (c *Client) PortalBookingRequests(ctx context.Context, status string) ([]Po
 	return out, c.call(ctx, http.MethodGet, route, nil, nil, &out)
 }
 
-// ConfirmPortalBooking confirms a request for an existing client, booking the
+// ConfirmPortalBooking confirms a request for an existing customer, booking the
 // appointment. A 409 means the slot is no longer open (or the request was
 // decided already).
-func (c *Client) ConfirmPortalBooking(ctx context.Context, id, clientID string) (PortalBookingRequest, error) {
+func (c *Client) ConfirmPortalBooking(ctx context.Context, id, customerID string) (PortalBookingRequest, error) {
 	var out PortalBookingRequest
 	return out, c.call(ctx, http.MethodPost, "/v1/portal/booking-requests/"+url.PathEscape(id)+"/confirm",
-		map[string]string{"client_id": clientID}, nil, &out)
+		map[string]string{"customer_id": customerID}, nil, &out)
 }
 
 // DeclinePortalBooking declines a request.
