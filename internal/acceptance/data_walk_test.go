@@ -23,6 +23,7 @@ import (
 	"newmill-platform/internal/identity/users"
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/migrate"
+	"newmill-platform/internal/modules/clientrecord/clienthttp"
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/server"
@@ -104,7 +105,7 @@ func TestDataWalkOverPostgres(t *testing.T) {
 	srv := httptest.NewTLSServer(server.New(server.Deps{
 		Users: pgusers.New(pool), Sessions: session.NewManager(pgsession.New(pool), clock.Now),
 		Audit: audit.NewWriter(pgstore.New(pool)), FieldKey: fieldKey, Clock: clock.Now,
-		Data: data, Relay: relay,
+		Data: data.DataDeps, Relay: relay,
 	}))
 	t.Cleanup(srv.Close)
 	f := &fixture{pool: pool, srv: srv, clock: clock, tenantID: tenantID}
@@ -136,8 +137,8 @@ func TestDataWalkOverPostgres(t *testing.T) {
 	}
 
 	clientID := idOf(must(http.StatusCreated, http.MethodPost, "/v1/clients", adminTok,
-		server.ClientJSON{LegalName: "SYNTH Walk Client", DateOfBirth: "1988-01-15", ReminderChannels: []string{"sms"}}))
-	var c server.ClientJSON
+		clienthttp.ClientJSON{LegalName: "SYNTH Walk Client", DateOfBirth: "1988-01-15", ReminderChannels: []string{"sms"}}))
+	var c clienthttp.ClientJSON
 	_ = json.Unmarshal(must(http.StatusOK, http.MethodGet, "/v1/clients/"+clientID, adminTok, nil), &c)
 	c.Pronouns = "SYNTH they"
 	must(http.StatusNoContent, http.MethodPost, "/v1/clients/"+clientID, adminTok, c)

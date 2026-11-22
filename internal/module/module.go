@@ -31,6 +31,38 @@ type Context struct {
 	Deps *server.Deps
 	// Settings is the build's settings (every module's definitions).
 	Settings *settings.Settings
+
+	services map[string]any
+}
+
+// Provide publishes a service a module offers to the modules after it,
+// under a name such as "customers" or "notifications". A name is given once.
+func (c *Context) Provide(name string, v any) error {
+	if c.services == nil {
+		c.services = map[string]any{}
+	}
+	if name == "" || v == nil {
+		return ErrAssembly
+	}
+	if _, dup := c.services[name]; dup {
+		return ErrAssembly
+	}
+	c.services[name] = v
+	return nil
+}
+
+// Get returns the service published under name as a T; ok is false when no
+// module provided it or it is not a T.
+func Get[T any](c *Context, name string) (T, bool) {
+	var zero T
+	if c == nil || c.services == nil {
+		return zero, false
+	}
+	v, ok := c.services[name].(T)
+	if !ok {
+		return zero, false
+	}
+	return v, true
 }
 
 // Module is one feature, clipped into a build.

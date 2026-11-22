@@ -1,9 +1,11 @@
 package serverwire
 
 import (
+	"context"
 	"errors"
 	"time"
 
+	"newmill-platform/internal/apihttp"
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/authz/pgpolicy"
@@ -14,6 +16,7 @@ import (
 	"newmill-platform/internal/module"
 	"newmill-platform/internal/modules/claims"
 	claimmigrations "newmill-platform/internal/modules/claims/migrations"
+	"newmill-platform/internal/modules/clientrecord/clienthttp"
 	"newmill-platform/internal/modules/clientrecord/clientpg"
 	"newmill-platform/internal/modules/clientrecord/clientsvc"
 	clientmigrations "newmill-platform/internal/modules/clientrecord/migrations"
@@ -31,6 +34,7 @@ import (
 	propmigrations "newmill-platform/internal/modules/property/migrations"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	schedmigrations "newmill-platform/internal/modules/scheduling/migrations"
+	"newmill-platform/internal/modules/scheduling/schedhttp"
 	"newmill-platform/internal/modules/scheduling/schedpg"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/modules/telehealth"
@@ -42,10 +46,24 @@ import (
 	"newmill-platform/internal/settings"
 )
 
-// Every module as it plugs in today (step 1 of plan v2, 2026-11-22: the
-// same wiring as before, now per module). The clinic modules still sit on
-// the core's own client and appointment routes; step 2 moves those into
-// clientrecord and scheduling.
+// Every module as it plugs in (plan v2, 2026-11-22). Since step 2 the
+// client record and scheduling serve their own routes; the services one
+// module offers another pass through module.Context (Provide and Get).
+
+// Names under which the clinic modules publish their services.
+const (
+	ServiceClients   = "clientrecord.clients"  // *clientsvc.Service
+	ServiceNotes     = "clientrecord.notes"    // *notes.Service
+	ServiceCareTeam  = "clientrecord.careteam" // *careteam.Service
+	ServiceSchedule  = "scheduling.schedule"   // *schedsvc.Service
+	ServiceApptTypes = "scheduling.types"      // *catalogpg.Store
+)
+
+func addRoutes(c *module.Context, rs []apihttp.Route) {
+	for _, r := range rs {
+		c.Deps.Data.Modules = append(c.Deps.Data.Modules, server.ModuleRoute{Pattern: r.Pattern, Handler: r.Handler, MaxBody: r.MaxBody})
+	}
+}
 
 // ClientRecordModule is the client record: clients, notes and the care team.
 func ClientRecordModule() module.Module {
@@ -72,7 +90,18 @@ func ClientRecordModule() module.Module {
 		if err != nil {
 			return errors.New("care team service")
 		}
-		c.Deps.Data.Clients, c.Deps.Data.Notes, c.Deps.Data.CareTeam = clients, noteSvc, team
+		for name, v := range map[string]any{ServiceClients: clients, ServiceNotes: noteSvc, ServiceCareTeam: team} {
+			if err := c.Provide(name, v); err != nil {
+				return errors.New("client record services")
+			}
+		}
+		relay := c.Deps.Relay
+		addRoutes(c, clienthttp.Routes(clienthttp.Deps{Clients: clients, Notes: noteSvc, CareTeam: team,
+			Kick: func(tenantID string) {
+				if relay != nil {
+					_, _ = relay.Run(context.Background(), tenantID)
+				}
+			}}))
 		return nil
 	}}
 }
@@ -81,11 +110,15 @@ func ClientRecordModule() module.Module {
 func SchedulingModule() module.Module {
 	return module.Module{Name: "scheduling", Requires: []string{"clientrecord"}, Migrations: schedmigrations.FS,
 		Data: func(c *module.Context) error {
+			clients, ok := module.Get[*clientsvc.Service](c, ServiceClients)
+			if !ok {
+				return errors.New("scheduling needs the client record")
+			}
 			store, err := schedpg.New(c.Pool)
 			if err != nil {
 				return errors.New("appointment store")
 			}
-			sched, err := schedsvc.New(store, pgpolicy.New(c.Pool), audit.NewWriter(pgstore.New(c.Pool)), c.Deps.Data.Clients, time.Now)
+			sched, err := schedsvc.New(store, pgpolicy.New(c.Pool), audit.NewWriter(pgstore.New(c.Pool)), clients, time.Now)
 			if err != nil {
 				return errors.New("schedule service")
 			}
@@ -93,7 +126,10 @@ func SchedulingModule() module.Module {
 			if err != nil {
 				return errors.New("appointment catalog")
 			}
-			c.Deps.Data.Schedule, c.Deps.Data.ApptTypes = sched, catalog
+			if c.Provide(ServiceSchedule, sched) != nil || c.Provide(ServiceApptTypes, catalog) != nil {
+				return errors.New("scheduling services")
+			}
+			addRoutes(c, schedhttp.Routes(schedhttp.Deps{Schedule: sched, Types: catalog}))
 			return nil
 		}}
 }
@@ -113,7 +149,11 @@ func PaymentsModule() module.Module {
 func RemindersModule() module.Module {
 	return module.Module{Name: "reminders", Requires: []string{"clientrecord", "scheduling"},
 		Migrations: notifymigrations.FS, Settings: reminders.Settings,
-		Jobs: func(c *module.Context) []server.Job { return []server.Job{reminderjob.Job(c.Pool, *c.Deps)} }}
+		Jobs: func(c *module.Context) []server.Job {
+			clients, _ := module.Get[*clientsvc.Service](c, ServiceClients)
+			sched, _ := module.Get[*schedsvc.Service](c, ServiceSchedule)
+			return []server.Job{reminderjob.Job(c.Pool, *c.Deps, clients, sched)}
+		}}
 }
 
 // ClaimsModule is insurance claims.
@@ -130,11 +170,16 @@ func TelehealthModule() module.Module {
 func EstimatesModule() module.Module {
 	return module.Module{Name: "estimates", Requires: []string{"clientrecord", "scheduling"}, Migrations: estmigrations.FS,
 		Settings: estimates.Settings, Data: func(c *module.Context) error {
-			est, err := Estimates(c.Pool, c.Deps.Data.Clients, c.Deps.Data.Schedule, c.Settings, pgusers.New(c.Pool), time.Local)
+			clients, ok1 := module.Get[*clientsvc.Service](c, ServiceClients)
+			sched, ok2 := module.Get[*schedsvc.Service](c, ServiceSchedule)
+			if !ok1 || !ok2 {
+				return errors.New("estimates needs the client record and scheduling")
+			}
+			est, err := Estimates(c.Pool, clients, sched, c.Settings, pgusers.New(c.Pool), time.Local)
 			if err != nil {
 				return err
 			}
-			c.Deps.Data.Estimates = est
+			addRoutes(c, est.Routes())
 			return nil
 		}}
 }

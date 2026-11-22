@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"newmill-platform/internal/apihttp"
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/ids"
 	"newmill-platform/internal/modules/estimates"
@@ -59,28 +60,43 @@ type With func(ActorHandler) http.HandlerFunc
 // Mount adds the routes to mux. Nothing is mounted when a service is
 // missing.
 func (d *Deps) Mount(mux *http.ServeMux, with With) {
-	if d == nil || d.Fees == nil || d.GFEs == nil || d.Superbills == nil || d.Settings == nil || with == nil {
+	if with == nil {
 		return
 	}
-	mux.HandleFunc("GET /v1/estimates/fees", with(d.feesList))
-	mux.HandleFunc("POST /v1/estimates/fees", with(d.feePut))
-	mux.HandleFunc("GET /v1/estimates/billing-identity", with(d.identityGet))
-	mux.HandleFunc("POST /v1/estimates/billing-identity", with(d.identityPut))
-	mux.HandleFunc("GET /v1/estimates/clinicians/{id}/billing", with(d.clinicianGet))
-	mux.HandleFunc("POST /v1/estimates/clinicians/{id}/billing", with(d.clinicianPut))
-	mux.HandleFunc("GET /v1/clients/{id}/self-pay", with(d.selfPayGet))
-	mux.HandleFunc("POST /v1/clients/{id}/self-pay", with(d.selfPayPut))
-	mux.HandleFunc("GET /v1/clients/{id}/estimates", with(d.gfeList))
-	mux.HandleFunc("POST /v1/clients/{id}/estimates", with(d.gfeIssue))
-	mux.HandleFunc("GET /v1/estimates/{id}", with(d.gfeGet))
-	mux.HandleFunc("GET /v1/estimates/{id}/page", with(d.gfePage))
-	mux.HandleFunc("GET /v1/clients/{id}/superbills", with(d.sbList))
-	mux.HandleFunc("POST /v1/clients/{id}/superbills", with(d.sbIssue))
-	mux.HandleFunc("GET /v1/superbills/{id}", with(d.sbGet))
-	mux.HandleFunc("GET /v1/superbills/{id}/page", with(d.sbPage))
-	if d.Bookings != nil {
-		mux.HandleFunc("GET /v1/estimates/due", with(d.dueList))
+	for _, rt := range d.Routes() {
+		mux.HandleFunc(rt.Pattern, with(rt.Handler))
 	}
+}
+
+// Routes are the estimates routes, for a build that plugs them in as a
+// module (plan v2, 2026-11-22). Nothing is returned when a service is
+// missing.
+func (d *Deps) Routes() []apihttp.Route {
+	if d == nil || d.Fees == nil || d.GFEs == nil || d.Superbills == nil || d.Settings == nil {
+		return nil
+	}
+	out := []apihttp.Route{
+		{Pattern: "GET /v1/estimates/fees", Handler: d.feesList},
+		{Pattern: "POST /v1/estimates/fees", Handler: d.feePut},
+		{Pattern: "GET /v1/estimates/billing-identity", Handler: d.identityGet},
+		{Pattern: "POST /v1/estimates/billing-identity", Handler: d.identityPut},
+		{Pattern: "GET /v1/estimates/clinicians/{id}/billing", Handler: d.clinicianGet},
+		{Pattern: "POST /v1/estimates/clinicians/{id}/billing", Handler: d.clinicianPut},
+		{Pattern: "GET /v1/clients/{id}/self-pay", Handler: d.selfPayGet},
+		{Pattern: "POST /v1/clients/{id}/self-pay", Handler: d.selfPayPut},
+		{Pattern: "GET /v1/clients/{id}/estimates", Handler: d.gfeList},
+		{Pattern: "POST /v1/clients/{id}/estimates", Handler: d.gfeIssue},
+		{Pattern: "GET /v1/estimates/{id}", Handler: d.gfeGet},
+		{Pattern: "GET /v1/estimates/{id}/page", Handler: d.gfePage},
+		{Pattern: "GET /v1/clients/{id}/superbills", Handler: d.sbList},
+		{Pattern: "POST /v1/clients/{id}/superbills", Handler: d.sbIssue},
+		{Pattern: "GET /v1/superbills/{id}", Handler: d.sbGet},
+		{Pattern: "GET /v1/superbills/{id}/page", Handler: d.sbPage},
+	}
+	if d.Bookings != nil {
+		out = append(out, apihttp.Route{Pattern: "GET /v1/estimates/due", Handler: d.dueList})
+	}
+	return out
 }
 
 func (d *Deps) now() time.Time {
