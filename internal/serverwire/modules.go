@@ -1,6 +1,7 @@
 package serverwire
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -13,7 +14,12 @@ import (
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/module"
 	"newmill-platform/internal/modules/claims"
+	"newmill-platform/internal/modules/claims/claimspg"
+	"newmill-platform/internal/modules/claims/claimsvc"
+	"newmill-platform/internal/modules/claims/clearinghouse"
+	"newmill-platform/internal/modules/claims/clearinghouse/fakech"
 	claimmigrations "newmill-platform/internal/modules/claims/migrations"
+	"newmill-platform/internal/modules/claims/x837"
 	"newmill-platform/internal/modules/clientrecord/clientpg"
 	"newmill-platform/internal/modules/clientrecord/clientsvc"
 	clientmigrations "newmill-platform/internal/modules/clientrecord/migrations"
@@ -116,9 +122,47 @@ func RemindersModule() module.Module {
 		Jobs: func(c *module.Context) []server.Job { return []server.Job{reminderjob.Job(c.Pool, *c.Deps)} }}
 }
 
-// ClaimsModule is insurance claims.
+// ClaimsModule is insurance claims. It requires the client record (the
+// customers base until step 3 splits it out) and scheduling.
+// TODO(plan v2 step 3): require "clinical" once the clinical layer exists as
+// a module; no module has that name yet.
+//
+// Data builds the claims store and service at boot so a broken wiring fails
+// the start. The server's dependencies have no claims slot and no claims
+// routes yet, so the service is not kept. Its only clearinghouse is the
+// local fake; the Stedi adapter stays unwired (no job, no route, not a
+// setting choice). Nothing yet supplies the 837 parties, so a submission
+// fails closed.
 func ClaimsModule() module.Module {
-	return module.Module{Name: "claims", Requires: []string{"clientrecord"}, Migrations: claimmigrations.FS, Settings: claims.Settings}
+	return module.Module{Name: "claims", Requires: []string{"clientrecord", "scheduling"}, Migrations: claimmigrations.FS,
+		Settings: claims.Settings, Data: func(c *module.Context) error {
+			store, err := claimspg.New(c.Pool)
+			if err != nil {
+				return errors.New("claims store")
+			}
+			if _, err := claimsvc.New(claimsvc.Deps{
+				Store: store, Policies: pgpolicy.New(c.Pool), Writer: audit.NewWriter(pgstore.New(c.Pool)), Settings: c.Settings,
+				Providers: map[string]clearinghouse.Provider{claims.ClearinghouseFake: fakech.New(fakech.Options{Now: time.Now})},
+				Parties:   noClaimParties{},
+			}); err != nil {
+				return errors.New("claims service")
+			}
+			return nil
+		}}
+}
+
+// noClaimParties is the claims service's Parties until the clinic profile and
+// the client record supply them: every call is refused.
+type noClaimParties struct{}
+
+var errNoClaimParties = errors.New("claims: no 837 parties wired")
+
+func (noClaimParties) Batch(context.Context, string) (x837.Batch, error) {
+	return x837.Batch{}, errNoClaimParties
+}
+
+func (noClaimParties) Item(context.Context, string, claims.Claim) (x837.Item, error) {
+	return x837.Item{}, errNoClaimParties
 }
 
 // TelehealthModule is video visits; its routes ride on the portal listener.
