@@ -45,6 +45,7 @@ const (
 // BirthDates gives the date of birth on file for a client, so this package
 // never reaches into the Client Record module. A client with no date on
 // file returns the zero time and no error.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 type BirthDates interface {
 	BirthDate(ctx context.Context, tenantID, clientID string) (time.Time, error)
 }
@@ -61,7 +62,7 @@ const (
 	// OpListSubmissions lists a client's submissions by status only: ids
 	// and times, never answers.
 	OpListSubmissions StaffOp = "portal.list_submissions"
-	// OpListBookings lists the clinic's booking requests, requester
+	// OpListBookings lists the business's booking requests, requester
 	// included.
 	OpListBookings StaffOp = "portal.list_bookings"
 	// OpListForms lists the clinic's forms, to pick one for a link.
@@ -171,6 +172,7 @@ func (s *Service) gateStaff(ctx context.Context, a authz.Actor, op StaffOp, clie
 // means a new link. A lifetime of zero is the clinic's setting
 // (portal.link_lifetime_days); a lifetime given may not exceed
 // MaxLinkLifetime. Only an actor the gate allows makes a link.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 func (s *Service) MakeLink(ctx context.Context, a authz.Actor, clientID, formID string, lifetime time.Duration) (string, Link, error) {
 	linkID, err := ids.NewUUID()
 	if err != nil {
@@ -249,6 +251,7 @@ func (s *Service) open(ctx context.Context, tenantID, token string, now time.Tim
 // not expired, not used, not locked, not revoked. Every failure is
 // ErrLinkRefused; the audit chain records which. A link that passes is not
 // audited here: CheckBirthDate audits every try.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 func (s *Service) Check(ctx context.Context, tenantID, token string) (Link, error) {
 	return s.open(ctx, tenantID, token, s.clock())
 }
@@ -257,6 +260,7 @@ func (s *Service) Check(ctx context.Context, tenantID, token string) (Link, erro
 // client gave against the one on file, by year, month and day. A wrong date
 // counts against the link, and the try that reaches the limit locks it.
 // Every try is audited; every refusal is ErrLinkRefused.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 func (s *Service) CheckBirthDate(ctx context.Context, tenantID, token string, birthDate time.Time) (Link, error) {
 	return s.checkBirthDate(ctx, tenantID, token, birthDate, s.clock())
 }
@@ -314,6 +318,7 @@ func (s *Service) checkBirthDate(ctx context.Context, tenantID, token string, bi
 // the submission are audited before they are stored; nothing is stored if
 // that record cannot be written. Answers that fail the form are
 // ErrBadRequest; call Form.Validate first to learn which field.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 func (s *Service) Submit(ctx context.Context, tenantID, token string, birthDate time.Time, answers Answers) (Submission, error) {
 	now := s.clock()
 	l, err := s.checkBirthDate(ctx, tenantID, token, birthDate, now)
@@ -366,6 +371,7 @@ func (s *Service) Submit(ctx context.Context, tenantID, token string, birthDate 
 
 // RevokeLink revokes the clinic's link linkID. Only an actor the gate allows
 // for the link's client revokes it.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 func (s *Service) RevokeLink(ctx context.Context, a authz.Actor, linkID string) error {
 	if !ids.IsUUID(a.TenantID) {
 		return ErrForbidden
@@ -394,6 +400,7 @@ func (s *Service) RevokeLink(ctx context.Context, a authz.Actor, linkID string) 
 // Submission returns the clinic's submission id, answers opened, to an actor
 // the gate allows for its client. Every read is audited; a read that cannot
 // be audited returns nothing.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 func (s *Service) Submission(ctx context.Context, a authz.Actor, id string) (Submission, error) {
 	if !ids.IsUUID(a.TenantID) {
 		return Submission{}, ErrForbidden
@@ -416,11 +423,11 @@ func (s *Service) Submission(ctx context.Context, a authz.Actor, id string) (Sub
 	return sub, nil
 }
 
-// RequestBooking saves a requester's ask for a slot with the clinic's
-// clinician, pending staff. ID, TenantID, Status, CreatedAt, DecidedBy,
+// RequestBooking saves a requester's ask for a slot with one of the business's
+// staff, pending a decision. ID, TenantID, Status, CreatedAt, DecidedBy,
 // DecidedAt and Synthetic are set here; whatever the caller put there is
-// replaced. A request that fails CheckBookingRequest, or names a clinician
-// the clinic does not have, is ErrBadRequest.
+// replaced. A request that fails CheckBookingRequest, or names a staff member
+// the business does not have, is ErrBadRequest.
 func (s *Service) RequestBooking(ctx context.Context, tenantID string, b BookingRequest) (BookingRequest, error) {
 	if !ids.IsUUID(tenantID) {
 		return BookingRequest{}, ErrBadRequest
@@ -454,7 +461,7 @@ func (s *Service) RequestBooking(ctx context.Context, tenantID string, b Booking
 	return b, nil
 }
 
-// pendingForDecision loads the clinic's request id for a decision by an
+// pendingForDecision loads the business's request id for a decision by an
 // actor the gate allows, and refuses one already decided with ErrConflict.
 func (s *Service) pendingForDecision(ctx context.Context, a authz.Actor, id string) (BookingRequest, error) {
 	if !ids.IsUUID(a.TenantID) {
@@ -478,7 +485,7 @@ func (s *Service) pendingForDecision(ctx context.Context, a authz.Actor, id stri
 	return b, nil
 }
 
-// DeclineBooking declines the clinic's pending request id, by an actor the
+// DeclineBooking declines the business's pending request id, by an actor the
 // gate allows. A request already decided is ErrConflict. The audit outcome
 // is the new status.
 func (s *Service) DeclineBooking(ctx context.Context, a authz.Actor, id string) error {
@@ -506,14 +513,14 @@ func (s *Service) DeclineBooking(ctx context.Context, a authz.Actor, id string) 
 // the slot is no longer free.
 const OutcomeSlotTaken = "slot_taken"
 
-// ConfirmBooking confirms the clinic's pending request id for clientID, by
+// ConfirmBooking confirms the business's pending request id for customerID, by
 // an actor the gate allows: it books the appointment through the Booker, as
 // that actor, then marks the request confirmed with the appointment's id.
 // A slot no longer free is ErrConflict and the request stays pending; a
-// client or slot the actor may not book is ErrBadRequest; a request already
+// customer or slot the actor may not book is ErrBadRequest; a request already
 // decided is ErrConflict. If the request was decided by someone else while
 // booking, the new appointment is cancelled again.
-func (s *Service) ConfirmBooking(ctx context.Context, a authz.Actor, id, clientID string) (BookingRequest, error) {
+func (s *Service) ConfirmBooking(ctx context.Context, a authz.Actor, id, customerID string) (BookingRequest, error) {
 	b, err := s.pendingForDecision(ctx, a, id)
 	if err != nil {
 		return BookingRequest{}, err
@@ -525,14 +532,14 @@ func (s *Service) ConfirmBooking(ctx context.Context, a authz.Actor, id, clientI
 	if s.booker == nil {
 		return deny(OutcomeDenied, ErrForbidden)
 	}
-	if !ids.IsUUID(clientID) {
+	if !ids.IsUUID(customerID) {
 		return deny(OutcomeDenied, ErrBadRequest)
 	}
 	apptID, err := ids.NewUUID()
 	if err != nil {
 		return BookingRequest{}, ErrInternal
 	}
-	switch err := s.booker.Book(ctx, a, b, clientID, apptID); {
+	switch err := s.booker.Book(ctx, a, b, customerID, apptID); {
 	case err == nil:
 	case errors.Is(err, ErrConflict):
 		return deny(OutcomeSlotTaken, ErrConflict)
@@ -564,6 +571,7 @@ func (s *Service) ConfirmBooking(ctx context.Context, a authz.Actor, id, clientI
 
 // SubmissionStatus is what staff who may not read answers see of a
 // submission: that it came in, and when.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 type SubmissionStatus struct {
 	ID          string
 	ClientID    string
@@ -575,6 +583,7 @@ type SubmissionStatus struct {
 // SubmissionStatuses lists the clinic's submissions for clientID, oldest
 // first, without answers, to an actor the gate allows OpListSubmissions for
 // that client. The list is audited.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 func (s *Service) SubmissionStatuses(ctx context.Context, a authz.Actor, clientID string) ([]SubmissionStatus, error) {
 	if !ids.IsUUID(a.TenantID) {
 		return nil, ErrForbidden
@@ -601,7 +610,7 @@ func (s *Service) SubmissionStatuses(ctx context.Context, a authz.Actor, clientI
 	return out, nil
 }
 
-// BookingRequests lists the clinic's booking requests with status (empty
+// BookingRequests lists the business's booking requests with status (empty
 // for all), oldest first, requester included, to an actor the gate allows
 // OpListBookings. The list is audited.
 func (s *Service) BookingRequests(ctx context.Context, a authz.Actor, status string) ([]BookingRequest, error) {
@@ -628,6 +637,7 @@ func (s *Service) BookingRequests(ctx context.Context, a authz.Actor, status str
 // LinkForm returns the form of a link that Check, CheckBirthDate or Submit
 // returned, for the page that shows it. The form is clinic configuration,
 // not PHI; reading it is not audited.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 func (s *Service) LinkForm(ctx context.Context, l Link) (Form, error) {
 	f, err := s.store.FormByID(ctx, l.TenantID, l.FormID)
 	if err != nil {
@@ -638,6 +648,7 @@ func (s *Service) LinkForm(ctx context.Context, l Link) (Form, error) {
 
 // Forms lists the clinic's forms, by name then version, to an actor the
 // gate allows OpListForms.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 func (s *Service) Forms(ctx context.Context, a authz.Actor) ([]Form, error) {
 	if !ids.IsUUID(a.TenantID) {
 		return nil, ErrForbidden
@@ -660,6 +671,7 @@ func (s *Service) Forms(ctx context.Context, a authz.Actor) ([]Form, error) {
 // gate allows OpAddForm. ID, TenantID, CreatedAt and Synthetic are set here.
 // A form that fails CheckForm, or repeats a name and version, is
 // ErrBadRequest.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 func (s *Service) AddForm(ctx context.Context, a authz.Actor, f Form) (Form, error) {
 	id, err := ids.NewUUID()
 	if err != nil {
@@ -691,6 +703,7 @@ func (s *Service) AddForm(ctx context.Context, a authz.Actor, f Form) (Form, err
 // EnsureForm adds f to the actor's clinic unless the clinic already has a
 // form with its name and version, which it then returns unchanged. It is
 // AddForm made safe to repeat, for seeding.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 func (s *Service) EnsureForm(ctx context.Context, a authz.Actor, f Form) (Form, error) {
 	forms, err := s.Forms(ctx, a)
 	if err != nil {
@@ -706,6 +719,7 @@ func (s *Service) EnsureForm(ctx context.Context, a authz.Actor, f Form) (Form, 
 }
 
 // LinkStatus is what staff see of a link: never its token or hash.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 type LinkStatus struct {
 	ID        string
 	ClientID  string
@@ -719,6 +733,7 @@ type LinkStatus struct {
 
 // Links lists the clinic's links for clientID, oldest first, to an actor
 // the gate allows OpRevokeLink for that client. The list is audited.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 func (s *Service) Links(ctx context.Context, a authz.Actor, clientID string) ([]LinkStatus, error) {
 	if !ids.IsUUID(a.TenantID) {
 		return nil, ErrForbidden

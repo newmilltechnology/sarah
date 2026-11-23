@@ -31,13 +31,14 @@ const (
 	ActionViewCoverage   Action = "view_coverage"
 	ActionManageCoverage Action = "manage_coverage"
 	ActionManagePayers   Action = "manage_payers"
+	ActionViewPayers     Action = "view_payers"  // the payer list, to pick one for a claim or a coverage
 	ActionCheckFiling    Action = "check_filing" // ClaimsWillBeFiled
 )
 
 var (
 	roles   = []authz.Role{authz.RoleAdmin, RoleBilling, authz.RoleClinician, authz.RoleFrontDesk}
 	actions = []Action{ActionViewClaim, ActionCreateClaim, ActionEditClaim, ActionSubmitClaim, ActionViewRemit,
-		ActionPostRemit, ActionViewCoverage, ActionManageCoverage, ActionManagePayers, ActionCheckFiling}
+		ActionPostRemit, ActionViewCoverage, ActionManageCoverage, ActionManagePayers, ActionViewPayers, ActionCheckFiling}
 )
 
 type permission struct {
@@ -58,6 +59,7 @@ var permissions = []permission{
 	{role: authz.RoleAdmin, action: ActionViewCoverage},
 	{role: authz.RoleAdmin, action: ActionManageCoverage},
 	{role: authz.RoleAdmin, action: ActionManagePayers},
+	{role: authz.RoleAdmin, action: ActionViewPayers},
 	{role: authz.RoleAdmin, action: ActionCheckFiling},
 
 	{role: RoleBilling, action: ActionViewClaim},
@@ -68,6 +70,7 @@ var permissions = []permission{
 	{role: RoleBilling, action: ActionPostRemit},
 	{role: RoleBilling, action: ActionViewCoverage},
 	{role: RoleBilling, action: ActionManageCoverage},
+	{role: RoleBilling, action: ActionViewPayers},
 	{role: RoleBilling, action: ActionCheckFiling},
 
 	// clinician on the client's care team: views their clients' claims,

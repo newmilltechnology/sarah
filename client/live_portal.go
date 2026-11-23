@@ -21,7 +21,9 @@ import (
 // the requests from the public booking page. It asks the server's portal
 // routes, which answer only while the server runs the portal; when they
 // answer 404 the page says the portal is off. The server decides who may do
-// what; the page only hides what a role cannot use.
+// what; the page only hides what a role cannot use. The intake links and
+// answers sections are the clinical layer's (plan v2) and keep their wording;
+// the requests section is the neutral portal's.
 
 //go:embed ui/portal.js
 var portalJS []byte
@@ -36,7 +38,7 @@ type portalAPI interface {
 	PortalSubmissions(ctx context.Context, clientID string) ([]coreclient.PortalSubmissionStatus, error)
 	PortalSubmission(ctx context.Context, id string) (coreclient.PortalSubmission, error)
 	PortalBookingRequests(ctx context.Context, status string) ([]coreclient.PortalBookingRequest, error)
-	ConfirmPortalBooking(ctx context.Context, id, clientID string) (coreclient.PortalBookingRequest, error)
+	ConfirmPortalBooking(ctx context.Context, id, customerID string) (coreclient.PortalBookingRequest, error)
 	DeclinePortalBooking(ctx context.Context, id string) error
 }
 
@@ -47,7 +49,7 @@ var _ portalAPI = (*coreclient.Client)(nil)
 var portalMessages = map[string]string{
 	"slot":     "That time is no longer open: something was booked there since the request came in. Decline the request, or contact the person to find another time.",
 	"decided":  "Someone has already confirmed or declined that request.",
-	"client":   "That client cannot be booked: check they are active and that you may book for them.",
+	"customer": "That customer cannot be booked: check they are active and that you may book for them.",
 	"revoked":  "The link is closed. It will not open again.",
 	"booked":   "Confirmed. The appointment is on the schedule.",
 	"declined": "Declined.",
@@ -55,7 +57,7 @@ var portalMessages = map[string]string{
 }
 
 // portalOff is the page's text when the server does not run the portal.
-const portalOff = "The client portal is off on this server."
+const portalOff = "The portal is off on this server."
 
 func (h *liveHandler) portalAPI() (portalAPI, bool) {
 	p, ok := h.api.(portalAPI)
@@ -192,8 +194,8 @@ type subRow struct {
 
 type bookingRow struct {
 	coreclient.PortalBookingRequest
-	Clinician string
-	Type      string
+	Staff string
+	Type  string
 }
 
 type portalView struct {
@@ -312,7 +314,7 @@ func (h *liveHandler) portalPage(w http.ResponseWriter, r *http.Request, p porta
 			}
 		}
 		for _, q := range reqs {
-			v.Bookings = append(v.Bookings, bookingRow{PortalBookingRequest: q, Clinician: names[q.ClinicianID], Type: types[q.AppointmentTypeID]})
+			v.Bookings = append(v.Bookings, bookingRow{PortalBookingRequest: q, Staff: names[q.StaffID], Type: types[q.AppointmentTypeID]})
 		}
 	}
 	h.render(w, r, "portal", page)
@@ -393,7 +395,7 @@ func (h *liveHandler) portalDecide(w http.ResponseWriter, r *http.Request, p por
 	notice := ""
 	switch action {
 	case "confirm":
-		_, err = p.ConfirmPortalBooking(r.Context(), id, strings.TrimSpace(r.FormValue("client_id")))
+		_, err = p.ConfirmPortalBooking(r.Context(), id, strings.TrimSpace(r.FormValue("customer_id")))
 		notice = "booked"
 	case "decline":
 		err = p.DeclinePortalBooking(r.Context(), id)
@@ -419,7 +421,7 @@ func (h *liveHandler) portalDecide(w http.ResponseWriter, r *http.Request, p por
 		case api.Status == http.StatusConflict:
 			code = "decided"
 		case api.Status == http.StatusBadRequest:
-			code = "client"
+			code = "customer"
 		}
 	}
 	redirect(w, "/portal?error="+code)
@@ -479,7 +481,7 @@ func (h *liveHandler) portalAnswers(w http.ResponseWriter, r *http.Request, p po
 
 func init() {
 	livePages["portal"] = `{{define "content"}}{{$d := .Data}}<h1>Portal</h1>
-{{if $d.Off}}<p class="empty">The client portal is off on this server. When the clinic runs it, intake links, answers and booking requests show here.</p>{{else}}
+{{if $d.Off}}<p class="empty">The portal is off on this server. When it runs, intake links, answers and appointment requests show here.</p>{{else}}
 <script src="/portal/copy.js" defer></script>
 <section class="panel">
   <h2>Client</h2>
@@ -517,10 +519,10 @@ func init() {
 </div>{{end}}
 {{if $d.CanBookings}}<section class="panel">
   <h2>Appointment requests</h2>
-  {{if $d.Bookings}}<table><thead><tr><th>Time asked for</th><th>With</th><th>From</th><th>Confirm for a client</th><th></th></tr></thead><tbody>
-  {{range $d.Bookings}}<tr><td>{{day .Start}} {{clock .Start}} to {{clock .End}}{{if .Type}}<br><span class="hint">{{.Type}}</span>{{end}}</td><td>{{.Clinician}}</td>
+  {{if $d.Bookings}}<table><thead><tr><th>Time asked for</th><th>With</th><th>From</th><th>Confirm for a customer</th><th></th></tr></thead><tbody>
+  {{range $d.Bookings}}<tr><td>{{day .Start}} {{clock .Start}} to {{clock .End}}{{if .Type}}<br><span class="hint">{{.Type}}</span>{{end}}</td><td>{{.Staff}}</td>
     <td>{{.RequesterName}}<br><span class="hint">{{.RequesterContact}}</span></td>
-    <td><form class="inline" method="post" action="/portal/bookings/{{.ID}}/confirm"><select name="client_id" required><option value="">Pick a client</option>{{range $d.Clients}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select> <button type="submit">Confirm</button></form></td>
+    <td><form class="inline" method="post" action="/portal/bookings/{{.ID}}/confirm"><select name="customer_id" required><option value="">Pick a customer</option>{{range $d.Clients}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select> <button type="submit">Confirm</button></form></td>
     <td><form class="inline" method="post" action="/portal/bookings/{{.ID}}/decline"><button type="submit" class="quiet">Decline</button></form></td></tr>
   {{end}}</tbody></table>{{else}}<p class="empty">No requests waiting.</p>{{end}}
 </section>{{end}}

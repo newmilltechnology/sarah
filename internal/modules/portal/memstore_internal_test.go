@@ -35,7 +35,7 @@ func TestMemoryStoreHoldsOnlySealed(t *testing.T) {
 	if err := m.Submit(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	b := BookingRequest{ID: "cf1f7a3e-1c2b-4d5e-8f90-0a1b2c3d4e5f", TenantID: tenant, ClinicianID: staff,
+	b := BookingRequest{ID: "cf1f7a3e-1c2b-4d5e-8f90-0a1b2c3d4e5f", TenantID: tenant, StaffID: staff,
 		AppointmentTypeID: f.ID, Start: now, End: now.Add(time.Hour), RequesterName: "SYNTH-plain-name",
 		RequesterContact: "SYNTH-plain-contact", Status: StatusPending, CreatedAt: now, Synthetic: true}
 	if err := m.InsertBookingRequest(ctx, b); err != nil {

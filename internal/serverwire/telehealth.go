@@ -14,25 +14,26 @@ import (
 	"newmill-platform/internal/modules/portal/portalweb"
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/schedpg"
-	"newmill-platform/internal/modules/telehealth"
-	"newmill-platform/internal/modules/telehealth/turnrelay"
-	"newmill-platform/internal/modules/telehealth/visitpg"
-	"newmill-platform/internal/modules/telehealth/visitsvc"
-	"newmill-platform/internal/modules/telehealth/visitweb"
+	"newmill-platform/internal/modules/videovisits"
+	"newmill-platform/internal/modules/videovisits/turnrelay"
+	"newmill-platform/internal/modules/videovisits/visitpg"
+	"newmill-platform/internal/modules/videovisits/visitsvc"
+	"newmill-platform/internal/modules/videovisits/visitweb"
 	"newmill-platform/internal/settings"
 	"newmill-platform/internal/settings/pgsettings"
 	"newmill-platform/internal/tenancy"
 )
 
-// appointmentGetter is the one Scheduling store method telehealth needs.
+// appointmentGetter is the one Scheduling store method video visits need.
 // schedpg.Store and schedsvc.MemoryStore both have it.
 type appointmentGetter interface {
 	Get(ctx context.Context, tenantID, apptID string) (scheduling.Appointment, bool, error)
 }
 
-// telehealthAppointments lets the telehealth visit service read Scheduling's
-// appointments without the telehealth module importing Scheduling. It passes
-// ids, times and the clinician through; an appointment counts as bookable
+// telehealthAppointments lets the video visit service read Scheduling's
+// appointments without the video visits module importing Scheduling. It
+// passes ids and times through, the clinician as the host and the client as
+// the guest; an appointment counts as bookable
 // for a video visit only while it is booked or confirmed.
 type telehealthAppointments struct {
 	store appointmentGetter
@@ -50,14 +51,14 @@ func (t telehealthAppointments) Appointment(ctx context.Context, tenantID, apptI
 		return visitsvc.Appointment{}, false, err
 	}
 	return visitsvc.Appointment{
-		ID:          a.ID,
-		TenantID:    a.TenantID,
-		ClinicianID: a.ClinicianID,
-		ClientRef:   a.ClientRef,
-		Start:       a.Start,
-		End:         a.End,
-		Bookable:    a.Status == scheduling.Booked || a.Status == scheduling.Confirmed,
-		Synthetic:   a.Synthetic,
+		ID:        a.ID,
+		TenantID:  a.TenantID,
+		HostID:    a.ClinicianID,
+		GuestRef:  a.ClientRef,
+		Start:     a.Start,
+		End:       a.End,
+		Bookable:  a.Status == scheduling.Booked || a.Status == scheduling.Confirmed,
+		Synthetic: a.Synthetic,
 	}, true, nil
 }
 
@@ -68,6 +69,10 @@ var telehealthPolicy = portalweb.Policy{
 	ScriptSelf: true, ConnectSelf: true, Camera: true, Microphone: true,
 	RatePerMinutePerIP: visitweb.RatePerMinutePerIP,
 }
+
+// clinicalVideoWords are the clinical layer's words for a video visit: the
+// host is the clinician. They move to the clinical layer when it exists.
+var clinicalVideoWords = videovisits.Words{Host: "clinician"}
 
 // portalShell draws visitweb's page in the portal's clinic-facing frame.
 func portalShell(w http.ResponseWriter, status int, title string, main template.HTML, scripts []string) error {
@@ -96,7 +101,7 @@ func Telehealth(pool tenancy.Pool, appts appointmentGetter, publicBaseURL string
 		return nil, portalweb.Section{}, errors.New("telehealth store")
 	}
 	set := &settings.Settings{Registry: registry, Store: pgsettings.New(pool), Locks: locks}
-	svc, err := visitsvc.New(store, telehealthAppointments{store: appts}, g, writer, set, telehealth.P2PProvider{}, time.Now)
+	svc, err := visitsvc.New(store, telehealthAppointments{store: appts}, g, writer, set, videovisits.P2PProvider{}, time.Now)
 	if err != nil {
 		return nil, portalweb.Section{}, errors.New("telehealth service")
 	}
@@ -110,8 +115,9 @@ func Telehealth(pool tenancy.Pool, appts appointmentGetter, publicBaseURL string
 	if err != nil {
 		return nil, portalweb.Section{}, errors.New("telehealth staff routes")
 	}
+	public.SetWords(clinicalVideoWords)
 	if relay != nil {
-		src := func(id string, role telehealth.Role) []visitweb.ICEServer {
+		src := func(id string, role videovisits.Role) []visitweb.ICEServer {
 			c := relay.For(id, string(role))
 			return []visitweb.ICEServer{{URLs: c.URLs, Username: c.Username, Credential: c.Credential}}
 		}

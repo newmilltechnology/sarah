@@ -46,12 +46,12 @@ func bookHarness(t *testing.T) (*harness, *openings, string) {
 	op := &openings{}
 	for i := 0; i < 3; i++ {
 		s := start.Add(time.Duration(i) * time.Hour)
-		op.list = append(op.list, portal.Opening{ClinicianID: portalfixtures.NewID(), ClinicianName: "SYNTH Dr Rowan",
-			TypeID: portalfixtures.NewID(), TypeName: "SYNTH Intake visit", Start: s, End: s.Add(50 * time.Minute), Location: time.UTC})
+		op.list = append(op.list, portal.Opening{StaffID: portalfixtures.NewID(), StaffName: "SYNTH Rowan",
+			TypeID: portalfixtures.NewID(), TypeName: "SYNTH First visit", Start: s, End: s.Add(50 * time.Minute), Location: time.UTC})
 	}
 	// Outside the window: too soon.
 	soon := time.Now().Add(time.Hour).UTC()
-	op.list = append(op.list, portal.Opening{ClinicianID: portalfixtures.NewID(), TypeID: portalfixtures.NewID(),
+	op.list = append(op.list, portal.Opening{StaffID: portalfixtures.NewID(), TypeID: portalfixtures.NewID(),
 		Start: soon, End: soon.Add(time.Hour), Location: time.UTC})
 	ps := portalweb.NewServer(nil)
 	if err := ps.Mount(BookSection(h.svc, op, nil)); err != nil {
@@ -62,7 +62,7 @@ func bookHarness(t *testing.T) (*harness, *openings, string) {
 }
 
 func value(o portal.Opening) string {
-	return o.ClinicianID + "." + o.TypeID + "." + strconv.FormatInt(o.Start.Unix(), 10)
+	return o.StaffID + "." + o.TypeID + "." + strconv.FormatInt(o.Start.Unix(), 10)
 }
 
 func TestBookOffIs404(t *testing.T) {
@@ -79,7 +79,7 @@ func TestBookOffIs404(t *testing.T) {
 	h.setting(portal.SettingEnabled, "true")
 	for _, p := range []string{BookPrefix, BookPrefix + "SYNTH", BookPrefix + h.tenant + "/x", BookPrefix + portalfixtures.NewID()} {
 		if r := do(t, c, http.MethodGet, h.srv.URL+p, nil); r.code != 404 {
-			t.Errorf("bad clinic path: %d", r.code)
+			t.Errorf("bad tenant path: %d", r.code)
 		}
 	}
 	if r := do(t, c, http.MethodGet, u, nil); r.code != 200 {
@@ -92,7 +92,7 @@ func TestBookRequest(t *testing.T) {
 	h.setting(portal.SettingSelfBooking, "true")
 	c := h.browser()
 	r := do(t, c, http.MethodGet, u, nil)
-	if r.code != 200 || strings.Count(r.body, `name="opening"`) != 3 || !strings.Contains(r.body, "SYNTH Intake visit with SYNTH Dr Rowan") {
+	if r.code != 200 || strings.Count(r.body, `name="opening"`) != 3 || !strings.Contains(r.body, "SYNTH First visit with SYNTH Rowan") {
 		t.Fatalf("page: %d", r.code)
 	}
 	if r.hdr.Get("Cache-Control") != "no-store" || strings.Contains(r.body, "<script") || strings.Contains(strings.ToLower(r.body), "new mill") {
@@ -123,7 +123,7 @@ func TestBookRequest(t *testing.T) {
 		t.Fatalf("request: %d", r.code)
 	}
 	list, _ := h.store.BookingRequests(context.Background(), h.tenant, portal.StatusPending)
-	if len(list) != 1 || list[0].ClinicianID != chosen.ClinicianID || !list[0].Start.Equal(chosen.Start) || list[0].RequesterName != "SYNTH Name" {
+	if len(list) != 1 || list[0].StaffID != chosen.StaffID || !list[0].Start.Equal(chosen.Start) || list[0].RequesterName != "SYNTH Name" {
 		t.Fatal("request not stored")
 	}
 	// A time taken since the page was drawn.
@@ -134,19 +134,19 @@ func TestBookRequest(t *testing.T) {
 	}
 }
 
-func TestBookPerClinicLimit(t *testing.T) {
+func TestBookPerTenantLimit(t *testing.T) {
 	h, _, u := bookHarness(t)
 	h.setting(portal.SettingSelfBooking, "true")
 	c := h.browser()
 	do(t, c, http.MethodGet, u, nil)
 	csrf := csrfOf(t, c, u)
 	got429 := false
-	for i := 0; i < bookPostsPerClinic+1 && i < BookRatePerMinutePerIP; i++ {
+	for i := 0; i < bookPostsPerTenant+1 && i < BookRatePerMinutePerIP; i++ {
 		if r := do(t, c, http.MethodPost, u, url.Values{"csrf": {csrf}}); r.code == 429 {
 			got429 = true
 		}
 	}
-	// The per-IP limit (20) is lower than the per-clinic one (30), so the
+	// The per-IP limit (20) is lower than the per-tenant one (30), so the
 	// IP limit answers first.
 	if r := do(t, c, http.MethodPost, u, url.Values{"csrf": {csrf}}); r.code != 429 && !got429 {
 		t.Fatal("no limit applied")

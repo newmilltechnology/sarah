@@ -27,6 +27,7 @@ import (
 // module's Reader, as the staff member asking: the Reader checks and audits
 // the read in the core, so a client the staff member may not see is never
 // confirmed to exist.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 type Clients struct {
 	Reader clientapi.Reader
 }
@@ -78,6 +79,7 @@ func (c Clients) OnCareTeam(ctx context.Context, a authz.Actor, clientID string)
 }
 
 // ClientGetter is the Client Record store's read of one client (clientsvc.Store).
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 type ClientGetter interface {
 	Get(ctx context.Context, tenantID, clientID string) (clientrecord.Client, bool, error)
 }
@@ -85,6 +87,7 @@ type ClientGetter interface {
 // BirthDates gives the portal the date of birth on file. The client filling
 // in a form has no staff session, so this reads the record's store directly
 // for the one date; the portal audits the check itself.
+// Clinical layer (plan v2): intake, moves there; wording left as is.
 type BirthDates struct {
 	Clients ClientGetter
 }

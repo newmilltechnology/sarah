@@ -1,15 +1,15 @@
-// Package portalweb is the client-facing web layer every module's public
-// pages mount on: the portal's own intake and booking pages, and later the
-// telehealth module's video page. It runs on the portal's own listener,
+// Package portalweb is the public web layer every module's public pages
+// mount on: the portal's own form and booking pages, and other modules'
+// pages such as a video visit page. It runs on the portal's own listener,
 // apart from the staff API, so that only it ever faces the internet.
 //
 // A module mounts a Section, a handler under a prefix of /portal/, with a
 // Policy. The Server wraps every section with the security headers its
 // policy calls for (a strict Content-Security-Policy with no inline script,
 // a Permissions-Policy, no caching, no referrer) and a per-IP rate limit.
-// RenderShell draws the plain clinic-facing page frame with the stylesheet
-// served from /portal/static/. Nothing here carries New Mill branding:
-// clinic-facing pages carry nothing of New Mill.
+// RenderShell draws the plain public page frame with the stylesheet served
+// from /portal/static/. Nothing here carries New Mill branding: pages the
+// business's own customers see carry nothing of New Mill.
 //
 // Standard library only: net/http and html/template, no JavaScript
 // framework, no outside fonts, scripts or images.
@@ -35,8 +35,8 @@ const (
 	Root = "/portal/"
 	// StaticPrefix serves the shell's stylesheet; no section may use it.
 	StaticPrefix = "/portal/static/"
-	// VisitPrefix is reserved for the telehealth module's client video
-	// page. The portal mounts nothing there itself.
+	// VisitPrefix is reserved for the video visit page another module
+	// mounts. The portal mounts nothing there itself.
 	VisitPrefix = "/portal/visit/"
 )
 
@@ -116,7 +116,7 @@ func SetHeaders(h http.Header, p Policy) {
 // Section is a module's pages under one prefix.
 type Section struct {
 	// Prefix is a path under /portal/ ending in a slash, such as
-	// "/portal/intake/". The section gets every path under it.
+	// "/portal/book/". The section gets every path under it.
 	Prefix  string
 	Handler http.Handler
 	Policy  Policy
@@ -341,7 +341,7 @@ func RenderShellStatus(w http.ResponseWriter, status int, page ShellPage) error 
 // NotFound writes the plain not-found page.
 func NotFound(w http.ResponseWriter) {
 	_ = RenderShellStatus(w, http.StatusNotFound, ShellPage{Title: "Not found",
-		Main: "<h1>Not found</h1><p>This page isn't available. If your clinic sent you a link, ask them for a new one.</p>"})
+		Main: "<h1>Not found</h1><p>This page isn't available. If you were sent a link, ask whoever sent it for a new one.</p>"})
 }
 
 // TooMany writes the plain too-many-requests page.
