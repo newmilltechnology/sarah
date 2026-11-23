@@ -39,15 +39,15 @@ func (l lister) ListByTenant(_ context.Context, tenantID string) ([]users.User, 
 
 type catalog struct {
 	zones map[string]string
-	types []scheduling.AppointmentType
+	types []scheduling.BookableType
 }
 
 func (c catalog) ScheduleFor(_ context.Context, tenantID, staffID string) (scheduling.Schedule, bool, error) {
 	z, ok := c.zones[staffID]
-	return scheduling.Schedule{TenantID: tenantID, ClinicianID: staffID, TimeZone: z}, ok, nil
+	return scheduling.Schedule{TenantID: tenantID, StaffID: staffID, TimeZone: z}, ok, nil
 }
 
-func (c catalog) AppointmentTypes(context.Context, string) ([]scheduling.AppointmentType, error) {
+func (c catalog) BookableTypes(context.Context, string) ([]scheduling.BookableType, error) {
 	return c.types, nil
 }
 
@@ -76,7 +76,7 @@ func TestOpeningsSource(t *testing.T) {
 			{ID: desk, TenantID: tenant, DisplayName: "SYNTH Desk", Role: authz.RoleFrontDesk},
 		},
 		Catalog: catalog{zones: map[string]string{clin: "UTC", off: "UTC", desk: "UTC"},
-			types: []scheduling.AppointmentType{{ID: typeID, TenantID: tenant, Name: "SYNTH Intake", Length: 50 * time.Minute}}},
+			types: []scheduling.BookableType{{ID: typeID, TenantID: tenant, Name: "SYNTH Intake", Length: 50 * time.Minute}}},
 		Slots: grid{},
 	}
 	from := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
@@ -174,8 +174,8 @@ func TestBookingRoutes(t *testing.T) {
 	if out.Status != portal.StatusConfirmed || out.AppointmentID == "" {
 		t.Fatal("confirm answer")
 	}
-	booked, _ := appts.ListForClinician(context.Background(), w.tenant, w.onTeam.UserID, start.Add(-time.Hour), start.Add(2*time.Hour))
-	if len(booked) != 1 || booked[0].ID != out.AppointmentID || booked[0].ClientRef != w.client || !booked[0].Synthetic {
+	booked, _ := appts.ListForStaff(context.Background(), w.tenant, w.onTeam.UserID, start.Add(-time.Hour), start.Add(2*time.Hour))
+	if len(booked) != 1 || booked[0].ID != out.AppointmentID || booked[0].CustomerRef != w.client || !booked[0].Synthetic {
 		t.Fatal("appointment not booked through Scheduling")
 	}
 	if r := confirm(w.desk, first.ID, w.client); r.code != 409 {

@@ -45,10 +45,7 @@ import (
 	propmigrations "newmill-platform/internal/modules/property/migrations"
 	"newmill-platform/internal/modules/reporting"
 	"newmill-platform/internal/modules/reporting/reporthttp"
-	"newmill-platform/internal/modules/scheduling/catalogpg"
-	schedmigrations "newmill-platform/internal/modules/scheduling/migrations"
-	"newmill-platform/internal/modules/scheduling/schedhttp"
-	"newmill-platform/internal/modules/scheduling/schedpg"
+	"newmill-platform/internal/modules/scheduling/schedapi"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/modules/videovisits"
 	telemigrations "newmill-platform/internal/modules/videovisits/migrations"
@@ -70,8 +67,6 @@ const (
 	ServiceClients        = "clientrecord.clients"  // *clientsvc.Service
 	ServiceNotes          = "clientrecord.notes"    // *notes.Service
 	ServiceCareTeam       = "clientrecord.careteam" // *careteam.Service
-	ServiceSchedule       = "scheduling.schedule"   // *schedsvc.Service
-	ServiceApptTypes      = "scheduling.types"      // *catalogpg.Store
 	ServiceClaims         = "claims.service"        // *claimsvc.Service
 	ServiceClaimsCoverage = "claims.coverage"       // claimsvc.Filing: ClaimsWillBeFiled only
 )
@@ -121,34 +116,6 @@ func ClientRecordModule() module.Module {
 			}}))
 		return nil
 	}}
-}
-
-// SchedulingModule is appointments and their types.
-func SchedulingModule() module.Module {
-	return module.Module{Name: "scheduling", Requires: []string{"clientrecord"}, Migrations: schedmigrations.FS,
-		Data: func(c *module.Context) error {
-			clients, ok := module.Get[*clientsvc.Service](c, ServiceClients)
-			if !ok {
-				return errors.New("scheduling needs the client record")
-			}
-			store, err := schedpg.New(c.Pool)
-			if err != nil {
-				return errors.New("appointment store")
-			}
-			sched, err := schedsvc.New(store, pgpolicy.New(c.Pool), audit.NewWriter(pgstore.New(c.Pool)), clients, time.Now)
-			if err != nil {
-				return errors.New("schedule service")
-			}
-			catalog, err := catalogpg.New(c.Pool)
-			if err != nil {
-				return errors.New("appointment catalog")
-			}
-			if c.Provide(ServiceSchedule, sched) != nil || c.Provide(ServiceApptTypes, catalog) != nil {
-				return errors.New("scheduling services")
-			}
-			addRoutes(c, schedhttp.Routes(schedhttp.Deps{Schedule: sched, Types: catalog}))
-			return nil
-		}}
 }
 
 // ProgressNotesModule is note drafts, formats and psychotherapy notes.
@@ -235,7 +202,7 @@ func RemindersModule() module.Module {
 		},
 		Jobs: func(c *module.Context) []server.Job {
 			clients, _ := module.Get[*clientsvc.Service](c, ServiceClients)
-			sched, _ := module.Get[*schedsvc.Service](c, ServiceSchedule)
+			sched, _ := module.Get[*schedsvc.Service](c, schedapi.ServiceAppointments)
 			// Interfaces stay nil when a service is missing (never a typed
 			// nil), so the job is built without a Run.
 			var templates notify.Templates
@@ -309,7 +276,7 @@ func EstimatesModule() module.Module {
 	return module.Module{Name: "estimates", Requires: []string{"clientrecord", "scheduling"}, Migrations: estmigrations.FS,
 		Settings: estimates.Settings, Data: func(c *module.Context) error {
 			clients, ok1 := module.Get[*clientsvc.Service](c, ServiceClients)
-			sched, ok2 := module.Get[*schedsvc.Service](c, ServiceSchedule)
+			sched, ok2 := module.Get[*schedsvc.Service](c, schedapi.ServiceAppointments)
 			if !ok1 || !ok2 {
 				return errors.New("estimates needs the client record and scheduling")
 			}

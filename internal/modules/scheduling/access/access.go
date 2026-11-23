@@ -50,7 +50,7 @@ const (
 //   - actor.Role is not admin, clinician or front_desk.
 //
 // admin and front_desk may take any action on any appointment of their own
-// tenant. A clinician may take any action on an appointment whose ClinicianID
+// tenant. A clinician may take any action on an appointment whose StaffID
 // equals actor.UserID with both non-empty, and no action on anyone else's
 // appointment, even within their own tenant. It applies the scheduling rules
 // only; the caller runs authz.Policy.Decide first.
@@ -70,7 +70,7 @@ func Can(actor authz.Actor, action Action, appt scheduling.Appointment) bool {
 	case authz.RoleAdmin, authz.RoleFrontDesk:
 		return true
 	case authz.RoleClinician:
-		return appt.ClinicianID != "" && appt.ClinicianID == actor.UserID
+		return appt.StaffID != "" && appt.StaffID == actor.UserID
 	default:
 		return false
 	}
@@ -81,9 +81,9 @@ func Can(actor authz.Actor, action Action, appt scheduling.Appointment) bool {
 // It carries no client reference, status or any other detail, so it is not PHI.
 // It holds exactly these three fields.
 type BusyBlock struct {
-	ClinicianID string // uuid
-	Start       time.Time
-	End         time.Time
+	StaffID string // uuid
+	Start   time.Time
+	End     time.Time
 }
 
 // ViewFor splits appts, in input order, into the appointments actor may see in
@@ -99,8 +99,17 @@ type BusyBlock struct {
 // at all: full and busy both come back empty. It applies the scheduling rules
 // only; the caller runs authz.Policy.Decide first.
 func ViewFor(actor authz.Actor, appts []scheduling.Appointment) (full []scheduling.Appointment, busy []BusyBlock) {
+	return ViewForWith(actor, appts, nil)
+}
+
+// ViewForWith is ViewFor with also, a layer's extra rule (schedapi.Layer):
+// an appointment Can refuses but also allows is returned whole too. A nil
+// also is ViewFor. also is asked only for a non-disabled actor of the
+// appointment's tenant.
+func ViewForWith(actor authz.Actor, appts []scheduling.Appointment, also func(scheduling.Appointment) bool) (full []scheduling.Appointment, busy []BusyBlock) {
 	for _, appt := range appts {
-		if Can(actor, View, appt) {
+		if Can(actor, View, appt) || (also != nil && !actor.Disabled && actor.TenantID != "" &&
+			actor.TenantID == appt.TenantID && also(appt)) {
 			full = append(full, appt)
 			continue
 		}
@@ -114,9 +123,9 @@ func ViewFor(actor authz.Actor, appts []scheduling.Appointment) (full []scheduli
 			continue
 		}
 		busy = append(busy, BusyBlock{
-			ClinicianID: appt.ClinicianID,
-			Start:       appt.Start,
-			End:         appt.End,
+			StaffID: appt.StaffID,
+			Start:   appt.Start,
+			End:     appt.End,
 		})
 	}
 	return full, busy

@@ -93,7 +93,7 @@ func TestDataWalkOverPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	typeID := newTestUUID(t)
-	if err := catalog.AddAppointmentType(ctx, scheduling.AppointmentType{ID: typeID, TenantID: tenantID, Name: "SYNTH Session", Length: 50 * time.Minute}); err != nil {
+	if err := catalog.AddBookableType(ctx, scheduling.BookableType{ID: typeID, TenantID: tenantID, Name: "SYNTH Session", Length: 50 * time.Minute}); err != nil {
 		t.Fatalf("add appointment type: %v", err)
 	}
 

@@ -12,10 +12,10 @@ func TestBookingsOf(t *testing.T) {
 	hst := time.FixedZone("HST", -10*3600)
 	// Synthetic ids only.
 	appts := []scheduling.Appointment{
-		{ID: "a1", ClientRef: "c1", TypeID: "t1", Status: scheduling.Booked,
+		{ID: "a1", CustomerRef: "c1", TypeID: "t1", Status: scheduling.Booked,
 			CreatedAt: time.Date(2026, 11, 21, 3, 0, 0, 0, time.UTC), Start: time.Date(2026, 12, 2, 2, 0, 0, 0, time.UTC)},
-		{ID: "a2", ClientRef: "c1", Status: scheduling.Confirmed, Start: time.Date(2026, 12, 3, 20, 0, 0, 0, time.UTC)},
-		{ID: "a3", ClientRef: "c1", Status: scheduling.Cancelled},
+		{ID: "a2", CustomerRef: "c1", Status: scheduling.Confirmed, Start: time.Date(2026, 12, 3, 20, 0, 0, 0, time.UTC)},
+		{ID: "a3", CustomerRef: "c1", Status: scheduling.Cancelled},
 	}
 	got := bookingsOf(appts, hst)
 	if len(got) != 2 {

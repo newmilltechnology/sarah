@@ -18,7 +18,7 @@ import (
 // (catalogpg).
 type Catalog interface {
 	ScheduleFor(ctx context.Context, tenantID, staffID string) (scheduling.Schedule, bool, error)
-	AppointmentTypes(ctx context.Context, tenantID string) ([]scheduling.AppointmentType, error)
+	BookableTypes(ctx context.Context, tenantID string) ([]scheduling.BookableType, error)
 }
 
 // Free is the Scheduling slots finder (slots.Finder).
@@ -56,7 +56,7 @@ func (o Openings) Openings(ctx context.Context, tenantID string, from, to time.T
 	if err != nil {
 		return nil, errors.New("portalwire: list staff")
 	}
-	types, err := o.Catalog.AppointmentTypes(ctx, tenantID)
+	types, err := o.Catalog.BookableTypes(ctx, tenantID)
 	if err != nil {
 		return nil, errors.New("portalwire: list appointment types")
 	}
@@ -124,7 +124,7 @@ func (b Booker) Book(ctx context.Context, a authz.Actor, r portal.BookingRequest
 	// ClinicianID and ClientRef are Scheduling's own names until its neutral
 	// split (plan v2 step 4).
 	_, err := b.Schedule.Book(ctx, a, scheduling.Appointment{
-		ID: apptID, TenantID: a.TenantID, ClinicianID: r.StaffID, ClientRef: customerID, TypeID: r.AppointmentTypeID,
+		ID: apptID, TenantID: a.TenantID, StaffID: r.StaffID, CustomerRef: customerID, TypeID: r.AppointmentTypeID,
 		Start: r.Start, End: r.End, Status: scheduling.Booked, Synthetic: true, CreatedAt: now, UpdatedAt: now,
 	})
 	switch {

@@ -21,6 +21,7 @@ import (
 	"newmill-platform/internal/modules/clientrecord/clientsvc"
 	"newmill-platform/internal/modules/clientrecord/notes"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
+	"newmill-platform/internal/modules/scheduling/schedapi"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/settings"
@@ -56,8 +57,8 @@ func DataDeps(pool *pgxpool.Pool, fieldKey []byte) (ClinicData, *audit.Relay, er
 	out.Clients, _ = module.Get[*clientsvc.Service](c, ServiceClients)
 	out.Notes, _ = module.Get[*notes.Service](c, ServiceNotes)
 	out.CareTeam, _ = module.Get[*careteam.Service](c, ServiceCareTeam)
-	out.Schedule, _ = module.Get[*schedsvc.Service](c, ServiceSchedule)
-	out.ApptTypes, _ = module.Get[*catalogpg.Store](c, ServiceApptTypes)
+	out.Schedule, _ = module.Get[*schedsvc.Service](c, schedapi.ServiceAppointments)
+	out.ApptTypes, _ = module.Get[*catalogpg.Store](c, schedapi.ServiceBookableTypes)
 	return out, relay, nil
 }
 

@@ -50,12 +50,12 @@ const (
 
 var base = time.Date(2026, time.November, 5, 14, 0, 0, 0, time.UTC)
 
-func newAppt(id, clinicianID, clientRef string, start time.Time, status scheduling.Status, room string) scheduling.Appointment {
+func newAppt(id, staffID, customerRef string, start time.Time, status scheduling.Status, room string) scheduling.Appointment {
 	return scheduling.Appointment{
 		ID:          id,
 		TenantID:    tenantID,
-		ClinicianID: clinicianID,
-		ClientRef:   clientRef,
+		StaffID:     staffID,
+		CustomerRef: customerRef,
 		TypeID:      typeID,
 		RoomID:      room,
 		Start:       start,
@@ -82,8 +82,8 @@ type fakeCareTeam struct {
 	links map[[3]string]bool
 }
 
-func (ct fakeCareTeam) OnCareTeam(tenantID, clinicianUserID, clientRef string) bool {
-	return ct.links[[3]string{tenantID, clinicianUserID, clientRef}]
+func (ct fakeCareTeam) OnCareTeam(tenantID, clinicianUserID, customerRef string) bool {
+	return ct.links[[3]string{tenantID, clinicianUserID, customerRef}]
 }
 
 type fakePolicies struct {

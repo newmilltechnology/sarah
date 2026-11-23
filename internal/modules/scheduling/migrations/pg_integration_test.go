@@ -21,7 +21,7 @@ var _ migrate.Pool = (*pgxpool.Pool)(nil)
 
 var schedulingTables = []string{
 	"schedules",
-	"appointment_types",
+	"bookable_types",
 	"availability_rules",
 	"availability_exceptions",
 	"appointments",
@@ -135,7 +135,7 @@ type seededScheduling struct {
 	typeB      string
 }
 
-func seedTenant(ctx context.Context, t *testing.T, pool *pgxpool.Pool, tenantID, clinicianID, typeID, clinicianName, typeName string, lengthMinutes int, startsAt, endsAt time.Time) error {
+func seedTenant(ctx context.Context, t *testing.T, pool *pgxpool.Pool, tenantID, staffID, typeID, clinicianName, typeName string, lengthMinutes int, startsAt, endsAt time.Time) error {
 	t.Helper()
 	tx, err := pool.Begin(ctx)
 	if err != nil {
@@ -149,19 +149,19 @@ func seedTenant(ctx context.Context, t *testing.T, pool *pgxpool.Pool, tenantID,
 	if _, err := tx.Exec(ctx,
 		`INSERT INTO users (id, tenant_id, email, display_name, role, password_hash, synthetic)
 		 VALUES ($1, $2, $3, $4, 'clinician', $5, true)`,
-		clinicianID, tenantID, clinicianName+"@example.invalid", clinicianName, "SYNTH-unusable-hash"); err != nil {
+		staffID, tenantID, clinicianName+"@example.invalid", clinicianName, "SYNTH-unusable-hash"); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx,
-		`INSERT INTO appointment_types (id, tenant_id, name, length_minutes, synthetic)
+		`INSERT INTO bookable_types (id, tenant_id, name, length_minutes, synthetic)
 		 VALUES ($1, $2, $3, $4, true)`,
 		typeID, tenantID, typeName, lengthMinutes); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx,
-		`INSERT INTO appointments (id, tenant_id, clinician_id, client_ref, type_id, starts_at, ends_at, status, synthetic)
+		`INSERT INTO appointments (id, tenant_id, staff_id, customer_ref, type_id, starts_at, ends_at, status, synthetic)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, 'booked', true)`,
-		newTestUUID(t), tenantID, clinicianID, newTestUUID(t), typeID, startsAt, endsAt); err != nil {
+		newTestUUID(t), tenantID, staffID, newTestUUID(t), typeID, startsAt, endsAt); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -388,7 +388,7 @@ func TestSchedulingAppointmentConstraintsRefused(t *testing.T) {
 			t.Fatalf("set app.tenant_id: %v", err)
 		}
 		_, err = tx.Exec(ctx,
-			`INSERT INTO appointments (id, tenant_id, clinician_id, client_ref, type_id, starts_at, ends_at, status, synthetic)
+			`INSERT INTO appointments (id, tenant_id, staff_id, customer_ref, type_id, starts_at, ends_at, status, synthetic)
 			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true)`,
 			newTestUUID(t), ids.tenantA, ids.clinicianA, newTestUUID(t), ids.typeA,
 			row.starts, row.ends, row.status)

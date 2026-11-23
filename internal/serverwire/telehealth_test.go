@@ -23,7 +23,7 @@ func TestVideoVisitsAppointments(t *testing.T) {
 	start := time.Date(2026, 11, 20, 18, 0, 0, 0, time.UTC)
 	base := scheduling.Appointment{
 		ID: "7777aaaa-7777-4777-8777-77777777abcd", TenantID: "11111111-1111-4111-8111-111111111111",
-		ClinicianID: "33333333-3333-4333-8333-333333333333", ClientRef: "66666666-6666-4666-8666-666666666666",
+		StaffID: "33333333-3333-4333-8333-333333333333", CustomerRef: "66666666-6666-4666-8666-666666666666",
 		Start: start, End: start.Add(50 * time.Minute), Synthetic: true,
 	}
 	for _, c := range []struct {
@@ -40,8 +40,8 @@ func TestVideoVisitsAppointments(t *testing.T) {
 		if err != nil || !ok {
 			t.Fatalf("%s: %v %v", c.status, ok, err)
 		}
-		if got.Bookable != c.bookable || got.ID != a.ID || got.TenantID != a.TenantID || got.HostID != a.ClinicianID ||
-			got.GuestRef != a.ClientRef || !got.Start.Equal(a.Start) || !got.End.Equal(a.End) || !got.Synthetic {
+		if got.Bookable != c.bookable || got.ID != a.ID || got.TenantID != a.TenantID || got.HostID != a.StaffID ||
+			got.GuestRef != a.CustomerRef || !got.Start.Equal(a.Start) || !got.End.Equal(a.End) || !got.Synthetic {
 			t.Fatalf("%s: mapped wrong", c.status)
 		}
 	}

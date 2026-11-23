@@ -1,11 +1,11 @@
 // Package catalogpg implements PostgreSQL reads and synthetic seeding writes
 // for a clinician's schedule time zone and a tenant's appointment types, over
-// the Scheduling module's schedules and appointment_types tables.
+// the Scheduling module's schedules and bookable_types tables.
 //
 // Every method runs inside tenancy.WithTenant, so row level security scopes the
 // transaction to the tenant it is given; every value is bound as a parameter.
 // ScheduleFor reports not found for a tenant or clinician id that is not a
-// canonical uuid, and AppointmentTypes returns nil for a tenant id that is not
+// canonical uuid, and BookableTypes returns nil for a tenant id that is not
 // a canonical uuid, both without touching the database. The seeding writes
 // refuse the same ids before the database, with ErrInvalid, along with a time
 // zone that is empty or that time.LoadLocation rejects, an empty appointment
@@ -13,7 +13,7 @@
 // 480. Any other database failure is returned as a fixed message that carries
 // the SQLSTATE code and no row value.
 //
-// PutSchedule and AddAppointmentType are seeding writes only: every row they
+// PutSchedule and AddBookableType are seeding writes only: every row they
 // write carries synthetic = true, and nothing is ever deleted. PutSchedule
 // inserts the clinician's schedule, or updates time_zone when the tenant and
 // clinician already have one. A duplicate appointment type name in the tenant
@@ -43,7 +43,7 @@ var ErrMissingPool = errors.New("catalogpg: missing pool")
 // 480.
 var ErrInvalid = errors.New("catalogpg: invalid catalog input")
 
-// ErrDuplicate is returned by AddAppointmentType when the tenant already has
+// ErrDuplicate is returned by AddBookableType when the tenant already has
 // an appointment type with that name, detected by SQLSTATE 23505.
 var ErrDuplicate = errors.New("catalogpg: duplicate appointment type name")
 
@@ -105,30 +105,30 @@ func finalError(operation string, err error) error {
 }
 
 const (
-	scheduleSelectSQL = `SELECT id::text, tenant_id::text, clinician_id::text, time_zone
+	scheduleSelectSQL = `SELECT id::text, tenant_id::text, staff_id::text, time_zone
 		FROM schedules
-		WHERE tenant_id = $1 AND clinician_id = $2`
+		WHERE tenant_id = $1 AND staff_id = $2`
 
 	putScheduleSQL = `INSERT INTO schedules
-		(tenant_id, clinician_id, time_zone, synthetic)
+		(tenant_id, staff_id, time_zone, synthetic)
 		VALUES ($1, $2, $3, true)
-		ON CONFLICT (tenant_id, clinician_id) DO UPDATE SET time_zone = EXCLUDED.time_zone`
+		ON CONFLICT (tenant_id, staff_id) DO UPDATE SET time_zone = EXCLUDED.time_zone`
 
 	putScheduleWithIDSQL = `INSERT INTO schedules
-		(id, tenant_id, clinician_id, time_zone, synthetic)
+		(id, tenant_id, staff_id, time_zone, synthetic)
 		VALUES ($1, $2, $3, $4, true)
-		ON CONFLICT (tenant_id, clinician_id) DO UPDATE SET time_zone = EXCLUDED.time_zone`
+		ON CONFLICT (tenant_id, staff_id) DO UPDATE SET time_zone = EXCLUDED.time_zone`
 
-	appointmentTypesSelectSQL = `SELECT id::text, tenant_id::text, name, length_minutes
-		FROM appointment_types
+	bookableTypesSelectSQL = `SELECT id::text, tenant_id::text, name, length_minutes
+		FROM bookable_types
 		WHERE tenant_id = $1 AND retired_at IS NULL
 		ORDER BY name, id`
 
-	insertAppointmentTypeSQL = `INSERT INTO appointment_types
+	insertBookableTypeSQL = `INSERT INTO bookable_types
 		(tenant_id, name, length_minutes, synthetic)
 		VALUES ($1, $2, $3, true)`
 
-	insertAppointmentTypeWithIDSQL = `INSERT INTO appointment_types
+	insertBookableTypeWithIDSQL = `INSERT INTO bookable_types
 		(id, tenant_id, name, length_minutes, synthetic)
 		VALUES ($1, $2, $3, $4, true)`
 )
@@ -136,12 +136,12 @@ const (
 // ScheduleFor returns the clinician's schedule in tenantID, found false when
 // the tenant has no schedule for that clinician. A tenant or clinician id that
 // is not a canonical uuid reports not found without touching the database.
-func (s *Store) ScheduleFor(ctx context.Context, tenantID, clinicianID string) (scheduling.Schedule, bool, error) {
+func (s *Store) ScheduleFor(ctx context.Context, tenantID, staffID string) (scheduling.Schedule, bool, error) {
 	tenant, ok := uuidBytes(tenantID)
 	if !ok {
 		return scheduling.Schedule{}, false, nil
 	}
-	clinician, ok := uuidBytes(clinicianID)
+	clinician, ok := uuidBytes(staffID)
 	if !ok {
 		return scheduling.Schedule{}, false, nil
 	}
@@ -150,13 +150,13 @@ func (s *Store) ScheduleFor(ctx context.Context, tenantID, clinicianID string) (
 	found := false
 	err := tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var (
-			idText        string
-			tenantText    string
-			clinicianText string
-			timeZone      string
+			idText     string
+			tenantText string
+			staffText  string
+			timeZone   string
 		)
 		err := tx.QueryRow(ctx, scheduleSelectSQL, tenant, clinician).
-			Scan(&idText, &tenantText, &clinicianText, &timeZone)
+			Scan(&idText, &tenantText, &staffText, &timeZone)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			return nil
@@ -164,10 +164,10 @@ func (s *Store) ScheduleFor(ctx context.Context, tenantID, clinicianID string) (
 			return dbError("read schedule", err)
 		}
 		sched = scheduling.Schedule{
-			ID:          idText,
-			TenantID:    tenantText,
-			ClinicianID: clinicianText,
-			TimeZone:    timeZone,
+			ID:       idText,
+			TenantID: tenantText,
+			StaffID:  staffText,
+			TimeZone: timeZone,
 		}
 		found = true
 		return nil
@@ -189,7 +189,7 @@ func (s *Store) PutSchedule(ctx context.Context, sched scheduling.Schedule) erro
 	if !ok {
 		return ErrInvalid
 	}
-	clinician, ok := uuidBytes(sched.ClinicianID)
+	clinician, ok := uuidBytes(sched.StaffID)
 	if !ok {
 		return ErrInvalid
 	}
@@ -227,19 +227,19 @@ func (s *Store) PutSchedule(ctx context.Context, sched scheduling.Schedule) erro
 	return nil
 }
 
-// AppointmentTypes returns the tenant's appointment types with retired_at
+// BookableTypes returns the tenant's appointment types with retired_at
 // NULL, ordered by name then id, with Length read from length_minutes. A
 // tenant id that is not a canonical uuid returns nil without touching the
 // database. An empty slice, not nil, is returned for a tenant with no types.
-func (s *Store) AppointmentTypes(ctx context.Context, tenantID string) ([]scheduling.AppointmentType, error) {
+func (s *Store) BookableTypes(ctx context.Context, tenantID string) ([]scheduling.BookableType, error) {
 	tenant, ok := uuidBytes(tenantID)
 	if !ok {
 		return nil, nil
 	}
 
-	types := make([]scheduling.AppointmentType, 0)
+	types := make([]scheduling.BookableType, 0)
 	err := tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, appointmentTypesSelectSQL, tenant)
+		rows, err := tx.Query(ctx, bookableTypesSelectSQL, tenant)
 		if err != nil {
 			return dbError("read appointment types", err)
 		}
@@ -254,7 +254,7 @@ func (s *Store) AppointmentTypes(ctx context.Context, tenantID string) ([]schedu
 			if err := rows.Scan(&idText, &tenantText, &name, &lengthMinutes); err != nil {
 				return dbError("read appointment type", err)
 			}
-			types = append(types, scheduling.AppointmentType{
+			types = append(types, scheduling.BookableType{
 				ID:       idText,
 				TenantID: tenantText,
 				Name:     name,
@@ -272,13 +272,13 @@ func (s *Store) AppointmentTypes(ctx context.Context, tenantID string) ([]schedu
 	return types, nil
 }
 
-// AddAppointmentType is a synthetic seeding write. It refuses a tenant or type
+// AddBookableType is a synthetic seeding write. It refuses a tenant or type
 // id that is not a canonical uuid, an empty Name, and a Length that is not a
 // whole number of minutes between 1 and 480, before touching the database. It
 // inserts the row with synthetic = true. An empty type id is generated by the
 // database. A name the tenant already has returns ErrDuplicate, detected by
 // SQLSTATE 23505. Nothing is deleted.
-func (s *Store) AddAppointmentType(ctx context.Context, typ scheduling.AppointmentType) error {
+func (s *Store) AddBookableType(ctx context.Context, typ scheduling.BookableType) error {
 	tenant, ok := uuidBytes(typ.TenantID)
 	if !ok {
 		return ErrInvalid
@@ -303,9 +303,9 @@ func (s *Store) AddAppointmentType(ctx context.Context, typ scheduling.Appointme
 	err := tenancy.WithTenant(ctx, s.pool, typ.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
 		if hasID {
-			_, err = tx.Exec(ctx, insertAppointmentTypeWithIDSQL, id, tenant, typ.Name, minutes)
+			_, err = tx.Exec(ctx, insertBookableTypeWithIDSQL, id, tenant, typ.Name, minutes)
 		} else {
-			_, err = tx.Exec(ctx, insertAppointmentTypeSQL, tenant, typ.Name, minutes)
+			_, err = tx.Exec(ctx, insertBookableTypeSQL, tenant, typ.Name, minutes)
 		}
 		if err != nil {
 			var pgErr *pgconn.PgError

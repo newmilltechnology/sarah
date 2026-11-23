@@ -56,13 +56,13 @@ func (p *pgErrPool) Begin(ctx context.Context) (pgx.Tx, error) {
 	return p.tx, nil
 }
 
-func synthAppointment(tenantID, apptID, clinicianID, typeID string) scheduling.Appointment {
+func synthAppointment(tenantID, apptID, staffID, typeID string) scheduling.Appointment {
 	start := time.Date(2026, time.November, 5, 14, 0, 0, 0, time.UTC)
 	return scheduling.Appointment{
 		ID:          apptID,
 		TenantID:    tenantID,
-		ClinicianID: clinicianID,
-		ClientRef:   "22222222-2222-4222-8222-222222222222",
+		StaffID:     staffID,
+		CustomerRef: "22222222-2222-4222-8222-222222222222",
 		TypeID:      typeID,
 		Start:       start,
 		End:         start.Add(time.Hour),
@@ -216,32 +216,32 @@ func TestListForClinicianRejectsNonUUIDWithoutPool(t *testing.T) {
 	from := time.Date(2026, time.November, 5, 14, 0, 0, 0, time.UTC)
 	to := from.Add(time.Hour)
 
-	appts, err := store.ListForClinician(context.Background(), "not-a-uuid", "", from, to)
+	appts, err := store.ListForStaff(context.Background(), "not-a-uuid", "", from, to)
 	if err != nil {
-		t.Fatalf("ListForClinician(non-uuid tenant) error = %v; want nil", err)
+		t.Fatalf("ListForStaff(non-uuid tenant) error = %v; want nil", err)
 	}
 	if appts == nil {
-		t.Fatal("ListForClinician(non-uuid tenant) returned nil; want an empty slice")
+		t.Fatal("ListForStaff(non-uuid tenant) returned nil; want an empty slice")
 	}
 	if len(appts) != 0 {
-		t.Fatalf("ListForClinician(non-uuid tenant) returned %d appointments; want 0", len(appts))
+		t.Fatalf("ListForStaff(non-uuid tenant) returned %d appointments; want 0", len(appts))
 	}
 
-	appts, err = store.ListForClinician(
+	appts, err = store.ListForStaff(
 		context.Background(), "11111111-1111-4111-8111-111111111111", "not-a-uuid", from, to,
 	)
 	if err != nil {
-		t.Fatalf("ListForClinician(non-uuid clinician) error = %v; want nil", err)
+		t.Fatalf("ListForStaff(non-uuid clinician) error = %v; want nil", err)
 	}
 	if appts == nil {
-		t.Fatal("ListForClinician(non-uuid clinician) returned nil; want an empty slice")
+		t.Fatal("ListForStaff(non-uuid clinician) returned nil; want an empty slice")
 	}
 	if len(appts) != 0 {
-		t.Fatalf("ListForClinician(non-uuid clinician) returned %d appointments; want 0", len(appts))
+		t.Fatalf("ListForStaff(non-uuid clinician) returned %d appointments; want 0", len(appts))
 	}
 
 	if pool.called {
-		t.Fatal("ListForClinician(non-uuid) called the pool")
+		t.Fatal("ListForStaff(non-uuid) called the pool")
 	}
 }
 

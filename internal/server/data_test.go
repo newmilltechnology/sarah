@@ -55,8 +55,8 @@ func (p dataPolicies) Policy(ctx context.Context, tenantID string) (authz.Policy
 
 type types struct{ id string }
 
-func (t types) AppointmentTypes(ctx context.Context, tenantID string) ([]scheduling.AppointmentType, error) {
-	return []scheduling.AppointmentType{{ID: t.id, TenantID: tenantID, Name: "SYNTH session", Length: 50 * time.Minute}}, nil
+func (t types) BookableTypes(ctx context.Context, tenantID string) ([]scheduling.BookableType, error) {
+	return []scheduling.BookableType{{ID: t.id, TenantID: tenantID, Name: "SYNTH session", Length: 50 * time.Minute}}, nil
 }
 
 const synthTypeID = "99999999-0000-4000-8000-0000000000e1"
