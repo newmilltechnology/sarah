@@ -206,7 +206,9 @@ func TestInvoiceDraftAndListOverHTTP(t *testing.T) {
 	code, out = s.do(t, "GET", "/v1/invoices?customer_ref="+synthCustomer+"&limit=2", "", false)
 	list := field[[]InvoiceJSON](t, out["invoices"])
 	next := field[string](t, out["next"])
-	if code != http.StatusOK || len(list) != 2 || next != list[1].ID || list[0].DueOn != "2026-12-31" {
+	// ids[0] lost its due date to the update above; the others keep it. The
+	// three share a created_at, so which comes first is decided by id.
+	if code != http.StatusOK || len(list) != 2 || next != list[1].ID || (list[0].ID != ids[0] && list[0].DueOn != "2026-12-31") {
 		t.Fatalf("list = %d %d %q", code, len(list), next)
 	}
 	_, out = s.do(t, "GET", "/v1/invoices?limit=2&cursor="+next, "", false)
