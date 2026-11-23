@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"newmill-platform/internal/modules/clientrecord/clientfixtures"
+	"newmill-platform/internal/modules/customers/clientfixtures"
 )
 
 func patientBody(t *testing.T, recs []clientfixtures.Record, method, path string) *httptest.ResponseRecorder {

@@ -8,8 +8,9 @@ import (
 	"newmill-platform/internal/phiguard"
 )
 
-// goPaths lists every exported field of t, descending into struct fields that
-// are not time.Time, as "Outer.Inner" paths in declaration order.
+// goPaths lists every exported field of t, descending into struct fields and
+// pointers to structs that are not time.Time, as "Outer.Inner" paths in
+// declaration order.
 func goPaths(t reflect.Type, parent string) []string {
 	var out []string
 	for i := 0; i < t.NumField(); i++ {
@@ -21,8 +22,12 @@ func goPaths(t reflect.Type, parent string) []string {
 		if parent != "" {
 			path = parent + "." + f.Name
 		}
-		if f.Type.Kind() == reflect.Struct && f.Type != reflect.TypeOf(time.Time{}) {
-			out = append(out, goPaths(f.Type, path)...)
+		ft := f.Type
+		if ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+		if ft.Kind() == reflect.Struct && ft != reflect.TypeOf(time.Time{}) {
+			out = append(out, goPaths(ft, path)...)
 			continue
 		}
 		out = append(out, path)

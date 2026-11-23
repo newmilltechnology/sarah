@@ -63,18 +63,18 @@ type fakeHours struct {
 	seenTo     time.Time
 }
 
-func (f *fakeHours) Rules(_ context.Context, tenantID, clinicianID string) ([]availability.WeeklyRule, error) {
+func (f *fakeHours) Rules(_ context.Context, tenantID, staffID string) ([]availability.WeeklyRule, error) {
 	f.rulesCalls++
-	f.seenTenant, f.seenClinic = tenantID, clinicianID
+	f.seenTenant, f.seenClinic = tenantID, staffID
 	if f.rulesErr != nil {
 		return nil, f.rulesErr
 	}
 	return f.rules, nil
 }
 
-func (f *fakeHours) Exceptions(_ context.Context, tenantID, clinicianID string, from, to time.Time) ([]availability.Exception, error) {
+func (f *fakeHours) Exceptions(_ context.Context, tenantID, staffID string, from, to time.Time) ([]availability.Exception, error) {
 	f.excCalls++
-	f.seenTenant, f.seenClinic = tenantID, clinicianID
+	f.seenTenant, f.seenClinic = tenantID, staffID
 	f.seenFrom, f.seenTo = from, to
 	if f.excErr != nil {
 		return nil, f.excErr
@@ -92,24 +92,24 @@ type countingBooked struct {
 	seenTo  time.Time
 }
 
-func (c *countingBooked) ListForClinician(ctx context.Context, tenantID, clinicianID string, from, to time.Time) ([]scheduling.Appointment, error) {
+func (c *countingBooked) ListForStaff(ctx context.Context, tenantID, staffID string, from, to time.Time) ([]scheduling.Appointment, error) {
 	c.calls++
 	c.seenFrm, c.seenTo = from, to
 	if c.err != nil {
 		return nil, c.err
 	}
-	return c.store.ListForClinician(ctx, tenantID, clinicianID, from, to)
+	return c.store.ListForStaff(ctx, tenantID, staffID, from, to)
 }
 
 // fixture is one Finder over a fake Hours and the memory appointment store, in
 // one invented tenant and clinic.
 type fixture struct {
-	hours       *fakeHours
-	booked      *countingBooked
-	store       *schedsvc.MemoryStore
-	finder      *slots.Finder
-	tenantID    string
-	clinicianID string
+	hours    *fakeHours
+	booked   *countingBooked
+	store    *schedsvc.MemoryStore
+	finder   *slots.Finder
+	tenantID string
+	staffID  string
 }
 
 // newFixture wires a Finder over a fake Hours carrying the given rules and
@@ -117,10 +117,10 @@ type fixture struct {
 func newFixture(t *testing.T, rules []availability.WeeklyRule, exceptions []availability.Exception) *fixture {
 	t.Helper()
 	f := &fixture{
-		hours:       &fakeHours{rules: rules, exceptions: exceptions},
-		store:       schedsvc.NewMemoryStore(),
-		tenantID:    synthID(t, "SYNTH tenant"),
-		clinicianID: synthID(t, "SYNTH clinician"),
+		hours:    &fakeHours{rules: rules, exceptions: exceptions},
+		store:    schedsvc.NewMemoryStore(),
+		tenantID: synthID(t, "SYNTH tenant"),
+		staffID:  synthID(t, "SYNTH clinician"),
 	}
 	f.booked = &countingBooked{store: f.store}
 	find, err := slots.New(f.hours, f.booked)
@@ -139,8 +139,8 @@ func (f *fixture) book(t *testing.T, seed, start string, length time.Duration, s
 	a := scheduling.Appointment{
 		ID:          synthID(t, "SYNTH Appt "+seed),
 		TenantID:    f.tenantID,
-		ClinicianID: f.clinicianID,
-		ClientRef:   synthID(t, "SYNTH Client "+seed),
+		StaffID:     f.staffID,
+		CustomerRef: synthID(t, "SYNTH Client "+seed),
 		TypeID:      synthID(t, "SYNTH Type "+seed),
 		Start:       from,
 		End:         from.Add(length),
@@ -232,7 +232,7 @@ func checkSlots(t *testing.T, got, want []availability.Interval) {
 // 50 minute length on a 60 minute step.
 func freeMonday(t *testing.T, f *fixture) []availability.Interval {
 	t.Helper()
-	got, err := f.finder.Free(context.Background(), f.tenantID, f.clinicianID, time.UTC,
+	got, err := f.finder.Free(context.Background(), f.tenantID, f.staffID, time.UTC,
 		mondayUTC, mondayUTC.AddDate(0, 0, 1), 50*time.Minute, time.Hour)
 	if err != nil {
 		t.Fatalf("Free: %v", err)
@@ -292,7 +292,7 @@ func TestFreeRefusesInvalidInputBeforeReadingAnything(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t, []availability.WeeklyRule{mondayRule}, nil)
-			got, err := f.finder.Free(context.Background(), f.tenantID, f.clinicianID, tc.loc,
+			got, err := f.finder.Free(context.Background(), f.tenantID, f.staffID, tc.loc,
 				tc.from, tc.to, tc.length, tc.step)
 			if !errors.Is(err, slots.ErrInvalid) {
 				t.Fatalf("Free = %v, want ErrInvalid", err)
@@ -312,7 +312,7 @@ func TestFreeRefusesInvalidInputBeforeReadingAnything(t *testing.T) {
 
 	t.Run("exactly 31 days is accepted", func(t *testing.T) {
 		f := newFixture(t, []availability.WeeklyRule{mondayRule}, nil)
-		got, err := f.finder.Free(context.Background(), f.tenantID, f.clinicianID, loc,
+		got, err := f.finder.Free(context.Background(), f.tenantID, f.staffID, loc,
 			from, from.Add(31*24*time.Hour), 50*time.Minute, time.Hour)
 		if err != nil {
 			t.Fatalf("Free over exactly 31 days: %v", err)
@@ -327,7 +327,7 @@ func TestFreeRefusesInvalidInputBeforeReadingAnything(t *testing.T) {
 	t.Run("MaxLength length is accepted", func(t *testing.T) {
 		allDay := availability.WeeklyRule{Weekday: time.Monday, Start: "00:00", End: "12:00"}
 		f := newFixture(t, []availability.WeeklyRule{allDay}, nil)
-		got, err := f.finder.Free(context.Background(), f.tenantID, f.clinicianID, loc,
+		got, err := f.finder.Free(context.Background(), f.tenantID, f.staffID, loc,
 			from, to, scheduling.MaxLength, time.Hour)
 		if err != nil {
 			t.Fatalf("Free with length MaxLength: %v", err)
@@ -357,7 +357,7 @@ func TestFreeMondayMorningGivesSteppedSlots(t *testing.T) {
 		t.Errorf("reads = rules %d exceptions %d booked %d, want 1 1 1",
 			f.hours.rulesCalls, f.hours.excCalls, f.booked.calls)
 	}
-	if f.hours.seenTenant != f.tenantID || f.hours.seenClinic != f.clinicianID {
+	if f.hours.seenTenant != f.tenantID || f.hours.seenClinic != f.staffID {
 		t.Error("a source was not given the tenant and clinician ids it was called with")
 	}
 	wantTo := mondayUTC.AddDate(0, 0, 1)
@@ -375,7 +375,7 @@ func TestFreeMondayMorningGivesSteppedSlots(t *testing.T) {
 
 func TestFreeThirtyMinuteStepStartsOnClockGrid(t *testing.T) {
 	f := newFixture(t, []availability.WeeklyRule{mondayRule}, nil)
-	got, err := f.finder.Free(context.Background(), f.tenantID, f.clinicianID, time.UTC,
+	got, err := f.finder.Free(context.Background(), f.tenantID, f.staffID, time.UTC,
 		mondayUTC, mondayUTC.AddDate(0, 0, 1), 50*time.Minute, 30*time.Minute)
 	if err != nil {
 		t.Fatalf("Free: %v", err)
@@ -483,7 +483,7 @@ func TestFreeExtraExceptionOnSundayAddsSlots(t *testing.T) {
 	}
 	f := newFixture(t, []availability.WeeklyRule{mondayRule}, []availability.Exception{extra})
 
-	got, err := f.finder.Free(context.Background(), f.tenantID, f.clinicianID, time.UTC,
+	got, err := f.finder.Free(context.Background(), f.tenantID, f.staffID, time.UTC,
 		sunday, sunday.AddDate(0, 0, 2), 50*time.Minute, time.Hour)
 	if err != nil {
 		t.Fatalf("Free: %v", err)
@@ -509,7 +509,7 @@ func TestFreeAcrossDaylightSavingKeepsLocalNine(t *testing.T) {
 	}
 	f := newFixture(t, []availability.WeeklyRule{mondayRule}, nil)
 
-	got, err := f.finder.Free(context.Background(), f.tenantID, f.clinicianID, loc,
+	got, err := f.finder.Free(context.Background(), f.tenantID, f.staffID, loc,
 		utc(t, "2026-10-26T00:00:00Z"), utc(t, "2026-11-03T00:00:00Z"), 50*time.Minute, time.Hour)
 	if err != nil {
 		t.Fatalf("Free: %v", err)
@@ -566,7 +566,7 @@ func TestFreeSpringForwardSkipsMissingHour(t *testing.T) {
 
 	from := time.Date(2027, time.March, 14, 0, 0, 0, 0, loc)
 	to := time.Date(2027, time.March, 15, 0, 0, 0, 0, loc)
-	got, err := f.finder.Free(context.Background(), f.tenantID, f.clinicianID, loc,
+	got, err := f.finder.Free(context.Background(), f.tenantID, f.staffID, loc,
 		from, to, 30*time.Minute, 30*time.Minute)
 	if err != nil {
 		t.Fatalf("Free: %v", err)
@@ -615,7 +615,7 @@ func TestFreeFallBackRepeatedHourHasNoDuplicateStarts(t *testing.T) {
 
 	from := time.Date(2027, time.November, 7, 0, 0, 0, 0, loc)
 	to := time.Date(2027, time.November, 8, 0, 0, 0, 0, loc)
-	got, err := f.finder.Free(context.Background(), f.tenantID, f.clinicianID, loc,
+	got, err := f.finder.Free(context.Background(), f.tenantID, f.staffID, loc,
 		from, to, 30*time.Minute, 30*time.Minute)
 	if err != nil {
 		t.Fatalf("Free: %v", err)
@@ -667,7 +667,7 @@ func TestFreeSourceErrorsCarryNoIDs(t *testing.T) {
 
 func checkSourceError(t *testing.T, f *fixture, source error, operation string) {
 	t.Helper()
-	got, err := f.finder.Free(context.Background(), f.tenantID, f.clinicianID, time.UTC,
+	got, err := f.finder.Free(context.Background(), f.tenantID, f.staffID, time.UTC,
 		mondayUTC, mondayUTC.AddDate(0, 0, 1), 50*time.Minute, time.Hour)
 	if err == nil {
 		t.Fatalf("Free returned %d slots and nil, want the source error %v", len(got), source)
@@ -684,7 +684,7 @@ func checkSourceError(t *testing.T, f *fixture, source error, operation string) 
 	if strings.Contains(err.Error(), "SYNTH Client") {
 		t.Errorf("error %q holds client data", err)
 	}
-	for _, id := range []string{f.tenantID, f.clinicianID, synthID(t, "SYNTH Appt blocked")} {
+	for _, id := range []string{f.tenantID, f.staffID, synthID(t, "SYNTH Appt blocked")} {
 		if strings.Contains(err.Error(), id) {
 			t.Errorf("error %q carries the id %s", err, id)
 		}
@@ -708,7 +708,7 @@ func TestFreeReturnsOnlyIntervals(t *testing.T) {
 		t.Errorf("Free returns %s, want %s", gotType, wantType)
 	}
 	interval := reflect.TypeOf(availability.Interval{})
-	for _, name := range []string{"ClientRef", "ID", "Name", "Status", "Ref"} {
+	for _, name := range []string{"CustomerRef", "ID", "Name", "Status", "Ref"} {
 		if _, found := interval.FieldByName(name); found {
 			t.Errorf("availability.Interval carries a %s field, which is PHI", name)
 		}
@@ -741,7 +741,7 @@ func TestFreeNothingFreeIsEmptySliceNotNil(t *testing.T) {
 
 	t.Run("the slot does not fit the open time", func(t *testing.T) {
 		f := newFixture(t, []availability.WeeklyRule{mondayRule}, nil)
-		got, err := f.finder.Free(context.Background(), f.tenantID, f.clinicianID, time.UTC,
+		got, err := f.finder.Free(context.Background(), f.tenantID, f.staffID, time.UTC,
 			mondayUTC, mondayUTC.AddDate(0, 0, 1), 4*time.Hour, time.Hour)
 		if err != nil {
 			t.Fatalf("Free: %v", err)

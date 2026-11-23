@@ -9,7 +9,7 @@ import (
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
-	"newmill-platform/internal/modules/clientrecord/clientapi"
+	"newmill-platform/internal/modules/customers/clientapi"
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/notify"
@@ -109,7 +109,7 @@ func newRig(t *testing.T, enabled bool) *rig {
 	}
 	r := &rig{
 		sched: &fakeSchedule{appts: []schedsvc.UpcomingAppt{{
-			ID: appt1, ClientRef: client1, ClinicianID: clinician, Start: start,
+			ID: appt1, CustomerRef: client1, StaffID: clinician, Start: start,
 			Status: scheduling.Booked, TimeZone: "America/Chicago",
 		}}},
 		clients: &fakeClients{},

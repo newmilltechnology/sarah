@@ -12,8 +12,8 @@ import (
 
 type zones map[string]string
 
-func (z zones) ScheduleFor(ctx context.Context, tenantID, clinicianID string) (scheduling.Schedule, bool, error) {
-	tz, ok := z[clinicianID]
+func (z zones) ScheduleFor(ctx context.Context, tenantID, staffID string) (scheduling.Schedule, bool, error) {
+	tz, ok := z[staffID]
 	return scheduling.Schedule{TimeZone: tz}, ok, nil
 }
 
@@ -30,7 +30,7 @@ func TestUpcomingForASystemJob(t *testing.T) {
 	}
 	job := authz.SystemJob{Name: "reminders"}
 	got, err := f.svc.Upcoming(ctx, job, tenantID, base, base.Add(24*time.Hour), zones{clinOwnUser: "America/Chicago"})
-	if err != nil || len(got) != 1 || got[0].ID != apptOwnID || got[0].TimeZone != "America/Chicago" || got[0].ClientRef != activeClient {
+	if err != nil || len(got) != 1 || got[0].ID != apptOwnID || got[0].TimeZone != "America/Chicago" || got[0].CustomerRef != activeClient {
 		t.Fatalf("Upcoming = %+v, %v", got, err)
 	}
 	if _, err := f.svc.Upcoming(ctx, authz.SystemJob{}, tenantID, base, base.Add(time.Hour), zones{}); !errors.Is(err, ErrInvalid) {

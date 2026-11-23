@@ -23,6 +23,94 @@ func TestFixturesAreValid(t *testing.T) {
 	if err := claimfixtures.Coverage().Validate(); err != nil {
 		t.Fatalf("coverage: %v", err)
 	}
+	if err := claimfixtures.DependentCoverage().Validate(); err != nil {
+		t.Fatalf("dependent coverage: %v", err)
+	}
+}
+
+func TestCoverageSubscriber(t *testing.T) {
+	// The block goes with the relationship: required unless self, absent on self.
+	self := claimfixtures.Coverage()
+	s := claimfixtures.Subscriber()
+	self.Subscriber = &s
+	if err := self.Validate(); err == nil || !strings.Contains(err.Error(), "field subscriber:") {
+		t.Errorf("self with subscriber: %v", err)
+	}
+	for _, rel := range []claims.Relationship{claims.RelationshipSpouse, claims.RelationshipChild, claims.RelationshipOther} {
+		c := claimfixtures.DependentCoverage()
+		c.Relationship = rel
+		if err := c.Validate(); err != nil {
+			t.Errorf("%s with subscriber: %v", rel, err)
+		}
+		c.Subscriber = nil
+		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "field subscriber:") {
+			t.Errorf("%s without subscriber: %v", rel, err)
+		}
+	}
+
+	// Optional fields may be empty.
+	min := claimfixtures.DependentCoverage()
+	min.Subscriber.Middle, min.Subscriber.Suffix, min.Subscriber.Address.Line2 = "", "", ""
+	min.Subscriber.DateOfBirth = time.Time{}
+	min.Subscriber.Address.Zip = "554010000"
+	if err := min.Validate(); err != nil {
+		t.Errorf("minimal subscriber: %v", err)
+	}
+	for _, sex := range []string{"M", "F", "U"} {
+		c := claimfixtures.DependentCoverage()
+		c.Subscriber.Sex = sex
+		if err := c.Validate(); err != nil {
+			t.Errorf("sex %s: %v", sex, err)
+		}
+	}
+
+	bad := []struct {
+		field string
+		edit  func(*claims.Subscriber)
+	}{
+		{"subscriber.family", func(s *claims.Subscriber) { s.Family = "" }},
+		{"subscriber.family", func(s *claims.Subscriber) { s.Family = "SYNTH*X" }},
+		{"subscriber.family", func(s *claims.Subscriber) { s.Family = strings.Repeat("S", 61) }},
+		{"subscriber.given", func(s *claims.Subscriber) { s.Given = "" }},
+		{"subscriber.given", func(s *claims.Subscriber) { s.Given = " RILEY" }},
+		{"subscriber.middle", func(s *claims.Subscriber) { s.Middle = "Q~" }},
+		{"subscriber.suffix", func(s *claims.Subscriber) { s.Suffix = strings.Repeat("J", 11) }},
+		{"subscriber.date_of_birth", func(s *claims.Subscriber) { s.DateOfBirth = s.DateOfBirth.Add(time.Hour) }},
+		{"subscriber.sex", func(s *claims.Subscriber) { s.Sex = "" }},
+		{"subscriber.sex", func(s *claims.Subscriber) { s.Sex = "m" }},
+		{"subscriber.sex", func(s *claims.Subscriber) { s.Sex = "X" }},
+		{"subscriber.address.line1", func(s *claims.Subscriber) { s.Address.Line1 = "" }},
+		{"subscriber.address.city", func(s *claims.Subscriber) { s.Address.City = "" }},
+		{"subscriber.address.state", func(s *claims.Subscriber) { s.Address.State = "" }},
+		{"subscriber.address.state", func(s *claims.Subscriber) { s.Address.State = "mn" }},
+		{"subscriber.address.state", func(s *claims.Subscriber) { s.Address.State = "ZZ" }},
+		{"subscriber.address.state", func(s *claims.Subscriber) { s.Address.State = "MNN" }},
+		{"subscriber.address.zip", func(s *claims.Subscriber) { s.Address.Zip = "" }},
+		{"subscriber.address.zip", func(s *claims.Subscriber) { s.Address.Zip = "5540" }},
+		{"subscriber.address.zip", func(s *claims.Subscriber) { s.Address.Zip = "55401-0000" }},
+		{"subscriber.address.zip", func(s *claims.Subscriber) { s.Address.Zip = "5540100001" }},
+		{"subscriber.address.zip", func(s *claims.Subscriber) { s.Address.Zip = "5540A" }},
+	}
+	for i, b := range bad {
+		c := claimfixtures.DependentCoverage()
+		b.edit(c.Subscriber)
+		err := c.Validate()
+		if !errors.Is(err, claims.ErrInvalid) || !strings.Contains(err.Error(), "field "+b.field+":") {
+			t.Errorf("case %d: %v, want field %s", i, err, b.field)
+		}
+		if err != nil && strings.Contains(err.Error(), "SYNTH") {
+			t.Errorf("case %d: error carries a value", i)
+		}
+	}
+
+	for _, st := range claims.USStates() {
+		if !claims.ValidState(st) {
+			t.Errorf("listed state %s refused", st)
+		}
+	}
+	if len(claims.USStates()) != 62 {
+		t.Errorf("%d state codes", len(claims.USStates()))
+	}
 }
 
 func TestNPI(t *testing.T) {

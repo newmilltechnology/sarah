@@ -65,12 +65,17 @@ func (parties) Batch(ctx context.Context, tenantID string) (x837.Batch, error) {
 }
 
 func (parties) Item(ctx context.Context, tenantID string, c claims.Claim) (x837.Item, error) {
-	return x837.Item{
+	it := x837.Item{
 		Billing:       x837.BillingProvider{OrgName: "SYNTH COUNSELING LLC", TaxID: "000000001", Address: x837.Address{Line1: "1 SYNTH WAY", City: "SYNTHVILLE", State: "MN", Zip: "55401"}},
 		RenderingName: x837.Name{Last: "SYNTHCLINICIAN", First: "ALEX"},
 		Subscriber:    x837.Person{Last: "SYNTHCLIENT", First: "JORDAN", DateOfBirth: claimfixtures.Date(1990, 1, 1), Sex: "U"},
 		Payer:         x837.Payer{Name: claimfixtures.PayerName},
-	}, nil
+	}
+	if c.Relationship != claims.RelationshipSelf {
+		// The client is the patient; the subscriber comes from the coverage.
+		it.Patient = &x837.Person{Last: "SYNTHCLIENT", First: "SAM", DateOfBirth: claimfixtures.Date(2014, 2, 3), Sex: "F"}
+	}
+	return it, nil
 }
 
 type env struct {
@@ -79,6 +84,7 @@ type env struct {
 	audit *audit.MemoryStore
 	set   *settings.Settings
 	fake  *fakech.Fake
+	rec   *recorder
 }
 
 func newEnv(t *testing.T, enabled bool, opts fakech.Options) *env {
@@ -96,11 +102,12 @@ func newEnv(t *testing.T, enabled bool, opts fakech.Options) *env {
 	store := claimstore.NewMemoryStore()
 	as := audit.NewMemoryStore()
 	fake := fakech.New(opts)
+	rec := &recorder{Fake: fake}
 	var mu sync.Mutex
 	n := 0
 	svc, err := New(Deps{
 		Store: store, Policies: policies{}, Writer: audit.NewWriter(as), Settings: set,
-		Providers: map[string]clearinghouse.Provider{claims.ClearinghouseFake: fake}, Parties: parties{},
+		Providers: map[string]clearinghouse.Provider{claims.ClearinghouseFake: rec}, Parties: parties{},
 		Now: func() time.Time { return time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC) },
 		NewID: func() (string, error) {
 			mu.Lock()
@@ -112,7 +119,7 @@ func newEnv(t *testing.T, enabled bool, opts fakech.Options) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &env{svc: svc, store: store, audit: as, set: set, fake: fake}
+	return &env{svc: svc, store: store, audit: as, set: set, fake: fake, rec: rec}
 }
 
 func actor(role authz.Role, id string) authz.Actor {

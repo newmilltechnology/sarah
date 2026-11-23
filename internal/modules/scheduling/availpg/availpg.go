@@ -92,24 +92,24 @@ func finalError(operation string, err error) error {
 
 const rulesSelectSQL = `SELECT weekday, start_time, end_time
 	FROM availability_rules
-	WHERE clinician_id = $1
+	WHERE staff_id = $1
 	  AND retired_at IS NULL
 	ORDER BY weekday, start_time`
 
 const exceptionsSelectSQL = `SELECT starts_at, ends_at, kind
 	FROM availability_exceptions
-	WHERE clinician_id = $1
+	WHERE staff_id = $1
 	  AND cancelled_at IS NULL
 	  AND ends_at > $2
 	  AND starts_at < $3
 	ORDER BY starts_at, id`
 
 const insertRuleSQL = `INSERT INTO availability_rules
-	(tenant_id, clinician_id, weekday, start_time, end_time, synthetic)
+	(tenant_id, staff_id, weekday, start_time, end_time, synthetic)
 	VALUES ($1, $2, $3, $4, $5, true)`
 
 const insertExceptionSQL = `INSERT INTO availability_exceptions
-	(tenant_id, clinician_id, starts_at, ends_at, kind, synthetic)
+	(tenant_id, staff_id, starts_at, ends_at, kind, synthetic)
 	VALUES ($1, $2, $3, $4, $5, true)`
 
 // Rules returns the clinician's non-retired weekly rules in tenantID, ordered by
@@ -117,11 +117,11 @@ const insertExceptionSQL = `INSERT INTO availability_exceptions
 // time.Weekday, where 0 is Sunday, and Start and End are "HH:MM". A tenant or
 // clinician id that is not a canonical uuid returns nil without touching the
 // database.
-func (s *Store) Rules(ctx context.Context, tenantID, clinicianID string) ([]availability.WeeklyRule, error) {
+func (s *Store) Rules(ctx context.Context, tenantID, staffID string) ([]availability.WeeklyRule, error) {
 	if _, ok := uuidBytes(tenantID); !ok {
 		return nil, nil
 	}
-	clinician, ok := uuidBytes(clinicianID)
+	clinician, ok := uuidBytes(staffID)
 	if !ok {
 		return nil, nil
 	}
@@ -165,11 +165,11 @@ func (s *Store) Rules(ctx context.Context, tenantID, clinicianID string) ([]avai
 // to is excluded. "off" maps to availability.Off, "extra" to availability.Extra,
 // and every returned time is in UTC. A tenant or clinician id that is not a
 // canonical uuid returns nil without touching the database.
-func (s *Store) Exceptions(ctx context.Context, tenantID, clinicianID string, from, to time.Time) ([]availability.Exception, error) {
+func (s *Store) Exceptions(ctx context.Context, tenantID, staffID string, from, to time.Time) ([]availability.Exception, error) {
 	if _, ok := uuidBytes(tenantID); !ok {
 		return nil, nil
 	}
-	clinician, ok := uuidBytes(clinicianID)
+	clinician, ok := uuidBytes(staffID)
 	if !ok {
 		return nil, nil
 	}
@@ -221,12 +221,12 @@ func (s *Store) Exceptions(ctx context.Context, tenantID, clinicianID string, fr
 // is not after its Start, or whose weekday is outside 0-6, before touching the
 // database. A tenant or clinician id that is not a canonical uuid is refused
 // with ErrInvalid. The row carries synthetic = true. Nothing is deleted.
-func (s *Store) AddRule(ctx context.Context, tenantID, clinicianID string, r availability.WeeklyRule) error {
+func (s *Store) AddRule(ctx context.Context, tenantID, staffID string, r availability.WeeklyRule) error {
 	tenant, ok := uuidBytes(tenantID)
 	if !ok {
 		return ErrInvalid
 	}
-	clinician, ok := uuidBytes(clinicianID)
+	clinician, ok := uuidBytes(staffID)
 	if !ok {
 		return ErrInvalid
 	}
@@ -255,12 +255,12 @@ func (s *Store) AddRule(ctx context.Context, tenantID, clinicianID string, r ava
 // Kind is neither Off nor Extra, before touching the database. A tenant or
 // clinician id that is not a canonical uuid is refused with ErrInvalid. The row
 // carries synthetic = true. Nothing is deleted.
-func (s *Store) AddException(ctx context.Context, tenantID, clinicianID string, e availability.Exception) error {
+func (s *Store) AddException(ctx context.Context, tenantID, staffID string, e availability.Exception) error {
 	tenant, ok := uuidBytes(tenantID)
 	if !ok {
 		return ErrInvalid
 	}
-	clinician, ok := uuidBytes(clinicianID)
+	clinician, ok := uuidBytes(staffID)
 	if !ok {
 		return ErrInvalid
 	}

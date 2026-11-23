@@ -25,10 +25,10 @@ import (
 	"newmill-platform/internal/identity/users"
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/ids"
-	"newmill-platform/internal/modules/clientrecord"
-	"newmill-platform/internal/modules/clientrecord/clientapi"
-	"newmill-platform/internal/modules/clientrecord/clientfixtures"
-	"newmill-platform/internal/modules/clientrecord/notes"
+	"newmill-platform/internal/modules/clinical/notes"
+	"newmill-platform/internal/modules/customers"
+	"newmill-platform/internal/modules/customers/clientapi"
+	"newmill-platform/internal/modules/customers/clientfixtures"
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/serverwire"
@@ -180,13 +180,13 @@ func seedClinic(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, loc *t
 	}
 	sessionType, _ := ids.NewUUID()
 	intakeType, _ := ids.NewUUID()
-	if err := catalog.AddAppointmentType(ctx, scheduling.AppointmentType{ID: sessionType, TenantID: clinicID, Name: "SYNTH Session", Length: 50 * time.Minute}); err != nil {
+	if err := catalog.AddBookableType(ctx, scheduling.BookableType{ID: sessionType, TenantID: clinicID, Name: "SYNTH Session", Length: 50 * time.Minute}); err != nil {
 		return "", nil, errors.New("appointment types")
 	}
-	if err := catalog.AddAppointmentType(ctx, scheduling.AppointmentType{ID: intakeType, TenantID: clinicID, Name: "SYNTH Intake", Length: 80 * time.Minute}); err != nil {
+	if err := catalog.AddBookableType(ctx, scheduling.BookableType{ID: intakeType, TenantID: clinicID, Name: "SYNTH Intake", Length: 80 * time.Minute}); err != nil {
 		return "", nil, errors.New("appointment types")
 	}
-	if err := catalog.PutSchedule(ctx, scheduling.Schedule{TenantID: clinicID, ClinicianID: clin.id, TimeZone: loc.String()}); err != nil {
+	if err := catalog.PutSchedule(ctx, scheduling.Schedule{TenantID: clinicID, StaffID: clin.id, TimeZone: loc.String()}); err != nil {
 		return "", nil, errors.New("clinician schedule")
 	}
 
@@ -223,7 +223,7 @@ func seedClinic(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, loc *t
 		apptID, _ := ids.NewUUID()
 		stamp := now.UTC()
 		if _, err := data.Schedule.Book(ctx, adminActor, scheduling.Appointment{
-			ID: apptID, TenantID: clinicID, ClinicianID: clin.id, ClientRef: clientIDs[p.client], TypeID: sessionType,
+			ID: apptID, TenantID: clinicID, StaffID: clin.id, CustomerRef: clientIDs[p.client], TypeID: sessionType,
 			Start: p.start, End: p.end, Status: scheduling.Booked, Synthetic: true, CreatedAt: stamp, UpdatedAt: stamp,
 		}); err != nil {
 			return "", nil, errors.New("book appointments")

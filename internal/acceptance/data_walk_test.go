@@ -23,7 +23,7 @@ import (
 	"newmill-platform/internal/identity/users"
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/migrate"
-	"newmill-platform/internal/modules/clientrecord/clienthttp"
+	"newmill-platform/internal/modules/customers/clienthttp"
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/server"
@@ -93,7 +93,7 @@ func TestDataWalkOverPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	typeID := newTestUUID(t)
-	if err := catalog.AddAppointmentType(ctx, scheduling.AppointmentType{ID: typeID, TenantID: tenantID, Name: "SYNTH Session", Length: 50 * time.Minute}); err != nil {
+	if err := catalog.AddBookableType(ctx, scheduling.BookableType{ID: typeID, TenantID: tenantID, Name: "SYNTH Session", Length: 50 * time.Minute}); err != nil {
 		t.Fatalf("add appointment type: %v", err)
 	}
 

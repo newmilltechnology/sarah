@@ -110,13 +110,13 @@ func insertTenant(ctx context.Context, t *testing.T, pool *pgxpool.Pool, name st
 	return id
 }
 
-func insertClinician(ctx context.Context, t *testing.T, pool *pgxpool.Pool, tenantID, clinicianID, displayName string) {
+func insertClinician(ctx context.Context, t *testing.T, pool *pgxpool.Pool, tenantID, staffID, displayName string) {
 	t.Helper()
 	err := tenancy.WithTenant(ctx, pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx,
 			`INSERT INTO users (id, tenant_id, email, display_name, role, password_hash, synthetic)
 			 VALUES ($1, $2, $3, $4, 'clinician', $5, true)`,
-			mustUUIDBytes(t, clinicianID), mustUUIDBytes(t, tenantID), displayName+"@example.invalid", displayName, "SYNTH-unusable-hash")
+			mustUUIDBytes(t, staffID), mustUUIDBytes(t, tenantID), displayName+"@example.invalid", displayName, "SYNTH-unusable-hash")
 		return err
 	})
 	if err != nil {
@@ -128,7 +128,7 @@ func insertAppointmentType(ctx context.Context, t *testing.T, pool *pgxpool.Pool
 	t.Helper()
 	err := tenancy.WithTenant(ctx, pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx,
-			`INSERT INTO appointment_types (id, tenant_id, name, length_minutes, synthetic)
+			`INSERT INTO bookable_types (id, tenant_id, name, length_minutes, synthetic)
 			 VALUES ($1, $2, $3, $4, true)`,
 			mustUUIDBytes(t, typeID), mustUUIDBytes(t, tenantID), name, lengthMinutes)
 		return err
@@ -192,13 +192,13 @@ func mustUUIDBytes(t *testing.T, s string) [16]byte {
 	return b
 }
 
-func roundTripAppointment(tenantID, clinicianID, typeID string) scheduling.Appointment {
+func roundTripAppointment(tenantID, staffID, typeID string) scheduling.Appointment {
 	start := time.Date(2026, time.November, 5, 14, 0, 0, 0, time.UTC)
 	return scheduling.Appointment{
 		ID:          newTestUUIDForFixture(),
 		TenantID:    tenantID,
-		ClinicianID: clinicianID,
-		ClientRef:   "22222222-2222-4222-8222-222222222222",
+		StaffID:     staffID,
+		CustomerRef: "22222222-2222-4222-8222-222222222222",
 		TypeID:      typeID,
 		RoomID:      "",
 		SeriesID:    "",
@@ -229,12 +229,12 @@ func newTestUUIDForFixture() string {
 	return string(out)
 }
 
-func apptAt(tenantID, clinicianID, typeID string, start time.Time, length time.Duration) scheduling.Appointment {
+func apptAt(tenantID, staffID, typeID string, start time.Time, length time.Duration) scheduling.Appointment {
 	return scheduling.Appointment{
 		ID:          newTestUUIDForFixture(),
 		TenantID:    tenantID,
-		ClinicianID: clinicianID,
-		ClientRef:   "22222222-2222-4222-8222-222222222222",
+		StaffID:     staffID,
+		CustomerRef: "22222222-2222-4222-8222-222222222222",
 		TypeID:      typeID,
 		Start:       start,
 		End:         start.Add(length),
@@ -272,11 +272,11 @@ func TestCreateGetRoundTripOverPostgres(t *testing.T) {
 	if got.TenantID != want.TenantID {
 		t.Errorf("TenantID = %q; want %q", got.TenantID, want.TenantID)
 	}
-	if got.ClinicianID != want.ClinicianID {
-		t.Errorf("ClinicianID = %q; want %q", got.ClinicianID, want.ClinicianID)
+	if got.StaffID != want.StaffID {
+		t.Errorf("StaffID = %q; want %q", got.StaffID, want.StaffID)
 	}
-	if got.ClientRef != want.ClientRef {
-		t.Errorf("ClientRef = %q; want %q", got.ClientRef, want.ClientRef)
+	if got.CustomerRef != want.CustomerRef {
+		t.Errorf("CustomerRef = %q; want %q", got.CustomerRef, want.CustomerRef)
 	}
 	if got.TypeID != want.TypeID {
 		t.Errorf("TypeID = %q; want %q", got.TypeID, want.TypeID)
@@ -357,20 +357,20 @@ func TestListForClinicianOverPostgres(t *testing.T) {
 		}
 	}
 
-	list, err := store.ListForClinician(ctx, seed.tenantA, seed.clinicianA, from, to)
+	list, err := store.ListForStaff(ctx, seed.tenantA, seed.clinicianA, from, to)
 	if err != nil {
-		t.Fatalf("ListForClinician clinician A: %v", err)
+		t.Fatalf("ListForStaff clinician A: %v", err)
 	}
 	if len(list) != 3 {
-		t.Fatalf("ListForClinician clinician A returned %d appointments; want 3", len(list))
+		t.Fatalf("ListForStaff clinician A returned %d appointments; want 3", len(list))
 	}
 	wantClinicianIDs := map[string]bool{a1.ID: true, a2.ID: true, a3.ID: true}
 	for i, appt := range list {
 		if !wantClinicianIDs[appt.ID] {
-			t.Errorf("ListForClinician clinician A includes unexpected appointment %q", appt.ID)
+			t.Errorf("ListForStaff clinician A includes unexpected appointment %q", appt.ID)
 		}
-		if appt.ClinicianID != seed.clinicianA {
-			t.Errorf("ListForClinician clinician A item %d ClinicianID = %q; want %q", i, appt.ClinicianID, seed.clinicianA)
+		if appt.StaffID != seed.clinicianA {
+			t.Errorf("ListForStaff clinician A item %d StaffID = %q; want %q", i, appt.StaffID, seed.clinicianA)
 		}
 		if i > 0 {
 			prev := list[i-1]
@@ -388,22 +388,22 @@ func TestListForClinicianOverPostgres(t *testing.T) {
 	for _, excluded := range []string{aTouchingFrom.ID, aTouchingTo.ID, b1.ID} {
 		for _, appt := range list {
 			if appt.ID == excluded {
-				t.Errorf("ListForClinician clinician A includes excluded appointment %q", excluded)
+				t.Errorf("ListForStaff clinician A includes excluded appointment %q", excluded)
 			}
 		}
 	}
 
-	listAll, err := store.ListForClinician(ctx, seed.tenantA, "", from, to)
+	listAll, err := store.ListForStaff(ctx, seed.tenantA, "", from, to)
 	if err != nil {
-		t.Fatalf("ListForClinician every clinician: %v", err)
+		t.Fatalf("ListForStaff every clinician: %v", err)
 	}
 	if len(listAll) != 4 {
-		t.Fatalf("ListForClinician every clinician returned %d appointments; want 4", len(listAll))
+		t.Fatalf("ListForStaff every clinician returned %d appointments; want 4", len(listAll))
 	}
 	included := map[string]bool{a1.ID: true, a2.ID: true, a3.ID: true, b1.ID: true}
 	for i, appt := range listAll {
 		if !included[appt.ID] {
-			t.Errorf("ListForClinician every clinician includes unexpected appointment %q", appt.ID)
+			t.Errorf("ListForStaff every clinician includes unexpected appointment %q", appt.ID)
 		}
 		if i > 0 {
 			prev := listAll[i-1]
@@ -422,7 +422,7 @@ func TestListForClinicianOverPostgres(t *testing.T) {
 		}
 	}
 	if !sawB {
-		t.Error("ListForClinician with an empty clinician id did not include clinician B's appointment")
+		t.Error("ListForStaff with an empty clinician id did not include clinician B's appointment")
 	}
 }
 

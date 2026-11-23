@@ -96,33 +96,33 @@ func finalError(operation string, err error) error {
 }
 
 const (
-	appointmentSelectSQL = `SELECT id::text, tenant_id::text, clinician_id::text,
-		client_ref::text, type_id::text, room_id::text, series_id::text,
+	appointmentSelectSQL = `SELECT id::text, tenant_id::text, staff_id::text,
+		customer_ref::text, type_id::text, room_id::text, series_id::text,
 		starts_at, ends_at, status, synthetic, created_at, updated_at
 		FROM appointments
 		WHERE id = $1 AND tenant_id = $2`
 
-	listAllSQL = `SELECT id::text, tenant_id::text, clinician_id::text,
-		client_ref::text, type_id::text, room_id::text, series_id::text,
+	listAllSQL = `SELECT id::text, tenant_id::text, staff_id::text,
+		customer_ref::text, type_id::text, room_id::text, series_id::text,
 		starts_at, ends_at, status, synthetic, created_at, updated_at
 		FROM appointments
 		WHERE tenant_id = $1 AND ends_at > $2 AND starts_at < $3
 		ORDER BY starts_at, id`
 
-	listClinicianSQL = `SELECT id::text, tenant_id::text, clinician_id::text,
-		client_ref::text, type_id::text, room_id::text, series_id::text,
+	listStaffSQL = `SELECT id::text, tenant_id::text, staff_id::text,
+		customer_ref::text, type_id::text, room_id::text, series_id::text,
 		starts_at, ends_at, status, synthetic, created_at, updated_at
 		FROM appointments
-		WHERE tenant_id = $1 AND clinician_id = $2 AND ends_at > $3 AND starts_at < $4
+		WHERE tenant_id = $1 AND staff_id = $2 AND ends_at > $3 AND starts_at < $4
 		ORDER BY starts_at, id`
 
 	insertSQL = `INSERT INTO appointments
-		(id, tenant_id, clinician_id, client_ref, type_id, room_id, series_id,
+		(id, tenant_id, staff_id, customer_ref, type_id, room_id, series_id,
 		 starts_at, ends_at, status, synthetic, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`
 
 	updateSQL = `UPDATE appointments
-		SET clinician_id = $3, client_ref = $4, type_id = $5, room_id = $6,
+		SET staff_id = $3, customer_ref = $4, type_id = $5, room_id = $6,
 			series_id = $7, starts_at = $8, ends_at = $9, status = $10,
 			updated_at = $11
 		WHERE id = $1 AND tenant_id = $2`
@@ -137,22 +137,22 @@ type rowScanner interface {
 // empty text for NULL room and series ids.
 func scanAppointment(row rowScanner) (scheduling.Appointment, error) {
 	var (
-		idText        string
-		tenantText    string
-		clinicianText string
-		clientRefText string
-		typeText      string
-		room          *string
-		series        *string
-		start         time.Time
-		end           time.Time
-		status        string
-		synthetic     bool
-		createdAt     time.Time
-		updatedAt     time.Time
+		idText          string
+		tenantText      string
+		staffText       string
+		customerRefText string
+		typeText        string
+		room            *string
+		series          *string
+		start           time.Time
+		end             time.Time
+		status          string
+		synthetic       bool
+		createdAt       time.Time
+		updatedAt       time.Time
 	)
 	if err := row.Scan(
-		&idText, &tenantText, &clinicianText, &clientRefText, &typeText,
+		&idText, &tenantText, &staffText, &customerRefText, &typeText,
 		&room, &series, &start, &end, &status, &synthetic, &createdAt, &updatedAt,
 	); err != nil {
 		return scheduling.Appointment{}, err
@@ -160,8 +160,8 @@ func scanAppointment(row rowScanner) (scheduling.Appointment, error) {
 	return scheduling.Appointment{
 		ID:          idText,
 		TenantID:    tenantText,
-		ClinicianID: clinicianText,
-		ClientRef:   clientRefText,
+		StaffID:     staffText,
+		CustomerRef: customerRefText,
 		TypeID:      typeText,
 		RoomID:      textFromNull(room),
 		SeriesID:    textFromNull(series),
@@ -219,17 +219,17 @@ func (s *Store) Get(ctx context.Context, tenantID, apptID string) (scheduling.Ap
 	return appt, found, nil
 }
 
-// ListForClinician implements schedsvc.Store. It returns appointments in the
-// tenant that overlap [from, to), for clinicianID or for every clinician when
-// clinicianID is empty, ordered by starts_at then id. A tenantID or non-empty
-// clinicianID that is not a canonical uuid returns an empty list without
+// ListForStaff implements schedsvc.Store. It returns appointments in the
+// tenant that overlap [from, to), for staffID or for every clinician when
+// staffID is empty, ordered by starts_at then id. A tenantID or non-empty
+// staffID that is not a canonical uuid returns an empty list without
 // touching the database. An empty slice, not nil, is returned for no matches.
-func (s *Store) ListForClinician(ctx context.Context, tenantID, clinicianID string, from, to time.Time) ([]scheduling.Appointment, error) {
+func (s *Store) ListForStaff(ctx context.Context, tenantID, staffID string, from, to time.Time) ([]scheduling.Appointment, error) {
 	tenant, ok := uuidBytes(tenantID)
 	if !ok {
 		return []scheduling.Appointment{}, nil
 	}
-	if clinicianID == "" {
+	if staffID == "" {
 		appts := make([]scheduling.Appointment, 0)
 		err := tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 			rows, err := tx.Query(ctx, listAllSQL, tenant, from.UTC(), to.UTC())
@@ -255,14 +255,14 @@ func (s *Store) ListForClinician(ctx context.Context, tenantID, clinicianID stri
 		return appts, nil
 	}
 
-	clinician, ok := uuidBytes(clinicianID)
+	clinician, ok := uuidBytes(staffID)
 	if !ok {
 		return []scheduling.Appointment{}, nil
 	}
 
 	appts := make([]scheduling.Appointment, 0)
 	err := tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, listClinicianSQL, tenant, clinician, from.UTC(), to.UTC())
+		rows, err := tx.Query(ctx, listStaffSQL, tenant, clinician, from.UTC(), to.UTC())
 		if err != nil {
 			return dbError("list appointments for clinician", err)
 		}
@@ -302,11 +302,11 @@ func (s *Store) Create(ctx context.Context, appt scheduling.Appointment) error {
 	if !ok {
 		return ErrInvalid
 	}
-	clinician, ok := uuidBytes(appt.ClinicianID)
+	clinician, ok := uuidBytes(appt.StaffID)
 	if !ok {
 		return ErrInvalid
 	}
-	clientRef, ok := uuidBytes(appt.ClientRef)
+	customerRef, ok := uuidBytes(appt.CustomerRef)
 	if !ok {
 		return ErrInvalid
 	}
@@ -333,7 +333,7 @@ func (s *Store) Create(ctx context.Context, appt scheduling.Appointment) error {
 
 	err := tenancy.WithTenant(ctx, s.pool, appt.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, insertSQL,
-			id, tenant, clinician, clientRef, typeID, roomArg, seriesArg,
+			id, tenant, clinician, customerRef, typeID, roomArg, seriesArg,
 			appt.Start.UTC(), appt.End.UTC(), string(appt.Status),
 			appt.Synthetic, appt.CreatedAt.UTC(), appt.UpdatedAt.UTC(),
 		)
@@ -366,11 +366,11 @@ func (s *Store) Update(ctx context.Context, appt scheduling.Appointment) error {
 	if !ok {
 		return ErrInvalid
 	}
-	clinician, ok := uuidBytes(appt.ClinicianID)
+	clinician, ok := uuidBytes(appt.StaffID)
 	if !ok {
 		return ErrInvalid
 	}
-	clientRef, ok := uuidBytes(appt.ClientRef)
+	customerRef, ok := uuidBytes(appt.CustomerRef)
 	if !ok {
 		return ErrInvalid
 	}
@@ -398,7 +398,7 @@ func (s *Store) Update(ctx context.Context, appt scheduling.Appointment) error {
 	updated := false
 	err := tenancy.WithTenant(ctx, s.pool, appt.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, updateSQL,
-			id, tenant, clinician, clientRef, typeID, roomArg, seriesArg,
+			id, tenant, clinician, customerRef, typeID, roomArg, seriesArg,
 			appt.Start.UTC(), appt.End.UTC(), string(appt.Status), appt.UpdatedAt.UTC(),
 		)
 		if err != nil {

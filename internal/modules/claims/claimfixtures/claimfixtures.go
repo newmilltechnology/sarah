@@ -91,3 +91,28 @@ func Coverage() claims.Coverage {
 		EffectiveFrom: Date(2026, 1, 1), Synthetic: true,
 	}
 }
+
+// DependentCoverageID is the id of DependentCoverage.
+const DependentCoverageID = "5e000000-0000-4000-8000-0000000000d2"
+
+// Subscriber returns the fixtures' synthetic policy holder: a parent of the
+// client, with every optional field set.
+func Subscriber() claims.Subscriber {
+	return claims.Subscriber{
+		Family: "SYNTHPARENT", Given: "RILEY", Middle: "Q", Suffix: "JR",
+		DateOfBirth: Date(1984, 7, 9), Sex: claims.SexFemale,
+		Address: claims.Address{Line1: "2 SYNTH ST", Line2: "UNIT 3", City: "SYNTHVILLE", State: "MN", Zip: "55401"},
+	}
+}
+
+// DependentCoverage returns a coverage on which the client is the
+// subscriber's child, with Subscriber set, active from 2026-01-01 with no
+// end. Its member id is the fixtures' MemberID.
+func DependentCoverage() claims.Coverage {
+	c := Coverage()
+	c.ID = DependentCoverageID
+	c.Relationship = claims.RelationshipChild
+	s := Subscriber()
+	c.Subscriber = &s
+	return c
+}

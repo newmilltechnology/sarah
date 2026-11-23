@@ -55,8 +55,8 @@ func (p *pgErrPool) Begin(ctx context.Context) (pgx.Tx, error) {
 }
 
 const (
-	tenantID    = "11111111-1111-4111-8111-111111111111"
-	clinicianID = "22222222-2222-4222-8222-222222222222"
+	tenantID = "11111111-1111-4111-8111-111111111111"
+	staffID  = "22222222-2222-4222-8222-222222222222"
 )
 
 func TestNewRejectsNilPool(t *testing.T) {
@@ -96,7 +96,7 @@ func TestAddRuleRefusesInvalidInputsWithoutPool(t *testing.T) {
 		{"end before start", availability.WeeklyRule{Weekday: time.Monday, Start: "17:00", End: "09:00"}},
 	}
 	for _, tc := range tests {
-		if err := store.AddRule(context.Background(), tenantID, clinicianID, tc.rule); !errors.Is(err, ErrInvalid) {
+		if err := store.AddRule(context.Background(), tenantID, staffID, tc.rule); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: AddRule error = %v; want ErrInvalid", tc.name, err)
 		}
 	}
@@ -113,7 +113,7 @@ func TestAddRuleRefusesNonUUIDIDsWithoutPool(t *testing.T) {
 	}
 
 	valid := availability.WeeklyRule{Weekday: time.Monday, Start: "09:00", End: "17:00"}
-	if err := store.AddRule(context.Background(), "not-a-uuid", clinicianID, valid); !errors.Is(err, ErrInvalid) {
+	if err := store.AddRule(context.Background(), "not-a-uuid", staffID, valid); !errors.Is(err, ErrInvalid) {
 		t.Errorf("AddRule(non-uuid tenant) error = %v; want ErrInvalid", err)
 	}
 	if err := store.AddRule(context.Background(), tenantID, "not-a-uuid", valid); !errors.Is(err, ErrInvalid) {
@@ -142,7 +142,7 @@ func TestAddExceptionRefusesInvalidInputsWithoutPool(t *testing.T) {
 		{"end before start", availability.Exception{Start: end, End: start, Kind: availability.Extra}},
 	}
 	for _, tc := range tests {
-		if err := store.AddException(context.Background(), tenantID, clinicianID, tc.exception); !errors.Is(err, ErrInvalid) {
+		if err := store.AddException(context.Background(), tenantID, staffID, tc.exception); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: AddException error = %v; want ErrInvalid", tc.name, err)
 		}
 	}
@@ -163,7 +163,7 @@ func TestAddExceptionRefusesNonUUIDIDsWithoutPool(t *testing.T) {
 		End:   time.Date(2026, time.November, 2, 11, 0, 0, 0, time.UTC),
 		Kind:  availability.Off,
 	}
-	if err := store.AddException(context.Background(), "not-a-uuid", clinicianID, valid); !errors.Is(err, ErrInvalid) {
+	if err := store.AddException(context.Background(), "not-a-uuid", staffID, valid); !errors.Is(err, ErrInvalid) {
 		t.Errorf("AddException(non-uuid tenant) error = %v; want ErrInvalid", err)
 	}
 	if err := store.AddException(context.Background(), tenantID, "not-a-uuid", valid); !errors.Is(err, ErrInvalid) {
@@ -181,7 +181,7 @@ func TestRulesRejectsNonUUIDWithoutPool(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 
-	rules, err := store.Rules(context.Background(), "not-a-uuid", clinicianID)
+	rules, err := store.Rules(context.Background(), "not-a-uuid", staffID)
 	if err != nil {
 		t.Errorf("Rules(non-uuid tenant) error = %v; want nil", err)
 	}
@@ -209,7 +209,7 @@ func TestExceptionsRejectsNonUUIDWithoutPool(t *testing.T) {
 
 	from := time.Date(2026, time.November, 2, 9, 0, 0, 0, time.UTC)
 	to := time.Date(2026, time.November, 2, 17, 0, 0, 0, time.UTC)
-	exceptions, err := store.Exceptions(context.Background(), "not-a-uuid", clinicianID, from, to)
+	exceptions, err := store.Exceptions(context.Background(), "not-a-uuid", staffID, from, to)
 	if err != nil {
 		t.Errorf("Exceptions(non-uuid tenant) error = %v; want nil", err)
 	}
@@ -240,7 +240,7 @@ func TestAddRuleDatabaseErrorHasSQLSTATEWithoutRowDetail(t *testing.T) {
 	}
 
 	rule := availability.WeeklyRule{Weekday: time.Monday, Start: "09:00", End: "17:00"}
-	err = store.AddRule(context.Background(), tenantID, clinicianID, rule)
+	err = store.AddRule(context.Background(), tenantID, staffID, rule)
 	if err == nil {
 		t.Fatal("AddRule returned nil for a failing transaction")
 	}

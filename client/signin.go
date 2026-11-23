@@ -10,7 +10,7 @@ import (
 
 	"newmill-platform/assets"
 	"newmill-platform/client/coreclient"
-	"newmill-platform/internal/modules/clientrecord/clientfixtures"
+	"newmill-platform/internal/modules/customers/clientfixtures"
 )
 
 type authenticator interface {

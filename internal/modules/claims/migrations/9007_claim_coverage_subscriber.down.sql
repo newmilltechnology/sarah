@@ -1,0 +1,13 @@
+ALTER TABLE claim_coverages
+    DROP CONSTRAINT claim_coverages_subscriber_check,
+    DROP COLUMN subscriber_zip,
+    DROP COLUMN subscriber_state,
+    DROP COLUMN subscriber_city,
+    DROP COLUMN subscriber_line2,
+    DROP COLUMN subscriber_line1,
+    DROP COLUMN subscriber_sex,
+    DROP COLUMN subscriber_dob,
+    DROP COLUMN subscriber_suffix,
+    DROP COLUMN subscriber_middle,
+    DROP COLUMN subscriber_given,
+    DROP COLUMN subscriber_family;

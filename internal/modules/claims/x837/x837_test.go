@@ -55,8 +55,7 @@ func dependentItem() Item {
 	it.Claim.Frequency = claims.FrequencyReplacement
 	it.Claim.OriginalRef = "SYNTHPCN0001"
 	it.Claim.Lines[1].PlaceOfService = "11"
-	it.Subscriber = Person{Last: "SYNTHPARENT", First: "RILEY", Middle: "Q",
-		Address: Address{Line1: "2 SYNTH ST", Line2: "UNIT 3", City: "SYNTHVILLE", State: "MN", Zip: "55401"}}
+	it.Subscriber = SubscriberPerson(claimfixtures.Subscriber())
 	it.Patient = &Person{Last: "SYNTHCLIENT", First: "SAM", DateOfBirth: claimfixtures.Date(2014, 2, 3), Sex: "F",
 		Address: Address{Line1: "2 SYNTH ST", City: "SYNTHVILLE", State: "MN", Zip: "55401"}}
 	it.Payer.FilingCode = "MC"
@@ -177,5 +176,42 @@ func TestRefusals(t *testing.T) {
 	}
 	if _, err := Generate(batch()); err == nil {
 		t.Error("empty batch generated")
+	}
+}
+
+// NM107 carries the suffix when it is set, on the subscriber and on the
+// patient, and is left off when it is not.
+func TestSuffixNM107(t *testing.T) {
+	it := dependentItem()
+	it.Patient.Suffix = "III"
+	out, err := Generate(batch(it))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out)
+	for _, want := range []string{"NM1*IL*1*SYNTHPARENT*RILEY*Q**JR*MI*SYNTHM0001~", "NM1*QC*1*SYNTHCLIENT*SAM***III~"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("missing %s in:\n%s", want, s)
+		}
+	}
+	it.Subscriber.Suffix, it.Patient.Suffix = "", ""
+	out, _ = Generate(batch(it))
+	s = string(out)
+	for _, want := range []string{"NM1*IL*1*SYNTHPARENT*RILEY*Q***MI*SYNTHM0001~", "NM1*QC*1*SYNTHCLIENT*SAM~"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("missing %s in:\n%s", want, s)
+		}
+	}
+}
+
+// SubscriberPerson carries every part of the coverage's block.
+func TestSubscriberPerson(t *testing.T) {
+	s := claimfixtures.Subscriber()
+	p := SubscriberPerson(s)
+	want := Person{Last: s.Family, First: s.Given, Middle: s.Middle, Suffix: s.Suffix, DateOfBirth: s.DateOfBirth,
+		Sex: s.Sex, Address: Address{Line1: s.Address.Line1, Line2: s.Address.Line2, City: s.Address.City,
+			State: s.Address.State, Zip: s.Address.Zip}}
+	if p != want {
+		t.Fatalf("SubscriberPerson = %+v", p)
 	}
 }

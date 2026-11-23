@@ -178,6 +178,8 @@ func (s *Store) PutCoverage(ctx context.Context, c claims.Coverage) error {
 	if c.EffectiveTo != nil {
 		to = *c.EffectiveTo
 	}
+	args := append([]any{c.TenantID, c.ID, c.ClientRef, c.PayerRef, c.MemberID, string(c.Relationship),
+		string(c.Priority), c.EffectiveFrom, to}, subscriberArgs(c.Subscriber)...)
 	return s.tx(ctx, c.TenantID, "put coverage", func(ctx context.Context, tx pgx.Tx) error {
 		ok, err := exists(ctx, tx, payerExistsSQL, c.TenantID, c.PayerRef)
 		if err != nil {
@@ -187,23 +189,74 @@ func (s *Store) PutCoverage(ctx context.Context, c claims.Coverage) error {
 			return claimstore.ErrNotFound
 		}
 		tag, err := tx.Exec(ctx, `UPDATE claim_coverages SET client_ref = $3, payer_ref = $4, member_id = $5,
-			relationship = $6, priority = $7, effective_from = $8, effective_to = $9, updated_at = now()
-			WHERE tenant_id = $1 AND id = $2`,
-			c.TenantID, c.ID, c.ClientRef, c.PayerRef, c.MemberID, string(c.Relationship), string(c.Priority),
-			c.EffectiveFrom, to)
+			relationship = $6, priority = $7, effective_from = $8, effective_to = $9,
+			subscriber_family = $10, subscriber_given = $11, subscriber_middle = $12, subscriber_suffix = $13,
+			subscriber_dob = $14, subscriber_sex = $15, subscriber_line1 = $16, subscriber_line2 = $17,
+			subscriber_city = $18, subscriber_state = $19, subscriber_zip = $20, updated_at = now()
+			WHERE tenant_id = $1 AND id = $2`, args...)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 1 {
 			return nil
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO claim_coverages (id, tenant_id, client_ref, payer_ref, member_id,
-			relationship, priority, effective_from, effective_to, synthetic)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, true)`,
-			c.ID, c.TenantID, c.ClientRef, c.PayerRef, c.MemberID, string(c.Relationship), string(c.Priority),
-			c.EffectiveFrom, to)
+		_, err = tx.Exec(ctx, `INSERT INTO claim_coverages (tenant_id, id, client_ref, payer_ref, member_id,
+			relationship, priority, effective_from, effective_to, `+subscriberCols+`, synthetic)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, true)`,
+			args...)
 		return err
 	})
+}
+
+// subscriberCols are the coverage table's subscriber columns, in the order
+// subscriberArgs gives their values and subscriberScan reads them.
+const subscriberCols = `subscriber_family, subscriber_given, subscriber_middle, subscriber_suffix, subscriber_dob,
+	subscriber_sex, subscriber_line1, subscriber_line2, subscriber_city, subscriber_state, subscriber_zip`
+
+// subscriberArgs returns the eleven subscriber column values: all NULL when
+// there is no subscriber, and NULL for an optional part left empty.
+func subscriberArgs(s *claims.Subscriber) []any {
+	if s == nil {
+		return make([]any, 11)
+	}
+	var dob any
+	if !s.DateOfBirth.IsZero() {
+		dob = s.DateOfBirth
+	}
+	return []any{s.Family, s.Given, nullable(s.Middle), nullable(s.Suffix), dob,
+		s.Sex, s.Address.Line1, nullable(s.Address.Line2), s.Address.City, s.Address.State, s.Address.Zip}
+}
+
+// subscriberScan holds one row's subscriber columns.
+type subscriberScan struct {
+	family, given, middle, suffix, sex, line1, line2, city, state, zip *string
+	dob                                                                *time.Time
+}
+
+func (r *subscriberScan) dest() []any {
+	return []any{&r.family, &r.given, &r.middle, &r.suffix, &r.dob,
+		&r.sex, &r.line1, &r.line2, &r.city, &r.state, &r.zip}
+}
+
+// subscriber returns the block, or nil when the row has none (the table's
+// CHECK keeps the required columns all set or all NULL).
+func (r *subscriberScan) subscriber() *claims.Subscriber {
+	if r.family == nil {
+		return nil
+	}
+	str := func(p *string) string {
+		if p == nil {
+			return ""
+		}
+		return *p
+	}
+	s := &claims.Subscriber{Family: str(r.family), Given: str(r.given), Middle: str(r.middle), Suffix: str(r.suffix),
+		Sex: str(r.sex), Address: claims.Address{Line1: str(r.line1), Line2: str(r.line2), City: str(r.city),
+			State: str(r.state), Zip: str(r.zip)}}
+	if r.dob != nil {
+		s.DateOfBirth = claims.DateOf(*r.dob)
+	}
+	return s
 }
 
 // ListCoverage implements claimstore.Store.
@@ -211,7 +264,7 @@ func (s *Store) ListCoverage(ctx context.Context, tenantID, clientRef string) ([
 	var out []claims.Coverage
 	err := s.tx(ctx, tenantID, "list coverage", func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT id::text, tenant_id::text, client_ref::text, payer_ref::text, member_id,
-			relationship, priority, effective_from, effective_to, synthetic, created_at, updated_at
+			relationship, priority, effective_from, effective_to, `+subscriberCols+`, synthetic, created_at, updated_at
 			FROM claim_coverages WHERE tenant_id = $1 AND client_ref = $2
 			ORDER BY effective_from, id`, tenantID, clientRef)
 		if err != nil {
@@ -222,10 +275,14 @@ func (s *Store) ListCoverage(ctx context.Context, tenantID, clientRef string) ([
 			var c claims.Coverage
 			var rel, pri string
 			var to *time.Time
-			if err := rows.Scan(&c.ID, &c.TenantID, &c.ClientRef, &c.PayerRef, &c.MemberID, &rel, &pri,
-				&c.EffectiveFrom, &to, &c.Synthetic, &c.CreatedAt, &c.UpdatedAt); err != nil {
+			var sub subscriberScan
+			dest := append([]any{&c.ID, &c.TenantID, &c.ClientRef, &c.PayerRef, &c.MemberID, &rel, &pri,
+				&c.EffectiveFrom, &to}, sub.dest()...)
+			dest = append(dest, &c.Synthetic, &c.CreatedAt, &c.UpdatedAt)
+			if err := rows.Scan(dest...); err != nil {
 				return err
 			}
+			c.Subscriber = sub.subscriber()
 			c.Relationship, c.Priority = claims.Relationship(rel), claims.Priority(pri)
 			c.EffectiveFrom = claims.DateOf(c.EffectiveFrom)
 			if to != nil {

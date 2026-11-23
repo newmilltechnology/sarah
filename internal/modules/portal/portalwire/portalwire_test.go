@@ -14,9 +14,9 @@ import (
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
-	"newmill-platform/internal/modules/clientrecord"
-	"newmill-platform/internal/modules/clientrecord/clientapi"
-	"newmill-platform/internal/modules/clientrecord/clientapi/clientapitest"
+	"newmill-platform/internal/modules/customers"
+	"newmill-platform/internal/modules/customers/clientapi"
+	"newmill-platform/internal/modules/customers/clientapi/clientapitest"
 	"newmill-platform/internal/modules/portal"
 	"newmill-platform/internal/modules/portal/portalfixtures"
 	"newmill-platform/internal/settings"

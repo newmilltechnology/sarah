@@ -15,7 +15,7 @@ import (
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/migrate"
-	"newmill-platform/internal/modules/clientrecord/clientfixtures"
+	"newmill-platform/internal/modules/customers/clientfixtures"
 	"newmill-platform/internal/serverwire"
 	"newmill-platform/internal/tenancy"
 	"newmill-platform/internal/testdb"

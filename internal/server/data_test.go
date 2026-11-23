@@ -14,9 +14,9 @@ import (
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/careteam"
 	"newmill-platform/internal/identity/session"
-	"newmill-platform/internal/modules/clientrecord/clienthttp"
-	"newmill-platform/internal/modules/clientrecord/clientsvc"
-	"newmill-platform/internal/modules/clientrecord/notes"
+	"newmill-platform/internal/modules/clinical/notes"
+	"newmill-platform/internal/modules/customers/clienthttp"
+	"newmill-platform/internal/modules/customers/clientsvc"
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/schedhttp"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
@@ -55,8 +55,8 @@ func (p dataPolicies) Policy(ctx context.Context, tenantID string) (authz.Policy
 
 type types struct{ id string }
 
-func (t types) AppointmentTypes(ctx context.Context, tenantID string) ([]scheduling.AppointmentType, error) {
-	return []scheduling.AppointmentType{{ID: t.id, TenantID: tenantID, Name: "SYNTH session", Length: 50 * time.Minute}}, nil
+func (t types) BookableTypes(ctx context.Context, tenantID string) ([]scheduling.BookableType, error) {
+	return []scheduling.BookableType{{ID: t.id, TenantID: tenantID, Name: "SYNTH session", Length: 50 * time.Minute}}, nil
 }
 
 const synthTypeID = "99999999-0000-4000-8000-0000000000e1"

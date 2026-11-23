@@ -11,8 +11,6 @@ import (
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/authz/pgpolicy"
 	"newmill-platform/internal/build"
-	"newmill-platform/internal/careteam"
-	"newmill-platform/internal/careteam/pgcareteam"
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/module"
 	"newmill-platform/internal/modules/claims"
@@ -23,12 +21,7 @@ import (
 	"newmill-platform/internal/modules/claims/clearinghouse/fakech"
 	claimmigrations "newmill-platform/internal/modules/claims/migrations"
 	"newmill-platform/internal/modules/claims/x837"
-	"newmill-platform/internal/modules/clientrecord/clienthttp"
-	"newmill-platform/internal/modules/clientrecord/clientpg"
-	"newmill-platform/internal/modules/clientrecord/clientsvc"
-	clientmigrations "newmill-platform/internal/modules/clientrecord/migrations"
-	"newmill-platform/internal/modules/clientrecord/notes"
-	"newmill-platform/internal/modules/clientrecord/notes/notespg"
+	"newmill-platform/internal/modules/customers/clientsvc"
 	"newmill-platform/internal/modules/estimates"
 	estmigrations "newmill-platform/internal/modules/estimates/migrations"
 	"newmill-platform/internal/modules/messaging"
@@ -45,10 +38,7 @@ import (
 	propmigrations "newmill-platform/internal/modules/property/migrations"
 	"newmill-platform/internal/modules/reporting"
 	"newmill-platform/internal/modules/reporting/reporthttp"
-	"newmill-platform/internal/modules/scheduling/catalogpg"
-	schedmigrations "newmill-platform/internal/modules/scheduling/migrations"
-	"newmill-platform/internal/modules/scheduling/schedhttp"
-	"newmill-platform/internal/modules/scheduling/schedpg"
+	"newmill-platform/internal/modules/scheduling/schedapi"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/modules/videovisits"
 	telemigrations "newmill-platform/internal/modules/videovisits/migrations"
@@ -70,8 +60,6 @@ const (
 	ServiceClients        = "clientrecord.clients"  // *clientsvc.Service
 	ServiceNotes          = "clientrecord.notes"    // *notes.Service
 	ServiceCareTeam       = "clientrecord.careteam" // *careteam.Service
-	ServiceSchedule       = "scheduling.schedule"   // *schedsvc.Service
-	ServiceApptTypes      = "scheduling.types"      // *catalogpg.Store
 	ServiceClaims         = "claims.service"        // *claimsvc.Service
 	ServiceClaimsCoverage = "claims.coverage"       // claimsvc.Filing: ClaimsWillBeFiled only
 )
@@ -82,78 +70,9 @@ func addRoutes(c *module.Context, rs []apihttp.Route) {
 	}
 }
 
-// ClientRecordModule is the client record: clients, notes and the care team.
-func ClientRecordModule() module.Module {
-	return module.Module{Name: "clientrecord", Migrations: clientmigrations.FS, Data: func(c *module.Context) error {
-		writer := audit.NewWriter(pgstore.New(c.Pool))
-		policies := pgpolicy.New(c.Pool)
-		store, err := clientpg.New(c.Pool)
-		if err != nil {
-			return errors.New("client store")
-		}
-		clients, err := clientsvc.New(store, policies, writer)
-		if err != nil {
-			return errors.New("client service")
-		}
-		noteStore, err := notespg.New(c.Pool, c.FieldKey)
-		if err != nil {
-			return errors.New("note store")
-		}
-		noteSvc, err := notes.NewService(noteStore, policies, writer, time.Now)
-		if err != nil {
-			return errors.New("note service")
-		}
-		team, err := careteam.NewService(pgcareteam.New(c.Pool), writer, "server")
-		if err != nil {
-			return errors.New("care team service")
-		}
-		for name, v := range map[string]any{ServiceClients: clients, ServiceNotes: noteSvc, ServiceCareTeam: team} {
-			if err := c.Provide(name, v); err != nil {
-				return errors.New("client record services")
-			}
-		}
-		relay := c.Deps.Relay
-		addRoutes(c, clienthttp.Routes(clienthttp.Deps{Clients: clients, Notes: noteSvc, CareTeam: team,
-			Kick: func(tenantID string) {
-				if relay != nil {
-					_, _ = relay.Run(context.Background(), tenantID)
-				}
-			}}))
-		return nil
-	}}
-}
-
-// SchedulingModule is appointments and their types.
-func SchedulingModule() module.Module {
-	return module.Module{Name: "scheduling", Requires: []string{"clientrecord"}, Migrations: schedmigrations.FS,
-		Data: func(c *module.Context) error {
-			clients, ok := module.Get[*clientsvc.Service](c, ServiceClients)
-			if !ok {
-				return errors.New("scheduling needs the client record")
-			}
-			store, err := schedpg.New(c.Pool)
-			if err != nil {
-				return errors.New("appointment store")
-			}
-			sched, err := schedsvc.New(store, pgpolicy.New(c.Pool), audit.NewWriter(pgstore.New(c.Pool)), clients, time.Now)
-			if err != nil {
-				return errors.New("schedule service")
-			}
-			catalog, err := catalogpg.New(c.Pool)
-			if err != nil {
-				return errors.New("appointment catalog")
-			}
-			if c.Provide(ServiceSchedule, sched) != nil || c.Provide(ServiceApptTypes, catalog) != nil {
-				return errors.New("scheduling services")
-			}
-			addRoutes(c, schedhttp.Routes(schedhttp.Deps{Schedule: sched, Types: catalog}))
-			return nil
-		}}
-}
-
 // ProgressNotesModule is note drafts, formats and psychotherapy notes.
 func ProgressNotesModule() module.Module {
-	return module.Module{Name: "progressnotes", Requires: []string{"clientrecord", "scheduling"},
+	return module.Module{Name: "progressnotes", Requires: []string{"customers", "scheduling"},
 		Migrations: notesmigrations.FS, Settings: progressnotes.Settings}
 }
 
@@ -224,7 +143,7 @@ func NotificationsModule() module.Module {
 // RemindersModule is appointment reminders through the notify gateway. It
 // registers its wording with the notifications module.
 func RemindersModule() module.Module {
-	return module.Module{Name: "reminders", Requires: []string{"clientrecord", "scheduling", "notifications"},
+	return module.Module{Name: "reminders", Requires: []string{"customers", "scheduling", "notifications"},
 		Settings: reminders.Settings,
 		Data: func(c *module.Context) error {
 			reg, ok := module.Get[*notify.Registry](c, ServiceNotifications)
@@ -235,7 +154,7 @@ func RemindersModule() module.Module {
 		},
 		Jobs: func(c *module.Context) []server.Job {
 			clients, _ := module.Get[*clientsvc.Service](c, ServiceClients)
-			sched, _ := module.Get[*schedsvc.Service](c, ServiceSchedule)
+			sched, _ := module.Get[*schedsvc.Service](c, schedapi.ServiceAppointments)
 			// Interfaces stay nil when a service is missing (never a typed
 			// nil), so the job is built without a Run.
 			var templates notify.Templates
@@ -261,7 +180,7 @@ func RemindersModule() module.Module {
 // Nothing yet supplies the 837 parties, so a submission fails closed with
 // claims_not_configured.
 func ClaimsModule() module.Module {
-	return module.Module{Name: "claims", Requires: []string{"clientrecord", "scheduling"}, Migrations: claimmigrations.FS,
+	return module.Module{Name: "claims", Requires: []string{"customers", "scheduling"}, Migrations: claimmigrations.FS,
 		Settings: claims.Settings, Data: func(c *module.Context) error {
 			store, err := claimspg.New(c.Pool)
 			if err != nil {
@@ -306,10 +225,10 @@ func TelehealthModule() module.Module {
 
 // EstimatesModule is Good Faith Estimates and superbills.
 func EstimatesModule() module.Module {
-	return module.Module{Name: "estimates", Requires: []string{"clientrecord", "scheduling"}, Migrations: estmigrations.FS,
+	return module.Module{Name: "estimates", Requires: []string{"customers", "scheduling"}, Migrations: estmigrations.FS,
 		Settings: estimates.Settings, Data: func(c *module.Context) error {
 			clients, ok1 := module.Get[*clientsvc.Service](c, ServiceClients)
-			sched, ok2 := module.Get[*schedsvc.Service](c, ServiceSchedule)
+			sched, ok2 := module.Get[*schedsvc.Service](c, schedapi.ServiceAppointments)
 			if !ok1 || !ok2 {
 				return errors.New("estimates needs the client record and scheduling")
 			}
@@ -337,7 +256,7 @@ func EstimatesModule() module.Module {
 // listener, off unless NEWMILL_PORTAL_ADDR is set, has no registry hook:
 // cmd/server readies it through Wired.Portal.
 func PortalModule() module.Module {
-	return module.Module{Name: "portal", Requires: []string{"clientrecord", "scheduling"}, Migrations: portalmigrations.FS, Settings: portal.Settings}
+	return module.Module{Name: "portal", Requires: []string{"customers", "scheduling"}, Migrations: portalmigrations.FS, Settings: portal.Settings}
 }
 
 // PropertyModule is property management.
@@ -365,7 +284,7 @@ func PropertyModule() module.Module {
 // MessagingModule is secure messaging between staff and customers, a
 // neutral base module (its hooks are in messaging.go).
 func MessagingModule() module.Module {
-	return module.Module{Name: messaging.Name, Requires: []string{"clientrecord", "notifications"}, Migrations: msgmigrations.FS,
+	return module.Module{Name: messaging.Name, Requires: []string{"customers", "notifications"}, Migrations: msgmigrations.FS,
 		Settings: messaging.Settings, Data: messagingData, Jobs: messagingJobs}
 }
 
@@ -408,8 +327,10 @@ func ReportingModule() module.Module {
 func All() []module.Module {
 	return []module.Module{
 		ReportingModule(),
-		ClientRecordModule(),
+		CustomersModule(),
+		DocumentsModule(),
 		SchedulingModule(),
+		ClinicalModule(),
 		ProgressNotesModule(),
 		PaymentsModule(),
 		NotificationsModule(),

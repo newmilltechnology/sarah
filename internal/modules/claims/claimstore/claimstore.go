@@ -185,12 +185,22 @@ func (m *MemoryStore) PutCoverage(ctx context.Context, c claims.Coverage) error 
 	if _, ok := m.payers[key{c.TenantID, c.PayerRef}]; !ok {
 		return ErrNotFound
 	}
+	m.coverages[key{c.TenantID, c.ID}] = copyCoverage(c)
+	return nil
+}
+
+// copyCoverage returns c with its pointers copied, so neither the caller nor
+// the store can change the other's value.
+func copyCoverage(c claims.Coverage) claims.Coverage {
 	if c.EffectiveTo != nil {
 		to := *c.EffectiveTo
 		c.EffectiveTo = &to
 	}
-	m.coverages[key{c.TenantID, c.ID}] = c
-	return nil
+	if c.Subscriber != nil {
+		s := *c.Subscriber
+		c.Subscriber = &s
+	}
+	return c
 }
 
 // ListCoverage implements Store.
@@ -200,11 +210,7 @@ func (m *MemoryStore) ListCoverage(ctx context.Context, tenantID, clientRef stri
 	var out []claims.Coverage
 	for k, c := range m.coverages {
 		if k.tenant == tenantID && c.ClientRef == clientRef {
-			if c.EffectiveTo != nil {
-				to := *c.EffectiveTo
-				c.EffectiveTo = &to
-			}
-			out = append(out, c)
+			out = append(out, copyCoverage(c))
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {

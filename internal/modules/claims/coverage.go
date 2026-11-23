@@ -37,9 +37,36 @@ type Coverage struct {
 	Priority      Priority
 	EffectiveFrom time.Time  // date only
 	EffectiveTo   *time.Time // date only, nil when open-ended
-	Synthetic     bool
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	// Subscriber is the policy holder when the client is not: required when
+	// Relationship is not self, and nil when it is.
+	Subscriber *Subscriber
+	Synthetic  bool
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+// The sex values a subscriber may carry, as the 837's DMG03 writes them.
+const (
+	SexMale    = "M"
+	SexFemale  = "F"
+	SexUnknown = "U"
+)
+
+// Address is a US street address. State is a two-letter USPS code; Zip is
+// five or nine digits, with no hyphen.
+type Address struct {
+	Line1, Line2, City, State, Zip string
+}
+
+// Subscriber is the insurance policy holder when that person is not the
+// client (a parent, a spouse). The Client Record module does not hold this
+// person; the coverage does. Every field is P1.
+type Subscriber struct {
+	Family, Given, Middle string
+	Suffix                string    // optional, such as "JR"
+	DateOfBirth           time.Time // date only; zero when not given
+	Sex                   string    // SexMale, SexFemale or SexUnknown
+	Address               Address
 }
 
 // ActiveOn reports whether the coverage is in effect on the calendar day of

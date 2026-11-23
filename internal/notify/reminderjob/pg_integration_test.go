@@ -10,7 +10,7 @@ import (
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
-	"newmill-platform/internal/modules/clientrecord/clientsvc"
+	"newmill-platform/internal/modules/customers/clientsvc"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/notify"
 	"newmill-platform/internal/notify/pgnotify"

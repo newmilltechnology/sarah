@@ -29,8 +29,8 @@ func newAppt(id, tenant, clinician string, status scheduling.Status, n int) sche
 	return scheduling.Appointment{
 		ID:          id,
 		TenantID:    tenant,
-		ClinicianID: clinician,
-		ClientRef:   "SYNTH-CLIENT-" + id,
+		StaffID:     clinician,
+		CustomerRef: "SYNTH-CLIENT-" + id,
 		Start:       start,
 		End:         start.Add(time.Hour),
 		Status:      status,
@@ -132,29 +132,29 @@ func TestCanEmptyTenant(t *testing.T) {
 
 func TestCanClinicianNeedsBothIDs(t *testing.T) {
 	// A clinician whose UserID is empty may not act, even on an appointment
-	// whose ClinicianID is also empty: both ids must be non-empty to match.
+	// whose StaffID is also empty: both ids must be non-empty to match.
 	clin := authz.Actor{TenantID: tenantA, UserID: "", Role: authz.RoleClinician}
 	blankClinician := newAppt("SYNTH-APPT-BLANK", tenantA, "", scheduling.Booked, 0)
 	if Can(clin, View, blankClinician) {
-		t.Error("clinician with empty UserID allowed on an appointment with empty ClinicianID")
+		t.Error("clinician with empty UserID allowed on an appointment with empty StaffID")
 	}
 	// A clinician with a real UserID may not act on an appointment with an
-	// empty ClinicianID.
+	// empty StaffID.
 	named := authz.Actor{TenantID: tenantA, UserID: self, Role: authz.RoleClinician}
 	if Can(named, View, blankClinician) {
-		t.Error("clinician allowed on an appointment with an empty ClinicianID")
+		t.Error("clinician allowed on an appointment with an empty StaffID")
 	}
 }
 
 func TestCanAdminAndFrontDeskIgnoreClinicianID(t *testing.T) {
 	// admin and front_desk act on any appointment of their tenant, whatever the
-	// ClinicianID holds and even with an empty ClinicianID.
+	// StaffID holds and even with an empty StaffID.
 	appt := newAppt("SYNTH-APPT-ANY", tenantA, "", scheduling.Booked, 0)
 	for _, role := range []authz.Role{authz.RoleAdmin, authz.RoleFrontDesk} {
 		actor := authz.Actor{TenantID: tenantA, UserID: self, Role: role}
 		for _, action := range actions {
 			if !Can(actor, action, appt) {
-				t.Errorf("%s denied %q on a tenant appointment with an empty ClinicianID", role, action)
+				t.Errorf("%s denied %q on a tenant appointment with an empty StaffID", role, action)
 			}
 		}
 	}
@@ -232,7 +232,7 @@ func ids(appts []scheduling.Appointment) []string {
 }
 
 func blockOf(a scheduling.Appointment) BusyBlock {
-	return BusyBlock{ClinicianID: a.ClinicianID, Start: a.Start, End: a.End}
+	return BusyBlock{StaffID: a.StaffID, Start: a.Start, End: a.End}
 }
 
 func TestViewForKnownRoles(t *testing.T) {
@@ -300,7 +300,7 @@ func TestViewForBusyBlockCarriesAppointmentFields(t *testing.T) {
 	if len(busy) != 1 {
 		t.Fatalf("busy has %d blocks, want 1", len(busy))
 	}
-	want := BusyBlock{ClinicianID: colleague, Start: a.Start, End: a.End}
+	want := BusyBlock{StaffID: colleague, Start: a.Start, End: a.End}
 	if busy[0] != want {
 		t.Errorf("busy block = %+v, want %+v", busy[0], want)
 	}
@@ -361,7 +361,7 @@ func TestBusyBlockHasExactlyThreeFields(t *testing.T) {
 		name string
 		typ  reflect.Type
 	}{
-		{"ClinicianID", reflect.TypeOf("")},
+		{"StaffID", reflect.TypeOf("")},
 		{"Start", reflect.TypeOf(time.Time{})},
 		{"End", reflect.TypeOf(time.Time{})},
 	}

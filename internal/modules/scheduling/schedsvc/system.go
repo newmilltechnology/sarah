@@ -8,24 +8,16 @@ import (
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/ids"
 	"newmill-platform/internal/modules/scheduling"
+	"newmill-platform/internal/modules/scheduling/schedapi"
 	"newmill-platform/internal/phiguard"
 )
 
-// Zones gives a clinician's schedule, for its time zone (catalogpg.Store).
-type Zones interface {
-	ScheduleFor(ctx context.Context, tenantID, clinicianID string) (scheduling.Schedule, bool, error)
-}
-
-// UpcomingAppt is one appointment a system job may act on: ids, start,
-// status and the clinician's time zone. No client detail.
-type UpcomingAppt struct {
-	ID          string
-	ClientRef   string
-	ClinicianID string
-	Start       time.Time
-	Status      scheduling.Status
-	TimeZone    string // IANA; "UTC" when the clinician has no schedule
-}
+// Zones and UpcomingAppt are schedapi's, named here for the callers that
+// knew them as schedsvc's.
+type (
+	Zones        = schedapi.Zones
+	UpcomingAppt = schedapi.UpcomingAppt
+)
 
 // Upcoming returns, to a system job (the reminder run), the booked and
 // confirmed appointments of the clinic starting in [from, to), at most
@@ -47,7 +39,7 @@ func (s *Service) Upcoming(ctx context.Context, job authz.SystemJob, tenantID st
 		_ = record(outcomeDenied)
 		return nil, ErrInvalid
 	}
-	appts, err := s.store.ListForClinician(ctx, tenantID, "", from, to)
+	appts, err := s.store.ListForStaff(ctx, tenantID, "", from, to)
 	if err != nil {
 		_ = record(outcomeError)
 		return nil, &phiguard.ClientError{Code: phiguard.ErrInternal}
@@ -61,15 +53,15 @@ func (s *Service) Upcoming(ctx context.Context, job authz.SystemJob, tenantID st
 		if a.Start.Before(from) || !a.Start.Before(to) {
 			continue
 		}
-		zone, ok := tz[a.ClinicianID]
+		zone, ok := tz[a.StaffID]
 		if !ok {
 			zone = "UTC"
-			if sched, found, err := zones.ScheduleFor(ctx, tenantID, a.ClinicianID); err == nil && found && sched.TimeZone != "" {
+			if sched, found, err := zones.ScheduleFor(ctx, tenantID, a.StaffID); err == nil && found && sched.TimeZone != "" {
 				zone = sched.TimeZone
 			}
-			tz[a.ClinicianID] = zone
+			tz[a.StaffID] = zone
 		}
-		out = append(out, UpcomingAppt{ID: a.ID, ClientRef: a.ClientRef, ClinicianID: a.ClinicianID, Start: a.Start, Status: a.Status, TimeZone: zone})
+		out = append(out, UpcomingAppt{ID: a.ID, CustomerRef: a.CustomerRef, StaffID: a.StaffID, Start: a.Start, Status: a.Status, TimeZone: zone})
 	}
 	if err := record(outcomeAllowed); err != nil {
 		return nil, err

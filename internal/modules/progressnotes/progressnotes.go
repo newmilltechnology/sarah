@@ -4,7 +4,7 @@
 // It owns two kinds of note. Progress notes are clinical PHI (phiguard.P2):
 // the chart's session notes, kept by the Client Record module in client_notes
 // (migrations 1004 and 1005), which stays insert-only. This module adds
-// drafts in its own table, progress_note_drafts (migration 3002), a sign step
+// drafts in its own table, progress_note_drafts (migration 19002), a sign step
 // that inserts the final note into client_notes, note formats and a link to
 // an appointment. A signed note is final, in Go and in the database; a
 // correction is an addendum.

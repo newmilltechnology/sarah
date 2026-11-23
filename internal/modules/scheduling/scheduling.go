@@ -3,7 +3,7 @@
 // the appointments themselves.
 //
 // Privacy: this package never stores a client name, a contact detail or
-// clinical text. A client is referred to only by Appointment.ClientRef, the id
+// clinical text. A client is referred to only by Appointment.CustomerRef, the id
 // of the client record, which lives in another package. Nothing here holds
 // free text about a person.
 //
@@ -21,15 +21,15 @@ import "time"
 // time zone name, such as "America/New_York"; appointment times themselves are
 // still stored in UTC.
 type Schedule struct {
-	ID          string // uuid
-	TenantID    string // uuid
-	ClinicianID string // uuid
-	TimeZone    string // IANA name
+	ID       string // uuid
+	TenantID string // uuid
+	StaffID  string // uuid
+	TimeZone string // IANA name
 }
 
-// AppointmentType is a kind of appointment a tenant offers, such as an
+// BookableType is a kind of appointment a tenant offers, such as an
 // intake or a follow-up, with how long it takes.
-type AppointmentType struct {
+type BookableType struct {
 	ID       string // uuid
 	TenantID string // uuid
 	Name     string
@@ -38,14 +38,14 @@ type AppointmentType struct {
 
 // Appointment is one booked slot on a clinician's schedule.
 //
-// ClientRef is the id of the client record and nothing else: no client name,
+// CustomerRef is the id of the client record and nothing else: no client name,
 // no contact detail and no clinical text is ever stored on an Appointment or
 // anywhere else in this package.
 type Appointment struct {
 	ID          string // uuid
 	TenantID    string // uuid
-	ClinicianID string // uuid
-	ClientRef   string // uuid of the client record, never client details
+	StaffID     string // uuid
+	CustomerRef string // uuid of the client record, never client details
 	TypeID      string // uuid of the AppointmentType
 	RoomID      string // uuid, may be empty when no room is assigned
 	SeriesID    string // uuid, may be empty when the appointment is not part of a series

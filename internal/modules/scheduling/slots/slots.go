@@ -48,14 +48,14 @@ const maxRange = 31 * 24 * time.Hour
 // Hours supplies one clinician's opening hours. The Scheduling module's
 // availability stores satisfy it, in PostgreSQL and in memory.
 type Hours interface {
-	Rules(ctx context.Context, tenantID, clinicianID string) ([]availability.WeeklyRule, error)
-	Exceptions(ctx context.Context, tenantID, clinicianID string, from, to time.Time) ([]availability.Exception, error)
+	Rules(ctx context.Context, tenantID, staffID string) ([]availability.WeeklyRule, error)
+	Exceptions(ctx context.Context, tenantID, staffID string, from, to time.Time) ([]availability.Exception, error)
 }
 
 // Booked supplies one clinician's booked appointments. The Scheduling module's
 // appointment stores satisfy it, in PostgreSQL and in memory.
 type Booked interface {
-	ListForClinician(ctx context.Context, tenantID, clinicianID string, from, to time.Time) ([]scheduling.Appointment, error)
+	ListForStaff(ctx context.Context, tenantID, staffID string, from, to time.Time) ([]scheduling.Appointment, error)
 }
 
 // Errors of this package. Each carries a field name or an operation name and
@@ -117,22 +117,22 @@ func New(hours Hours, booked Booked) (*Finder, error) {
 // that source's error: no tenant id, clinician id, appointment id or other row
 // data is added. A rule availability cannot read is returned as it stands,
 // since its message names a rule index and no value.
-func (f *Finder) Free(ctx context.Context, tenantID, clinicianID string, loc *time.Location,
+func (f *Finder) Free(ctx context.Context, tenantID, staffID string, loc *time.Location,
 	from, to time.Time, length, step time.Duration) ([]availability.Interval, error) {
 
 	if err := validate(loc, from, to, length, step); err != nil {
 		return nil, err
 	}
 
-	rules, err := f.hours.Rules(ctx, tenantID, clinicianID)
+	rules, err := f.hours.Rules(ctx, tenantID, staffID)
 	if err != nil {
 		return nil, fmt.Errorf("slots: read opening hours: %w", err)
 	}
-	exceptions, err := f.hours.Exceptions(ctx, tenantID, clinicianID, from, to)
+	exceptions, err := f.hours.Exceptions(ctx, tenantID, staffID, from, to)
 	if err != nil {
 		return nil, fmt.Errorf("slots: read opening-hour exceptions: %w", err)
 	}
-	appointments, err := f.booked.ListForClinician(ctx, tenantID, clinicianID, from, to)
+	appointments, err := f.booked.ListForStaff(ctx, tenantID, staffID, from, to)
 	if err != nil {
 		return nil, fmt.Errorf("slots: read booked appointments: %w", err)
 	}

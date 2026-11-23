@@ -83,7 +83,9 @@ const (
 // provider's name, and the subscriber's and patient's names, addresses and
 // dates of birth. Those are P1 PHI held elsewhere (the clinic profile, the
 // Client Record module); they are used for one call and never stored or
-// logged here. Control numbers must not repeat for a clinic.
+// logged here. Control numbers must not repeat for a clinic. When the client
+// is not the subscriber, Submit replaces Item's Subscriber with the coverage's
+// Subscriber block (see subscriberFor); Parties still supplies the patient.
 type Parties interface {
 	Batch(ctx context.Context, tenantID string) (x837.Batch, error)
 	Item(ctx context.Context, tenantID string, c claims.Claim) (x837.Item, error)
@@ -508,6 +510,14 @@ func (s *Service) Submit(ctx context.Context, tenantID string, actor authz.Actor
 			return "", s.partiesErr(ctx, tenantID, actor, err)
 		}
 		it.Claim = c
+		if c.Relationship != claims.RelationshipSelf {
+			sub, err := s.subscriberFor(ctx, tenantID, c)
+			if err != nil {
+				_ = s.record(ctx, tenantID, actor, claims.EventClaimSubmitted, objBatch, "", guard.OutcomeError)
+				return "", err
+			}
+			it.Subscriber = x837.SubscriberPerson(sub)
+		}
 		batch.Items = append(batch.Items, it)
 	}
 	data, err := x837.Generate(batch)
@@ -533,6 +543,32 @@ func (s *Service) Submit(ctx context.Context, tenantID string, actor authz.Actor
 		}
 	}
 	return sub, nil
+}
+
+// subscriberFor returns the policy holder for a claim whose patient is not
+// the subscriber: the Subscriber block of the client's coverage with the
+// claim's payer, member id and relationship that is active on the claim's
+// earliest service date. The Client Record module does not hold this person;
+// the coverage does, so the 837's subscriber loop takes it from there and
+// never from Parties. No such coverage makes the claim invalid to submit.
+func (s *Service) subscriberFor(ctx context.Context, tenantID string, c claims.Claim) (claims.Subscriber, error) {
+	list, err := s.d.Store.ListCoverage(ctx, tenantID, c.ClientRef)
+	if err != nil {
+		return claims.Subscriber{}, ErrInternal
+	}
+	day := c.Lines[0].ServiceDate
+	for _, l := range c.Lines[1:] {
+		if l.ServiceDate.Before(day) {
+			day = l.ServiceDate
+		}
+	}
+	for _, cov := range list {
+		if cov.PayerRef == c.PayerRef && cov.MemberID == c.MemberID && cov.Relationship == c.Relationship &&
+			cov.Subscriber != nil && cov.ActiveOn(day) {
+			return *cov.Subscriber, nil
+		}
+	}
+	return claims.Subscriber{}, ErrInvalid
 }
 
 // PollResult counts what Poll applied.
