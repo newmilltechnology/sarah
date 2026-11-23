@@ -20,6 +20,12 @@ type messagingFake struct {
 	status  string
 	reads   []int
 	sendErr error
+	unread  int
+	unErr   error
+}
+
+func (m *messagingFake) UnreadConversations(ctx context.Context) (int, error) {
+	return m.unread, m.unErr
 }
 
 func (m *messagingFake) conv() coreclient.Conversation {
@@ -175,5 +181,27 @@ func TestMessagesNotInPropertyBuild(t *testing.T) {
 		if k == "messages" {
 			t.Fatal("property build shows messages")
 		}
+	}
+}
+
+func TestMessagesNavBadge(t *testing.T) {
+	h, m := signedInMessaging(t, "front_desk")
+	m.unread = 3
+	body := send(h, http.MethodGet, "/messages", nil).Body.String()
+	if !strings.Contains(body, `Messages <span class="badge">3</span>`) {
+		t.Fatal("no unread badge")
+	}
+	m.unread = 0
+	if body := send(h, http.MethodGet, "/messages", nil).Body.String(); strings.Contains(body, `Messages <span class="badge">`) {
+		t.Fatal("badge shown at zero")
+	}
+	m.unread, m.unErr = 5, &coreclient.APIError{Status: 404}
+	if body := send(h, http.MethodGet, "/messages", nil).Body.String(); strings.Contains(body, `Messages <span class="badge">`) {
+		t.Fatal("badge shown on an error")
+	}
+	// A server without messaging shows no count.
+	hp, _ := signedIn(t, "admin")
+	if body := send(hp, http.MethodGet, "/", nil).Body.String(); strings.Contains(body, `Messages <span class="badge">`) {
+		t.Fatal("badge without messaging")
 	}
 }

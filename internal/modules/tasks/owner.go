@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sort"
+	"strings"
 	"sync"
 
 	"newmill-platform/internal/authz"
@@ -27,6 +28,9 @@ type Owner struct {
 	// Type is "customer" for a base module, or module-prefixed:
 	// "property.unit".
 	Type string
+	// Label is the owner's name as staff see it ("Maintenance request");
+	// up to 60 characters, and the type itself when empty.
+	Label string
 	// Class is the data class of items on this owner: P0 to P2. P3 records
 	// (psychotherapy notes) take no work items.
 	Class phiguard.Class
@@ -89,7 +93,8 @@ func NewRegistry() *Registry { return &Registry{owners: map[string]Owner{}} }
 // AddOwner registers o. A malformed owner, a duplicate type or a frozen
 // registry is an error, which fails start-up.
 func (r *Registry) AddOwner(o Owner) error {
-	if !ValidOwnerType(o.Type) || o.Class < phiguard.P0 || o.Class > phiguard.P2 || o.Exists == nil || o.MayRead == nil || o.MayWrite == nil {
+	if !ValidOwnerType(o.Type) || o.Class < phiguard.P0 || o.Class > phiguard.P2 || o.Exists == nil || o.MayRead == nil || o.MayWrite == nil ||
+		(o.Label != "" && !text(o.Label, 1, 60)) {
 		return ErrBadOwner
 	}
 	seen := map[string]bool{}
@@ -143,5 +148,35 @@ func (r *Registry) Categories() []string {
 		}
 	}
 	sort.Strings(out)
+	return out
+}
+
+// OwnerInfo is what staff are told of a registered owner type: no rules,
+// no records.
+type OwnerInfo struct {
+	Type       string
+	Label      string
+	Categories []string
+	Approval   bool
+}
+
+// Infos is every registered owner type, sorted by label, ignoring case.
+func (r *Registry) Infos() []OwnerInfo {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]OwnerInfo, 0, len(r.owners))
+	for _, o := range r.owners {
+		label := o.Label
+		if label == "" {
+			label = o.Type
+		}
+		out = append(out, OwnerInfo{Type: o.Type, Label: label, Categories: append([]string(nil), o.Categories...), Approval: o.Approval})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if a, b := strings.ToLower(out[i].Label), strings.ToLower(out[j].Label); a != b {
+			return a < b
+		}
+		return out[i].Type < out[j].Type
+	})
 	return out
 }

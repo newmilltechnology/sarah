@@ -133,3 +133,14 @@ func (s *Service) VendorMembers(ctx context.Context, a authz.Actor, vendorID str
 	}
 	return out, s.record(ctx, a, st.action, st.objType, vendorID, OutcomeAllowed)
 }
+
+// OwnerTypes is the owner types this build registers, for staff pages to
+// offer. It is the build's configuration, not records, so an allowed call
+// is not audited; a refused one is, by the guard.
+func (s *Service) OwnerTypes(ctx context.Context, a authz.Actor) ([]tasks.OwnerInfo, error) {
+	st := step{action: ActionItemRead, objType: ObjectItem, class: phiguard.P0, act: authz.ActionRead, hidden: true}
+	if err := s.allow(ctx, a, st); err != nil {
+		return nil, err
+	}
+	return s.owners.Infos(), nil
+}

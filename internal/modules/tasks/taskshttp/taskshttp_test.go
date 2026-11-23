@@ -158,3 +158,16 @@ func TestRoutesEndToEnd(t *testing.T) {
 		t.Fatalf("vendors %+v", vs)
 	}
 }
+
+func TestOwnersRoute(t *testing.T) {
+	m := mux(t)
+	var out struct {
+		Owners []OwnerJSON `json:"owners"`
+	}
+	do(t, m, "desk", http.MethodGet, "/v1/tasks/owners", nil, http.StatusOK, &out)
+	if len(out.Owners) != 1 || out.Owners[0].Type != "property.unit" || out.Owners[0].Label != "property.unit" ||
+		!out.Owners[0].Approval || len(out.Owners[0].Categories) != 1 {
+		t.Fatalf("owners %+v", out.Owners)
+	}
+	do(t, m, "tech", http.MethodGet, "/v1/tasks/owners", nil, http.StatusNotFound, nil)
+}
