@@ -8,6 +8,8 @@ import (
 
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/modules/scheduling"
+	"newmill-platform/internal/modules/scheduling/access"
+	"newmill-platform/internal/modules/scheduling/schedapi"
 )
 
 func TestListShowsWhatEachRoleMaySee(t *testing.T) {
@@ -51,5 +53,29 @@ func TestListShowsWhatEachRoleMaySee(t *testing.T) {
 		if e.Action != auditActionList || e.ObjectID == activeClient {
 			t.Errorf("list audited as %+v", e)
 		}
+	}
+}
+
+func TestListLayerRuleShowsMoreInFull(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t, base)
+	other := newAppt(apptColleagueID, clinOtherUser, activeClient, base.Add(time.Hour), scheduling.Booked, "")
+	if err := f.store.Put(other); err != nil {
+		t.Fatal(err)
+	}
+	from, to := base.Add(-time.Hour), base.Add(5*time.Hour)
+	layer := schedapi.NewLayer()
+	if err := layer.RegisterAccessRule(func(a authz.Actor, act access.Action, appt scheduling.Appointment) bool {
+		return act == access.View && a.UserID == clinOwnUser && appt.ID == apptColleagueID
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.UseLayer(layer)
+	full, busy, err := f.svc.List(ctx, actor(authz.RoleClinician, clinOwnUser), ListAll, from, to)
+	if err != nil || len(full) != 1 || full[0].ID != apptColleagueID || len(busy) != 0 {
+		t.Fatalf("clinician List with a layer rule = %v, %v, %v; want the colleague's in full", full, busy, err)
+	}
+	if _, _, err := f.svc.List(ctx, disabledActor(authz.RoleClinician, clinOwnUser), ListAll, from, to); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("disabled clinician with a layer rule = %v; want ErrNotFound", err)
 	}
 }

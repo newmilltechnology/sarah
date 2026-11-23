@@ -5,9 +5,9 @@ import "newmill-platform/internal/phiguard"
 // Field name prefixes used with phiguard. Each registered name is the prefix
 // for its type plus the field name in snake_case.
 const (
-	appointmentPrefix     = "scheduling.appointment."
-	schedulePrefix        = "scheduling.schedule."
-	appointmentTypePrefix = "scheduling.appointment_type."
+	appointmentPrefix  = "scheduling.appointment."
+	schedulePrefix     = "scheduling.schedule."
+	bookableTypePrefix = "scheduling.bookable_type."
 )
 
 // appointmentFields are the fields of Appointment, in declaration order. Every
@@ -15,8 +15,8 @@ const (
 var appointmentFields = []string{
 	"id",
 	"tenant_id",
-	"clinician_id",
-	"client_ref",
+	"staff_id",
+	"customer_ref",
 	"type_id",
 	"room_id",
 	"series_id",
@@ -32,13 +32,13 @@ var appointmentFields = []string{
 var scheduleFields = []string{
 	"id",
 	"tenant_id",
-	"clinician_id",
+	"staff_id",
 	"time_zone",
 }
 
-// appointmentTypeFields are the fields of AppointmentType, in declaration
+// bookableTypeFields are the fields of AppointmentType, in declaration
 // order. An appointment type is tenant configuration, not PHI.
-var appointmentTypeFields = []string{
+var bookableTypeFields = []string{
 	"id",
 	"tenant_id",
 	"name",
@@ -49,15 +49,15 @@ var appointmentTypeFields = []string{
 // fields first, then the schedule fields, then the appointment type fields. The
 // caller gets a fresh slice and may modify it freely.
 func FieldNames() []string {
-	names := make([]string, 0, len(appointmentFields)+len(scheduleFields)+len(appointmentTypeFields))
+	names := make([]string, 0, len(appointmentFields)+len(scheduleFields)+len(bookableTypeFields))
 	for _, f := range appointmentFields {
 		names = append(names, appointmentPrefix+f)
 	}
 	for _, f := range scheduleFields {
 		names = append(names, schedulePrefix+f)
 	}
-	for _, f := range appointmentTypeFields {
-		names = append(names, appointmentTypePrefix+f)
+	for _, f := range bookableTypeFields {
+		names = append(names, bookableTypePrefix+f)
 	}
 	return names
 }
@@ -73,7 +73,7 @@ func RegisterFields() {
 	for _, f := range scheduleFields {
 		phiguard.Register(schedulePrefix+f, phiguard.P0)
 	}
-	for _, f := range appointmentTypeFields {
-		phiguard.Register(appointmentTypePrefix+f, phiguard.P0)
+	for _, f := range bookableTypeFields {
+		phiguard.Register(bookableTypePrefix+f, phiguard.P0)
 	}
 }

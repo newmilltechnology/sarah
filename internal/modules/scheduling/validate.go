@@ -48,7 +48,7 @@ type namedID struct {
 // Validate reports whether the appointment is well formed, or an error naming
 // the first bad field and why. The error never carries a field value.
 //
-// The checks are: id, tenant_id, clinician_id, client_ref and type_id are set
+// The checks are: id, tenant_id, staff_id, customer_ref and type_id are set
 // and well-formed uuids; room_id and series_id may be empty, and when set must
 // be well-formed uuids; status is one of the six known statuses; start and end
 // are both in UTC; end is after start; and the appointment is at most MaxLength
@@ -57,8 +57,8 @@ func (a Appointment) Validate() error {
 	for _, id := range []namedID{
 		{"id", a.ID},
 		{"tenant_id", a.TenantID},
-		{"clinician_id", a.ClinicianID},
-		{"client_ref", a.ClientRef},
+		{"staff_id", a.StaffID},
+		{"customer_ref", a.CustomerRef},
 		{"type_id", a.TypeID},
 	} {
 		if !isUUID(id.value) {

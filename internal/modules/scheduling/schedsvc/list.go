@@ -25,8 +25,8 @@ const MaxListSpan = 31 * 24 * time.Hour
 // of the ones a clinician may not view (access.ViewFor). The core's P1 read
 // decision runs first. One audit event is written per call, allowed or
 // refused.
-func (s *Service) List(ctx context.Context, actor authz.Actor, clinicianID string, from, to time.Time) ([]scheduling.Appointment, []access.BusyBlock, error) {
-	object := clinicianID
+func (s *Service) List(ctx context.Context, actor authz.Actor, staffID string, from, to time.Time) ([]scheduling.Appointment, []access.BusyBlock, error) {
+	object := staffID
 	if object == ListAll {
 		object = "all"
 	}
@@ -50,11 +50,15 @@ func (s *Service) List(ctx context.Context, actor authz.Actor, clinicianID strin
 	if !d.Allowed && !deferredClinician {
 		return nil, nil, s.refused(ctx, actor, object, auditActionList, outcomeDenied, ErrNotFound)
 	}
-	appts, err := s.store.ListForClinician(ctx, actor.TenantID, clinicianID, from, to)
+	appts, err := s.store.ListForStaff(ctx, actor.TenantID, staffID, from, to)
 	if err != nil {
 		return nil, nil, s.internalFailure(ctx, actor, object, auditActionList)
 	}
-	full, busy := access.ViewFor(actor, appts)
+	var also func(scheduling.Appointment) bool
+	if s.layer != nil {
+		also = func(a scheduling.Appointment) bool { return s.layer.Allows(actor, access.View, a) }
+	}
+	full, busy := access.ViewForWith(actor, appts, also)
 	if err := s.auditOne(ctx, actor, object, auditActionList, outcomeAllowed); err != nil {
 		return nil, nil, err
 	}

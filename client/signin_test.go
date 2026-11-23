@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"newmill-platform/client/coreclient"
-	"newmill-platform/internal/modules/clientrecord/clientfixtures"
+	"newmill-platform/internal/modules/customers/clientfixtures"
 )
 
 const fakePassword = "SYNTH-pass-670-7f3a"

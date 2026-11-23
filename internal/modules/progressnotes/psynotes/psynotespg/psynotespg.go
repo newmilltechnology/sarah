@@ -1,5 +1,5 @@
 // Package psynotespg implements psynotes.Store on PostgreSQL, over the
-// psychotherapy_notes table (Progress Notes migration 3001).
+// psychotherapy_notes table (Progress Notes migration 19001).
 //
 // Each note's text is sealed with its own random data key, and the data key
 // with the clinic's field key (psynotes.SealNote), both bound to the note's

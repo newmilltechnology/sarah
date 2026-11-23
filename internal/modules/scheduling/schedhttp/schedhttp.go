@@ -13,19 +13,20 @@ import (
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/ids"
 	"newmill-platform/internal/modules/scheduling"
+	"newmill-platform/internal/modules/scheduling/schedapi"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/phiguard"
 )
 
-// AppointmentTypes lists a clinic's appointment types (catalogpg).
-type AppointmentTypes interface {
-	AppointmentTypes(ctx context.Context, tenantID string) ([]scheduling.AppointmentType, error)
+// BookableTypes lists a clinic's appointment types (catalogpg).
+type BookableTypes interface {
+	BookableTypes(ctx context.Context, tenantID string) ([]scheduling.BookableType, error)
 }
 
 // Deps are the services behind the routes. Clock nil means time.Now.
 type Deps struct {
-	Schedule *schedsvc.Service
-	Types    AppointmentTypes
+	Schedule schedapi.Appointments
+	Types    BookableTypes
 	Clock    func() time.Time
 }
 
@@ -90,7 +91,7 @@ type apptListJSON struct {
 }
 
 func apptToJSON(a scheduling.Appointment) apptJSON {
-	return apptJSON{ID: a.ID, ClinicianID: a.ClinicianID, ClientRef: a.ClientRef, TypeID: a.TypeID,
+	return apptJSON{ID: a.ID, ClinicianID: a.StaffID, ClientRef: a.CustomerRef, TypeID: a.TypeID,
 		Start: a.Start.UTC(), End: a.End.UTC(), Status: string(a.Status)}
 }
 
@@ -113,7 +114,7 @@ func (h *handlers) handleApptList(w http.ResponseWriter, r *http.Request, a auth
 		out.Appointments = append(out.Appointments, apptToJSON(ap))
 	}
 	for _, b := range busy {
-		out.Busy = append(out.Busy, busyJSON{ClinicianID: b.ClinicianID, Start: b.Start.UTC(), End: b.End.UTC()})
+		out.Busy = append(out.Busy, busyJSON{ClinicianID: b.StaffID, Start: b.Start.UTC(), End: b.End.UTC()})
 	}
 	apihttp.WriteJSON(w, http.StatusOK, out)
 }
@@ -139,7 +140,7 @@ func (h *handlers) handleApptBook(w http.ResponseWriter, r *http.Request, a auth
 	}
 	now := h.now().UTC()
 	appt, err := h.d.Schedule.Book(r.Context(), a, scheduling.Appointment{
-		ID: id, TenantID: a.TenantID, ClinicianID: body.ClinicianID, ClientRef: body.ClientRef, TypeID: body.TypeID,
+		ID: id, TenantID: a.TenantID, StaffID: body.ClinicianID, CustomerRef: body.ClientRef, TypeID: body.TypeID,
 		Start: body.Start.UTC(), End: body.End.UTC(), Status: scheduling.Booked, Synthetic: true,
 		CreatedAt: now, UpdatedAt: now,
 	})
@@ -215,7 +216,7 @@ type apptTypeJSON struct {
 }
 
 func (h *handlers) handleApptTypes(w http.ResponseWriter, r *http.Request, a authz.Actor) {
-	list, err := h.d.Types.AppointmentTypes(r.Context(), a.TenantID)
+	list, err := h.d.Types.BookableTypes(r.Context(), a.TenantID)
 	if err != nil {
 		apihttp.WriteError(w, http.StatusInternalServerError, phiguard.ErrInternal)
 		return

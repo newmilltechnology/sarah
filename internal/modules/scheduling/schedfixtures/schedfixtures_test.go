@@ -90,8 +90,8 @@ func TestFewerRefsGiveFewerAppointments(t *testing.T) {
 		t.Fatalf("Day with 3 refs returned %d appointments, want 3", len(appointments))
 	}
 	for i, a := range appointments {
-		if a.ClientRef != testRefs[i] {
-			t.Fatalf("appointment %d client ref = %q, want %q", i, a.ClientRef, testRefs[i])
+		if a.CustomerRef != testRefs[i] {
+			t.Fatalf("appointment %d client ref = %q, want %q", i, a.CustomerRef, testRefs[i])
 		}
 	}
 }

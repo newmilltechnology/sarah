@@ -14,8 +14,8 @@ import (
 	"newmill-platform/internal/fieldweb"
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/module"
-	"newmill-platform/internal/modules/clientrecord/clientpg"
-	"newmill-platform/internal/modules/clientrecord/clientsvc"
+	"newmill-platform/internal/modules/customers/clientpg"
+	"newmill-platform/internal/modules/customers/clientsvc"
 	"newmill-platform/internal/modules/portal"
 	"newmill-platform/internal/modules/portal/portalapi"
 	"newmill-platform/internal/modules/portal/portalfixtures"
@@ -23,6 +23,7 @@ import (
 	"newmill-platform/internal/modules/portal/portalwire"
 	"newmill-platform/internal/modules/scheduling/availpg"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
+	"newmill-platform/internal/modules/scheduling/schedapi"
 	"newmill-platform/internal/modules/scheduling/schedpg"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/modules/scheduling/slots"
@@ -78,8 +79,8 @@ func PortalModuleWired() module.Module {
 // published, as later modules do, rather than building its own.
 func portalData(c *module.Context) error {
 	clients, okC := module.Get[*clientsvc.Service](c, ServiceClients)
-	sched, okS := module.Get[*schedsvc.Service](c, ServiceSchedule)
-	catalog, okT := module.Get[*catalogpg.Store](c, ServiceApptTypes)
+	sched, okS := module.Get[*schedsvc.Service](c, schedapi.ServiceAppointments)
+	catalog, okT := module.Get[*catalogpg.Store](c, schedapi.ServiceBookableTypes)
 	if !okC || !okS || !okT {
 		return errors.New("portal needs the clientrecord and scheduling modules")
 	}

@@ -22,7 +22,7 @@ import (
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
-	"newmill-platform/internal/modules/clientrecord/clientapi"
+	"newmill-platform/internal/modules/customers/clientapi"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/notify"
 	"newmill-platform/internal/notify/reminders"
@@ -127,7 +127,7 @@ func (a appointments) Upcoming(ctx context.Context, tenantID string, from, to ti
 	out := make([]reminders.Appointment, 0, len(got))
 	for _, g := range got {
 		out = append(out, reminders.Appointment{
-			ID: g.ID, ClientRef: g.ClientRef, ClinicianID: g.ClinicianID,
+			ID: g.ID, ClientRef: g.CustomerRef, ClinicianID: g.StaffID,
 			Start: g.Start, Status: string(g.Status), TimeZone: g.TimeZone,
 		})
 	}

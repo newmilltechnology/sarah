@@ -18,9 +18,10 @@ import (
 	"newmill-platform/internal/identity/session/pgsession"
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/module"
-	"newmill-platform/internal/modules/clientrecord/clientsvc"
-	"newmill-platform/internal/modules/clientrecord/notes"
+	"newmill-platform/internal/modules/clinical/notes"
+	"newmill-platform/internal/modules/customers/clientsvc"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
+	"newmill-platform/internal/modules/scheduling/schedapi"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/settings"
@@ -47,7 +48,7 @@ func DataDeps(pool *pgxpool.Pool, fieldKey []byte) (ClinicData, *audit.Relay, er
 	relay := audit.NewRelay(pgstore.New(pool))
 	deps := server.Deps{Relay: relay}
 	c := &module.Context{Pool: pool, FieldKey: fieldKey, Deps: &deps}
-	for _, m := range []module.Module{ClientRecordModule(), SchedulingModule()} {
+	for _, m := range []module.Module{CustomersModule(), SchedulingModule(), ClinicalModule()} {
 		if err := m.Data(c); err != nil {
 			return ClinicData{}, nil, err
 		}
@@ -56,8 +57,8 @@ func DataDeps(pool *pgxpool.Pool, fieldKey []byte) (ClinicData, *audit.Relay, er
 	out.Clients, _ = module.Get[*clientsvc.Service](c, ServiceClients)
 	out.Notes, _ = module.Get[*notes.Service](c, ServiceNotes)
 	out.CareTeam, _ = module.Get[*careteam.Service](c, ServiceCareTeam)
-	out.Schedule, _ = module.Get[*schedsvc.Service](c, ServiceSchedule)
-	out.ApptTypes, _ = module.Get[*catalogpg.Store](c, ServiceApptTypes)
+	out.Schedule, _ = module.Get[*schedsvc.Service](c, schedapi.ServiceAppointments)
+	out.ApptTypes, _ = module.Get[*catalogpg.Store](c, schedapi.ServiceBookableTypes)
 	return out, relay, nil
 }
 

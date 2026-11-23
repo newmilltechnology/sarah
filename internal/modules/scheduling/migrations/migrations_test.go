@@ -154,8 +154,8 @@ func TestEveryTableHasRLSAndPolicy(t *testing.T) {
 		"    WITH CHECK (tenant_id = current_setting('app.tenant_id')::uuid);"
 	for _, mig := range loadMigrations(t) {
 		tables := createdTables(mig.UpSQL)
-		if len(tables) == 0 {
-			t.Errorf("version %d (%s) creates no table", mig.Version, mig.Name)
+		if len(tables) == 0 && !renameOnly(mig.UpSQL) {
+			t.Errorf("version %d (%s) creates no table and is not a rename", mig.Version, mig.Name)
 		}
 		for _, table := range tables {
 			for _, want := range []string{
@@ -169,6 +169,30 @@ func TestEveryTableHasRLSAndPolicy(t *testing.T) {
 			}
 		}
 	}
+}
+
+// renameOnly reports whether sql, comments aside, is only ALTER TABLE or
+// ALTER INDEX statements that RENAME: such a migration (2006) creates no
+// table, so it needs no policy or grant of its own.
+func renameOnly(sql string) bool {
+	n := 0
+	for _, stmt := range strings.Split(sql, ";") {
+		var lines []string
+		for _, line := range strings.Split(stmt, "\n") {
+			if l := strings.TrimSpace(line); l != "" && !strings.HasPrefix(l, "--") {
+				lines = append(lines, l)
+			}
+		}
+		if len(lines) == 0 {
+			continue
+		}
+		s := strings.Join(lines, " ")
+		if !(strings.HasPrefix(s, "ALTER TABLE ") || strings.HasPrefix(s, "ALTER INDEX ")) || !strings.Contains(s, " RENAME ") {
+			return false
+		}
+		n++
+	}
+	return n > 0
 }
 
 func TestGrantsLiveWithTheirTable(t *testing.T) {
@@ -235,7 +259,8 @@ func TestDownDropsUpTables(t *testing.T) {
 }
 
 // TestAppointmentsClientRefHasNoForeignKey checks that the appointments table
-// stores client_ref by value but never declares a foreign key to Client Record:
+// stores the customer reference (client_ref, renamed customer_ref by 2006) by
+// value but never declares a foreign key to Client Record:
 // scheduling must not depend on Client Record at the database level.
 func TestAppointmentsClientRefHasNoForeignKey(t *testing.T) {
 	found := false
@@ -245,8 +270,8 @@ func TestAppointmentsClientRefHasNoForeignKey(t *testing.T) {
 		}
 		found = true
 		for _, line := range strings.Split(mig.UpSQL, "\n") {
-			if strings.Contains(line, "client_ref") && strings.Contains(line, "REFERENCES") {
-				t.Errorf("version %d (%s) gives client_ref a REFERENCES clause: %s",
+			if (strings.Contains(line, "client_ref") || strings.Contains(line, "customer_ref")) && strings.Contains(line, "REFERENCES") {
+				t.Errorf("version %d (%s) gives the customer reference a REFERENCES clause: %s",
 					mig.Version, mig.Name, strings.TrimSpace(line))
 			}
 		}
@@ -258,7 +283,7 @@ func TestAppointmentsClientRefHasNoForeignKey(t *testing.T) {
 
 // TestMergesWithCoreMigrations checks that this module's files and the core's
 // merge into one set internal/migrate can order on its own: every core version
-// first, in the core's own order, then this module's 2001 through 2005, with
+// first, in the core's own order, then this module's 2001 through 2006, with
 // no version appearing twice.
 func TestMergesWithCoreMigrations(t *testing.T) {
 	coreFS := coremigrations.FS
@@ -289,11 +314,11 @@ func TestMergesWithCoreMigrations(t *testing.T) {
 		got = append(got, mig.Version)
 	}
 
-	own := make([]int64, 0, 5)
+	own := make([]int64, 0, 6)
 	for _, mig := range loadMigrations(t) {
 		own = append(own, mig.Version)
 	}
-	if wantOwn := []int64{minVersion, minVersion + 1, minVersion + 2, minVersion + 3, minVersion + 4}; !slices.Equal(own, wantOwn) {
+	if wantOwn := []int64{minVersion, minVersion + 1, minVersion + 2, minVersion + 3, minVersion + 4, minVersion + 5}; !slices.Equal(own, wantOwn) {
 		t.Fatalf("this module's versions = %v, want %v", own, wantOwn)
 	}
 

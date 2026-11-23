@@ -39,10 +39,11 @@ import (
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
-	"newmill-platform/internal/modules/clientrecord/clientapi"
+	"newmill-platform/internal/modules/customers/clientapi"
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/access"
 	"newmill-platform/internal/modules/scheduling/availability"
+	"newmill-platform/internal/modules/scheduling/schedapi"
 	"newmill-platform/internal/phiguard"
 )
 
@@ -96,13 +97,13 @@ var (
 )
 
 // Store stores appointments. Implementations must be safe for concurrent use.
-// Get reports whether the appointment was found. ListForClinician returns every
-// appointment in the tenant that overlaps [from, to) and belongs to clinicianID;
-// an empty clinicianID lists every appointment in the tenant. Create and Update
+// Get reports whether the appointment was found. ListForStaff returns every
+// appointment in the tenant that overlaps [from, to) and belongs to staffID;
+// an empty staffID lists every appointment in the tenant. Create and Update
 // store an appointment and must refuse one without Synthetic true.
 type Store interface {
 	Get(ctx context.Context, tenantID, apptID string) (scheduling.Appointment, bool, error)
-	ListForClinician(ctx context.Context, tenantID, clinicianID string, from, to time.Time) ([]scheduling.Appointment, error)
+	ListForStaff(ctx context.Context, tenantID, staffID string, from, to time.Time) ([]scheduling.Appointment, error)
 	Create(ctx context.Context, appt scheduling.Appointment) error
 	Update(ctx context.Context, appt scheduling.Appointment) error
 }
@@ -161,10 +162,10 @@ func (m *MemoryStore) Get(ctx context.Context, tenantID, apptID string) (schedul
 	return cloneAppointment(a), true, nil
 }
 
-// ListForClinician implements Store. An empty clinicianID lists every
+// ListForStaff implements Store. An empty staffID lists every
 // appointment in the tenant, which the service uses for room conflicts. Only
 // appointments overlapping [from, to) are returned.
-func (m *MemoryStore) ListForClinician(ctx context.Context, tenantID, clinicianID string, from, to time.Time) ([]scheduling.Appointment, error) {
+func (m *MemoryStore) ListForStaff(ctx context.Context, tenantID, staffID string, from, to time.Time) ([]scheduling.Appointment, error) {
 	_ = ctx
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -173,7 +174,7 @@ func (m *MemoryStore) ListForClinician(ctx context.Context, tenantID, clinicianI
 		if a.TenantID != tenantID {
 			continue
 		}
-		if clinicianID != "" && a.ClinicianID != clinicianID {
+		if staffID != "" && a.StaffID != staffID {
 			continue
 		}
 		if !a.End.After(from) || !a.Start.Before(to) {
@@ -240,7 +241,14 @@ type Service struct {
 	writer   *audit.Writer
 	reader   clientapi.Reader
 	clock    func() time.Time
+	layer    *schedapi.Layer
 }
+
+// UseLayer adds l's access rules to what List shows in full. Call it once,
+// while wiring, before the service is used.
+func (s *Service) UseLayer(l *schedapi.Layer) { s.layer = l }
+
+var _ schedapi.Appointments = (*Service)(nil)
 
 // New returns a Service over store, policies, writer, reader and clock. Every
 // one must be set; New returns ErrMissingDependency wrapped with the name of
@@ -306,12 +314,12 @@ func (s *Service) internalFailure(ctx context.Context, actor authz.Actor, apptID
 
 // decideAndAccess runs the core decision and the scheduling rule for one
 // appointment and client reference. It returns false when either refuses.
-func (s *Service) decideAndAccess(ctx context.Context, actor authz.Actor, action access.Action, appt scheduling.Appointment, clientRef string, policy authz.Policy) bool {
+func (s *Service) decideAndAccess(ctx context.Context, actor authz.Actor, action access.Action, appt scheduling.Appointment, customerRef string, policy authz.Policy) bool {
 	obj := authz.Object{
 		TenantID:  appt.TenantID,
 		Type:      auditObjectType,
 		ID:        appt.ID,
-		ClientRef: clientRef,
+		ClientRef: customerRef,
 	}
 	d := policy.Decide(actor, authz.ActionWrite, obj, phiguard.P1)
 	return d.Allowed && access.Can(actor, action, appt)
@@ -360,7 +368,7 @@ func (s *Service) loadAuthorized(ctx context.Context, actor authz.Actor, action 
 		return scheduling.Appointment{}, policy, s.refused(ctx, actor, apptID, auditAction, outcomeNotFound, ErrNotFound)
 	}
 
-	if !s.decideAndAccess(ctx, actor, action, appt, appt.ClientRef, policy) {
+	if !s.decideAndAccess(ctx, actor, action, appt, appt.CustomerRef, policy) {
 		return scheduling.Appointment{}, policy, s.refused(ctx, actor, appt.ID, auditAction, outcomeDenied, ErrNotFound)
 	}
 	return appt, policy, nil
@@ -374,28 +382,28 @@ func (s *Service) conflict(ctx context.Context, candidate scheduling.Appointment
 	to := candidate.End.Add(scheduling.MaxLength)
 	cand := availability.Interval{Start: candidate.Start, End: candidate.End}
 
-	clinicianAppts, err := s.store.ListForClinician(ctx, candidate.TenantID, candidate.ClinicianID, from, to)
+	staffAppts, err := s.store.ListForStaff(ctx, candidate.TenantID, candidate.StaffID, from, to)
 	if err != nil {
 		return false, err
 	}
-	clinicianSpans := make([]availability.Interval, 0, len(clinicianAppts))
-	for _, a := range clinicianAppts {
+	staffSpans := make([]availability.Interval, 0, len(staffAppts))
+	for _, a := range staffAppts {
 		if a.ID == candidate.ID {
 			continue
 		}
 		if a.Status == scheduling.Cancelled || a.Status == scheduling.LateCancelled {
 			continue
 		}
-		clinicianSpans = append(clinicianSpans, availability.Interval{Start: a.Start, End: a.End})
+		staffSpans = append(staffSpans, availability.Interval{Start: a.Start, End: a.End})
 	}
-	if len(availability.Conflicts(clinicianSpans, cand)) > 0 {
+	if len(availability.Conflicts(staffSpans, cand)) > 0 {
 		return true, nil
 	}
 
 	if candidate.RoomID == "" {
 		return false, nil
 	}
-	roomAppts, err := s.store.ListForClinician(ctx, candidate.TenantID, "", from, to)
+	roomAppts, err := s.store.ListForStaff(ctx, candidate.TenantID, "", from, to)
 	if err != nil {
 		return false, err
 	}
@@ -428,7 +436,7 @@ func (s *Service) Book(ctx context.Context, actor authz.Actor, appt scheduling.A
 		return scheduling.Appointment{}, s.internalFailure(ctx, actor, appt.ID, auditActionBook)
 	}
 
-	obj := authz.Object{TenantID: actor.TenantID, Type: auditObjectType, ID: appt.ID, ClientRef: appt.ClientRef}
+	obj := authz.Object{TenantID: actor.TenantID, Type: auditObjectType, ID: appt.ID, ClientRef: appt.CustomerRef}
 	d := policy.Decide(actor, authz.ActionWrite, obj, phiguard.P1)
 	if !d.Allowed {
 		return scheduling.Appointment{}, s.refused(ctx, actor, appt.ID, auditActionBook, outcomeDenied, ErrNotFound)
@@ -437,7 +445,7 @@ func (s *Service) Book(ctx context.Context, actor authz.Actor, appt scheduling.A
 		return scheduling.Appointment{}, s.refused(ctx, actor, appt.ID, auditActionBook, outcomeDenied, ErrNotFound)
 	}
 
-	summary, err := s.reader.GetClientSummary(ctx, actor.TenantID, actor, appt.ClientRef)
+	summary, err := s.reader.GetClientSummary(ctx, actor.TenantID, actor, appt.CustomerRef)
 	if err != nil {
 		if errors.Is(err, clientapi.ErrNotFound) {
 			return scheduling.Appointment{}, s.refused(ctx, actor, appt.ID, auditActionBook, outcomeNotFound, ErrNotFound)

@@ -64,14 +64,14 @@ const (
 
 func synthSchedule() scheduling.Schedule {
 	return scheduling.Schedule{
-		TenantID:    testTenantA,
-		ClinicianID: testClinicianA,
-		TimeZone:    "America/New_York",
+		TenantID: testTenantA,
+		StaffID:  testClinicianA,
+		TimeZone: "America/New_York",
 	}
 }
 
-func synthAppointmentType() scheduling.AppointmentType {
-	return scheduling.AppointmentType{
+func synthAppointmentType() scheduling.BookableType {
+	return scheduling.BookableType{
 		TenantID: testTenantA,
 		Name:     "SYNTH-catalogpg-visit",
 		Length:   30 * time.Minute,
@@ -100,7 +100,7 @@ func TestPutScheduleRefusesInvalidWithoutPool(t *testing.T) {
 		mutate func(s *scheduling.Schedule)
 	}{
 		{"non-uuid tenant", func(s *scheduling.Schedule) { s.TenantID = "not-a-uuid" }},
-		{"non-uuid clinician", func(s *scheduling.Schedule) { s.ClinicianID = "not-a-uuid" }},
+		{"non-uuid clinician", func(s *scheduling.Schedule) { s.StaffID = "not-a-uuid" }},
 		{"non-uuid schedule id", func(s *scheduling.Schedule) { s.ID = "not-a-uuid" }},
 		{"short schedule id", func(s *scheduling.Schedule) {
 			s.ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa"
@@ -129,27 +129,27 @@ func TestAddAppointmentTypeRefusesInvalidWithoutPool(t *testing.T) {
 
 	cases := []struct {
 		name   string
-		mutate func(t *scheduling.AppointmentType)
+		mutate func(t *scheduling.BookableType)
 	}{
-		{"non-uuid tenant", func(a *scheduling.AppointmentType) { a.TenantID = "not-a-uuid" }},
-		{"non-uuid type id", func(a *scheduling.AppointmentType) { a.ID = "not-a-uuid" }},
-		{"empty name", func(a *scheduling.AppointmentType) { a.Name = "" }},
-		{"zero length", func(a *scheduling.AppointmentType) { a.Length = 0 }},
-		{"seconds length", func(a *scheduling.AppointmentType) { a.Length = 90 * time.Second }},
-		{"fractional minutes", func(a *scheduling.AppointmentType) { a.Length = 30*time.Minute + 30*time.Second }},
-		{"length below one minute", func(a *scheduling.AppointmentType) { a.Length = time.Minute - time.Nanosecond }},
-		{"negative length", func(a *scheduling.AppointmentType) { a.Length = -30 * time.Minute }},
-		{"length above 480 minutes", func(a *scheduling.AppointmentType) { a.Length = 481 * time.Minute }},
+		{"non-uuid tenant", func(a *scheduling.BookableType) { a.TenantID = "not-a-uuid" }},
+		{"non-uuid type id", func(a *scheduling.BookableType) { a.ID = "not-a-uuid" }},
+		{"empty name", func(a *scheduling.BookableType) { a.Name = "" }},
+		{"zero length", func(a *scheduling.BookableType) { a.Length = 0 }},
+		{"seconds length", func(a *scheduling.BookableType) { a.Length = 90 * time.Second }},
+		{"fractional minutes", func(a *scheduling.BookableType) { a.Length = 30*time.Minute + 30*time.Second }},
+		{"length below one minute", func(a *scheduling.BookableType) { a.Length = time.Minute - time.Nanosecond }},
+		{"negative length", func(a *scheduling.BookableType) { a.Length = -30 * time.Minute }},
+		{"length above 480 minutes", func(a *scheduling.BookableType) { a.Length = 481 * time.Minute }},
 	}
 	for _, tc := range cases {
 		typ := synthAppointmentType()
 		tc.mutate(&typ)
-		if err := store.AddAppointmentType(context.Background(), typ); !errors.Is(err, ErrInvalid) {
-			t.Errorf("AddAppointmentType(%s) error = %v; want ErrInvalid", tc.name, err)
+		if err := store.AddBookableType(context.Background(), typ); !errors.Is(err, ErrInvalid) {
+			t.Errorf("AddBookableType(%s) error = %v; want ErrInvalid", tc.name, err)
 		}
 	}
 	if pool.called {
-		t.Fatal("AddAppointmentType(invalid) called the pool")
+		t.Fatal("AddBookableType(invalid) called the pool")
 	}
 }
 
@@ -160,16 +160,16 @@ func TestScheduleForRejectsNonUUIDWithoutPool(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 
-	for _, clinicianID := range []string{"not-a-uuid", "33333333-3333-4333-8333-33333333333"} {
-		sched, found, err := store.ScheduleFor(context.Background(), testTenantA, clinicianID)
+	for _, staffID := range []string{"not-a-uuid", "33333333-3333-4333-8333-33333333333"} {
+		sched, found, err := store.ScheduleFor(context.Background(), testTenantA, staffID)
 		if err != nil {
-			t.Fatalf("ScheduleFor(clinician %q) error = %v; want nil", clinicianID, err)
+			t.Fatalf("ScheduleFor(clinician %q) error = %v; want nil", staffID, err)
 		}
 		if found {
-			t.Fatalf("ScheduleFor(clinician %q) reported found", clinicianID)
+			t.Fatalf("ScheduleFor(clinician %q) reported found", staffID)
 		}
-		if sched.ID != "" || sched.TenantID != "" || sched.ClinicianID != "" || sched.TimeZone != "" {
-			t.Fatalf("ScheduleFor(clinician %q) returned a non-zero schedule", clinicianID)
+		if sched.ID != "" || sched.TenantID != "" || sched.StaffID != "" || sched.TimeZone != "" {
+			t.Fatalf("ScheduleFor(clinician %q) returned a non-zero schedule", staffID)
 		}
 	}
 
@@ -180,7 +180,7 @@ func TestScheduleForRejectsNonUUIDWithoutPool(t *testing.T) {
 	if found {
 		t.Fatal("ScheduleFor(non-uuid tenant) reported found")
 	}
-	if sched.ID != "" || sched.TenantID != "" || sched.ClinicianID != "" || sched.TimeZone != "" {
+	if sched.ID != "" || sched.TenantID != "" || sched.StaffID != "" || sched.TimeZone != "" {
 		t.Fatal("ScheduleFor(non-uuid tenant) returned a non-zero schedule")
 	}
 
@@ -196,16 +196,16 @@ func TestAppointmentTypesRejectsNonUUIDWithoutPool(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 
-	types, err := store.AppointmentTypes(context.Background(), "not-a-uuid")
+	types, err := store.BookableTypes(context.Background(), "not-a-uuid")
 	if err != nil {
-		t.Fatalf("AppointmentTypes(non-uuid tenant) error = %v; want nil", err)
+		t.Fatalf("BookableTypes(non-uuid tenant) error = %v; want nil", err)
 	}
 	if types != nil {
-		t.Fatalf("AppointmentTypes(non-uuid tenant) returned %v; want nil", types)
+		t.Fatalf("BookableTypes(non-uuid tenant) returned %v; want nil", types)
 	}
 
 	if pool.called {
-		t.Fatal("AppointmentTypes(non-uuid) called the pool")
+		t.Fatal("BookableTypes(non-uuid) called the pool")
 	}
 }
 
@@ -222,15 +222,15 @@ func TestAddAppointmentTypeDuplicateNameIsErrDuplicate(t *testing.T) {
 
 	typ := synthAppointmentType()
 	typ.ID = testTypeID
-	err = store.AddAppointmentType(context.Background(), typ)
+	err = store.AddBookableType(context.Background(), typ)
 	if !errors.Is(err, ErrDuplicate) {
-		t.Fatalf("AddAppointmentType(duplicate) error = %v; want ErrDuplicate", err)
+		t.Fatalf("AddBookableType(duplicate) error = %v; want ErrDuplicate", err)
 	}
 	if strings.Contains(err.Error(), "SYNTH-failing-row-detail") {
-		t.Fatalf("AddAppointmentType(duplicate) error %q carries the PostgreSQL Detail row", err.Error())
+		t.Fatalf("AddBookableType(duplicate) error %q carries the PostgreSQL Detail row", err.Error())
 	}
 	if !pool.called {
-		t.Fatal("AddAppointmentType(duplicate) did not call the pool")
+		t.Fatal("AddBookableType(duplicate) did not call the pool")
 	}
 }
 

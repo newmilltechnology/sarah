@@ -11,8 +11,8 @@ import (
 var wantAppointmentFieldNames = []string{
 	"scheduling.appointment.id",
 	"scheduling.appointment.tenant_id",
-	"scheduling.appointment.clinician_id",
-	"scheduling.appointment.client_ref",
+	"scheduling.appointment.staff_id",
+	"scheduling.appointment.customer_ref",
 	"scheduling.appointment.type_id",
 	"scheduling.appointment.room_id",
 	"scheduling.appointment.series_id",
@@ -27,19 +27,19 @@ var wantAppointmentFieldNames = []string{
 var wantScheduleFieldNames = []string{
 	"scheduling.schedule.id",
 	"scheduling.schedule.tenant_id",
-	"scheduling.schedule.clinician_id",
+	"scheduling.schedule.staff_id",
 	"scheduling.schedule.time_zone",
 }
 
 var wantAppointmentTypeFieldNames = []string{
-	"scheduling.appointment_type.id",
-	"scheduling.appointment_type.tenant_id",
-	"scheduling.appointment_type.name",
-	"scheduling.appointment_type.length",
+	"scheduling.bookable_type.id",
+	"scheduling.bookable_type.tenant_id",
+	"scheduling.bookable_type.name",
+	"scheduling.bookable_type.length",
 }
 
 // snakeCase turns a Go field name into the snake_case name used with
-// phiguard, keeping acronyms together: ClientRef becomes client_ref and ID
+// phiguard, keeping acronyms together: CustomerRef becomes customer_ref and ID
 // becomes id.
 func snakeCase(s string) string {
 	var b strings.Builder
@@ -122,7 +122,7 @@ func TestFieldNamesMatchStructFields(t *testing.T) {
 	}{
 		{"Appointment", wantAppointmentFieldNames, func() []string { return structFieldNames[Appointment](appointmentPrefix) }},
 		{"Schedule", wantScheduleFieldNames, func() []string { return structFieldNames[Schedule](schedulePrefix) }},
-		{"AppointmentType", wantAppointmentTypeFieldNames, func() []string { return structFieldNames[AppointmentType](appointmentTypePrefix) }},
+		{"AppointmentType", wantAppointmentTypeFieldNames, func() []string { return structFieldNames[BookableType](bookableTypePrefix) }},
 	}
 	for _, tc := range tests {
 		if got := tc.got(); !reflect.DeepEqual(got, tc.want) {

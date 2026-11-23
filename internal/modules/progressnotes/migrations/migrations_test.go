@@ -7,15 +7,16 @@ import (
 	"testing"
 
 	"newmill-platform/internal/migrate"
-	clientmigrations "newmill-platform/internal/modules/clientrecord/migrations"
+	clinicalmigrations "newmill-platform/internal/modules/clinical/migrations"
+	clientmigrations "newmill-platform/internal/modules/customers/migrations"
 	schedmigrations "newmill-platform/internal/modules/scheduling/migrations"
 	coremigrations "newmill-platform/server/migrations"
 )
 
 // The version range this module owns.
 const (
-	minVersion = int64(3001)
-	maxVersion = int64(3999)
+	minVersion = int64(19001)
+	maxVersion = int64(19999)
 )
 
 var (
@@ -84,7 +85,7 @@ func TestFilesPairAndStayInRange(t *testing.T) {
 }
 
 func TestMergesWithCoreAndModules(t *testing.T) {
-	merged, err := migrate.Merge(coremigrations.FS, clientmigrations.FS, schedmigrations.FS, FS)
+	merged, err := migrate.Merge(coremigrations.FS, clientmigrations.FS, schedmigrations.FS, clinicalmigrations.FS, FS)
 	if err != nil {
 		t.Fatalf("Merge: %v", err)
 	}
@@ -92,19 +93,19 @@ func TestMergesWithCoreAndModules(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FromFS: %v", err)
 	}
-	var saw1004, saw3001, saw3002 bool
+	var saw18001, saw19001, saw19002 bool
 	for i, m := range migs {
 		if i > 0 && m.Version <= migs[i-1].Version {
 			t.Fatalf("migration %d out of order", m.Version)
 		}
-		if m.Version == 3001 && !saw1004 {
-			t.Fatal("3001 would run before 1004")
+		if m.Version == 19001 && !saw18001 {
+			t.Fatal("19001 would run before 18001")
 		}
-		saw1004 = saw1004 || m.Version == 1004
-		saw3001 = saw3001 || m.Version == 3001
-		saw3002 = saw3002 || m.Version == 3002
+		saw18001 = saw18001 || m.Version == 18001
+		saw19001 = saw19001 || m.Version == 19001
+		saw19002 = saw19002 || m.Version == 19002
 	}
-	if !saw1004 || !saw3001 || !saw3002 {
+	if !saw18001 || !saw19001 || !saw19002 {
 		t.Fatal("a migration is missing from the merged set")
 	}
 }
@@ -144,13 +145,13 @@ func TestGrantsAndNoData(t *testing.T) {
 			t.Errorf("%s changes client_notes, which belongs to Client Record", name)
 		}
 	}
-	up := files["3001_psychotherapy_notes.up.sql"]
+	up := files["19001_psychotherapy_notes.up.sql"]
 	for _, must := range []string{"ENABLE ROW LEVEL SECURITY", "FORCE ROW LEVEL SECURITY", "CREATE POLICY tenant_isolation", "dek_enc bytea NOT NULL", "body_enc bytea NOT NULL"} {
 		if !strings.Contains(up, must) {
-			t.Errorf("3001 lacks %q", must)
+			t.Errorf("19001 lacks %q", must)
 		}
 	}
 	if strings.Contains(strings.ToLower(up), "body text") {
-		t.Error("3001 stores a body in clear text")
+		t.Error("19001 stores a body in clear text")
 	}
 }

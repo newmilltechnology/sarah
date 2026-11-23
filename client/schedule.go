@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"newmill-platform/internal/modules/clientrecord/clientfixtures"
+	"newmill-platform/internal/modules/customers/clientfixtures"
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/availability"
 	"newmill-platform/internal/modules/scheduling/schedfixtures"
@@ -134,7 +134,7 @@ func newScheduleHandler(recs []clientfixtures.Record) *scheduleHandler {
 		}
 		rows = append(rows, scheduleRow{
 			Time:       a.Start.Format("15:04") + "-" + a.End.Format("15:04"),
-			Client:     byID[a.ClientRef].LegalName,
+			Client:     byID[a.CustomerRef].LegalName,
 			Status:     status,
 			StatusText: strings.ReplaceAll(status, "_", " "),
 		})

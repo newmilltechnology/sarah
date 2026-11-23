@@ -37,7 +37,7 @@ var statuses = []scheduling.Status{
 // Appointments are 50 minutes long, start on the hour from 09:00 to 16:00 UTC,
 // skip 12:00, and take at most seven client refs in order. Fewer client refs
 // give fewer appointments.
-func Day(seed int64, tenantID, clinicianID string, day time.Time, clientRefs []string) []scheduling.Appointment {
+func Day(seed int64, tenantID, staffID string, day time.Time, clientRefs []string) []scheduling.Appointment {
 	n := len(slots)
 	if len(clientRefs) < n {
 		n = len(clientRefs)
@@ -53,8 +53,8 @@ func Day(seed int64, tenantID, clinicianID string, day time.Time, clientRefs []s
 		appointments = append(appointments, scheduling.Appointment{
 			ID:          uuidFromSeed(seed, i),
 			TenantID:    tenantID,
-			ClinicianID: clinicianID,
-			ClientRef:   clientRefs[i],
+			StaffID:     staffID,
+			CustomerRef: clientRefs[i],
 			TypeID:      fixedTypeID,
 			RoomID:      "",
 			SeriesID:    "",

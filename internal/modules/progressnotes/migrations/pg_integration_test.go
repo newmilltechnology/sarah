@@ -14,7 +14,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"newmill-platform/internal/migrate"
-	clientmigrations "newmill-platform/internal/modules/clientrecord/migrations"
+	clinicalmigrations "newmill-platform/internal/modules/clinical/migrations"
+	clientmigrations "newmill-platform/internal/modules/customers/migrations"
 	"newmill-platform/internal/testdb"
 	coremigrations "newmill-platform/server/migrations"
 )
@@ -93,7 +94,7 @@ func newUUID(t *testing.T) string {
 
 func merged(t *testing.T) fs.FS {
 	t.Helper()
-	m, err := migrate.Merge(coremigrations.FS, clientmigrations.FS, FS)
+	m, err := migrate.Merge(coremigrations.FS, clientmigrations.FS, clinicalmigrations.FS, FS)
 	if err != nil {
 		t.Fatalf("Merge: %v", err)
 	}

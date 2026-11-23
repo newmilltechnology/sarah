@@ -53,8 +53,8 @@ func (t telehealthAppointments) Appointment(ctx context.Context, tenantID, apptI
 	return visitsvc.Appointment{
 		ID:        a.ID,
 		TenantID:  a.TenantID,
-		HostID:    a.ClinicianID,
-		GuestRef:  a.ClientRef,
+		HostID:    a.StaffID,
+		GuestRef:  a.CustomerRef,
 		Start:     a.Start,
 		End:       a.End,
 		Bookable:  a.Status == scheduling.Booked || a.Status == scheduling.Confirmed,

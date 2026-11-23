@@ -139,10 +139,10 @@ func insertTenant(ctx context.Context, t *testing.T, pool *pgxpool.Pool, name st
 	return id
 }
 
-func insertClinician(ctx context.Context, t *testing.T, pool *pgxpool.Pool, tenantID, clinicianID, name string) {
+func insertClinician(ctx context.Context, t *testing.T, pool *pgxpool.Pool, tenantID, staffID, name string) {
 	t.Helper()
 	tenant := mustUUIDBytes(t, tenantID)
-	clinician := mustUUIDBytes(t, clinicianID)
+	clinician := mustUUIDBytes(t, staffID)
 	err := tenancy.WithTenant(ctx, pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx,
 			`INSERT INTO users (id, tenant_id, email, display_name, role, password_hash, synthetic)
@@ -248,7 +248,7 @@ func TestRetiredRuleIsNotReturnedOverPostgres(t *testing.T) {
 	retiredAt := time.Date(2026, time.November, 6, 12, 0, 0, 0, time.UTC)
 	err = tenancy.WithTenant(ctx, pool, ids.tenantA, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx,
-			`UPDATE availability_rules SET retired_at = $1 WHERE clinician_id = $2 AND weekday = $3`,
+			`UPDATE availability_rules SET retired_at = $1 WHERE staff_id = $2 AND weekday = $3`,
 			retiredAt, mustUUIDBytes(t, ids.clinicianA), int(retired.Weekday))
 		return err
 	})
@@ -301,7 +301,7 @@ func TestExceptionsOverlapOrderAndKindsOverPostgres(t *testing.T) {
 	err = tenancy.WithTenant(ctx, pool, ids.tenantA, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx,
 			`UPDATE availability_exceptions SET cancelled_at = $1
-			 WHERE clinician_id = $2 AND kind = 'off' AND starts_at = $3`,
+			 WHERE staff_id = $2 AND kind = 'off' AND starts_at = $3`,
 			cancelledAt, mustUUIDBytes(t, ids.clinicianA), cancelStart)
 		return err
 	})

@@ -13,7 +13,7 @@ import (
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/authz/pgpolicy"
 	"newmill-platform/internal/identity/users"
-	"newmill-platform/internal/modules/clientrecord/clientsvc"
+	"newmill-platform/internal/modules/customers/clientsvc"
 	"newmill-platform/internal/modules/estimates/due"
 	"newmill-platform/internal/modules/estimates/estapi"
 	"newmill-platform/internal/modules/estimates/esthttp"
@@ -148,7 +148,7 @@ func bookingsOf(appts []scheduling.Appointment, loc *time.Location) []due.Bookin
 		if ap.Status != scheduling.Booked && ap.Status != scheduling.Confirmed {
 			continue
 		}
-		out = append(out, due.Booking{AppointmentID: ap.ID, ClientRef: ap.ClientRef, TypeID: ap.TypeID,
+		out = append(out, due.Booking{AppointmentID: ap.ID, ClientRef: ap.CustomerRef, TypeID: ap.TypeID,
 			BookedOn: estapi.DateOf(ap.CreatedAt, loc), ServiceOn: estapi.DateOf(ap.Start, loc)})
 	}
 	return out

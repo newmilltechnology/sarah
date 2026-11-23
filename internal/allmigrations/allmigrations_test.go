@@ -15,14 +15,15 @@ func TestMergedInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FromFS: %v", err)
 	}
-	var sawClient, sawSched, sawNotes, sawPortal, sawProperty, sawPayments, sawNotify, sawClaims, sawTele, sawEst bool
+	var sawClient, sawClinical, sawSched, sawNotes, sawPortal, sawProperty, sawPayments, sawNotify, sawClaims, sawTele, sawEst bool
 	for i, m := range migs {
 		if i > 0 && m.Version <= migs[i-1].Version {
 			t.Fatalf("migration %d out of order", m.Version)
 		}
-		sawClient = sawClient || m.Version == 1005
+		sawClient = sawClient || m.Version == 1003
+		sawClinical = sawClinical || m.Version == 18002
 		sawSched = sawSched || m.Version == 2005
-		sawNotes = sawNotes || m.Version == 3002
+		sawNotes = sawNotes || m.Version == 19002
 		sawPortal = sawPortal || m.Version == 8004
 		sawProperty = sawProperty || m.Version == 10006
 		sawPayments = sawPayments || m.Version == 4002
@@ -31,7 +32,7 @@ func TestMergedInOrder(t *testing.T) {
 		sawTele = sawTele || m.Version == 7002
 		sawEst = sawEst || m.Version == 5005
 	}
-	if !sawClient || !sawSched || !sawNotes || !sawPortal || !sawProperty || !sawPayments || !sawNotify || !sawClaims || !sawTele || !sawEst {
+	if !sawClient || !sawClinical || !sawSched || !sawNotes || !sawPortal || !sawProperty || !sawPayments || !sawNotify || !sawClaims || !sawTele || !sawEst {
 		t.Fatal("a module's migrations are missing from the merged set")
 	}
 }
