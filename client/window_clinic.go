@@ -43,12 +43,6 @@ func init() {
 		},
 	})
 	registerWindow(windowModule{
-		Name: "portal", Show: notPropertyBuild,
-		Nav:   []navLink{{Key: "portal", Label: "Portal", Href: "/portal"}},
-		Match: prefixMatch("/portal"),
-		Serve: func(h *liveHandler, w http.ResponseWriter, r *http.Request) { h.portalRoutes(w, r) },
-	})
-	registerWindow(windowModule{
 		Name:  "property",
 		Nav:   []navLink{{Key: "property", Label: "Property", Href: "/property"}},
 		Match: prefixMatch("/property"),

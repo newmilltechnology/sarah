@@ -101,6 +101,17 @@ func portalOffErr(err error) bool {
 	return errors.As(err, &api) && api.Status == http.StatusNotFound
 }
 
+// portalLinksOff is the page's text when the server runs the portal's
+// staff side but not its public pages, so a link made could not open.
+const portalLinksOff = "The portal's public pages are off on this server, so a link made now could not open. When they run, links can be made here."
+
+// portalLinksOffErr reports whether err is the server's portal_off answer
+// to making a link.
+func portalLinksOffErr(err error) bool {
+	var api *coreclient.APIError
+	return errors.As(err, &api) && api.Status == http.StatusServiceUnavailable && api.Code == "portal_off"
+}
+
 type madeLink struct {
 	Address string
 	Expires string
@@ -342,7 +353,11 @@ func (h *liveHandler) portalMakeLink(w http.ResponseWriter, r *http.Request, p p
 			h.fail(w, r, err)
 			return
 		}
-		h.portalPage(w, r, p, clientID, nil, "", friendly(err))
+		msg := friendly(err)
+		if portalLinksOffErr(err) {
+			msg = portalLinksOff
+		}
+		h.portalPage(w, r, p, clientID, nil, "", msg)
 		return
 	}
 	address := link.URL

@@ -23,6 +23,7 @@ const (
 type portalFake struct {
 	*fakeAPI
 	off        bool
+	linksOff   bool // the server runs the staff side but not the public pages
 	confirmErr error
 }
 
@@ -37,6 +38,9 @@ func (p *portalFake) PortalForms(ctx context.Context) ([]coreclient.PortalForm, 
 }
 func (p *portalFake) MakePortalLink(ctx context.Context, clientID, formID string, days int) (coreclient.PortalLink, error) {
 	p.log("link:" + clientID + ":" + formID)
+	if p.linksOff {
+		return coreclient.PortalLink{}, &coreclient.APIError{Status: 503, Code: "portal_off"}
+	}
 	return coreclient.PortalLink{LinkID: fakeLink, ClientID: clientID, FormID: formID,
 		ExpiresAt: time.Date(2026, 11, 30, 18, 0, 0, 0, time.UTC), URL: fakeAddress}, nil
 }
@@ -317,5 +321,21 @@ func TestSignOutForgetsHeldLinks(t *testing.T) {
 	}
 	if !stillOther {
 		t.Error("another window's held link was dropped")
+	}
+}
+
+// TestPortalLinksOff: a server running the portal's staff side with its
+// public pages off answers a new link with portal_off; the page says why
+// and shows no link.
+func TestPortalLinksOff(t *testing.T) {
+	h, p := signedInPortal(t, "front_desk")
+	p.linksOff = true
+	rec := send(h, http.MethodPost, "/portal/links", url.Values{"client_id": {fakeClient}, "form_id": {fakeForm}})
+	body := rec.Body.String()
+	if !strings.Contains(body, "public pages are off") || strings.Contains(body, fakeAddress) {
+		t.Fatalf("links-off page = %d", rec.Code)
+	}
+	if !strings.Contains(body, "SYNTH Sample intake (version 1)") {
+		t.Fatal("the rest of the page is not shown")
 	}
 }
