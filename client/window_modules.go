@@ -17,6 +17,9 @@ type navLink struct {
 	Key   string // matched against pageView.Nav to mark the current page
 	Label string
 	Href  string
+	// Count, when set, is a number shown on the link (unread messages); it
+	// is asked on every page, so it must be cheap, and an error shows none.
+	Count func(h *liveHandler, r *http.Request) int
 }
 
 // windowModule is a module's part of the window.
@@ -90,3 +93,24 @@ func (h *liveHandler) serveModule(w http.ResponseWriter, r *http.Request) bool {
 // notPropertyBuild keeps the clinic modules' links out of a property build
 // until the builds leave those modules out altogether (plan v2 step 7).
 func notPropertyBuild(me coreclient.Me) bool { return me.Build != "property" }
+
+// navItem is a nav link as a page shows it.
+type navItem struct {
+	Key, Label, Href string
+	Badge            int
+}
+
+// navItems is navFor with each link's count asked.
+func (h *liveHandler) navItems(r *http.Request, me coreclient.Me) []navItem {
+	var out []navItem
+	for _, l := range navFor(me) {
+		it := navItem{Key: l.Key, Label: l.Label, Href: l.Href}
+		if l.Count != nil && me.UserID != "" {
+			if n := l.Count(h, r); n > 0 {
+				it.Badge = n
+			}
+		}
+		out = append(out, it)
+	}
+	return out
+}

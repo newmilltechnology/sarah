@@ -21,6 +21,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	_ "time/tzdata" // zone names check the same on every machine
 )
 
 // Kind is how a setting's value is read.
@@ -31,6 +33,7 @@ const (
 	Choice Kind = "choice" // one of Choices
 	Int    Kind = "int"    // a whole number within Min and Max
 	Text   Kind = "text"   // up to MaxText characters
+	Zone   Kind = "zone"   // an IANA time zone name, or "" for the server's own
 )
 
 // MaxText is the longest Text value.
@@ -85,6 +88,12 @@ func (d Def) Check(value string) (string, error) {
 			return "", ErrInvalid
 		}
 		v = strconv.Itoa(n)
+	case Zone:
+		if v != "" {
+			if _, err := time.LoadLocation(v); err != nil || v == "Local" {
+				return "", ErrInvalid
+			}
+		}
 	case Text:
 		if !utf8.ValidString(v) || utf8.RuneCountInString(v) > MaxText {
 			return "", ErrInvalid
@@ -285,4 +294,28 @@ func (m *MemoryStore) Put(ctx context.Context, tenantID, key, value, by string, 
 	}
 	m.vals[tenantID][key] = value
 	return nil
+}
+
+// CoreTimeZone is the core's own setting: the business's time zone, which
+// every module reads (Nicky's plan v2, 2026-11-22: one setting, not one per
+// module). Empty means the server's own zone.
+const CoreTimeZone = "core.time_zone"
+
+// CoreDefs are the core's own settings, registered in every build.
+func CoreDefs() []Def {
+	return []Def{{Key: CoreTimeZone, Label: "Time zone", Kind: Zone, Default: "",
+		Help: "The time zone of the business, such as America/Chicago. Empty uses this computer's."}}
+}
+
+// Location is the business's time zone: the core setting, or the server's
+// zone when it is empty.
+func (s *Settings) Location(ctx context.Context, tenantID string) (*time.Location, error) {
+	v, err := s.Get(ctx, tenantID, CoreTimeZone)
+	if err != nil {
+		return nil, err
+	}
+	if v == "" {
+		return time.Local, nil
+	}
+	return time.LoadLocation(v)
 }
