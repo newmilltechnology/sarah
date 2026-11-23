@@ -69,7 +69,7 @@ func newFixture(t *testing.T) *fixture {
 		}
 		return nil
 	}
-	if err := reg.AddOwner(tasks.Owner{Type: "property.unit", Class: phiguard.P1, Categories: []string{"plumbing", "electrical"},
+	if err := reg.AddOwner(tasks.Owner{Type: "property.unit", Label: "Unit work", Class: phiguard.P1, Categories: []string{"plumbing", "electrical"},
 		Approval: true,
 		Exists: func(ctx context.Context, tenantID, id string) error {
 			if tenantID == synthTenant && (id == synthUnit || id == synthUnit2) {
@@ -489,6 +489,7 @@ func TestRegistry(t *testing.T) {
 		{Type: "notes", Class: phiguard.P3, Exists: ex, MayRead: ok, MayWrite: ok},
 		{Type: "x", Class: phiguard.P1, MayRead: ok, MayWrite: ok},
 		{Type: "y", Class: phiguard.P1, Exists: ex, MayRead: ok, MayWrite: ok, Categories: []string{"a", "a"}},
+		{Type: "z", Label: "bad\x00label", Class: phiguard.P1, Exists: ex, MayRead: ok, MayWrite: ok},
 	} {
 		if err := reg.AddOwner(bad); !errors.Is(err, tasks.ErrBadOwner) {
 			t.Errorf("bad owner %q accepted: %v", bad.Type, err)
@@ -501,5 +502,27 @@ func TestRegistry(t *testing.T) {
 	}
 	if got := reg.Categories(); len(got) != 1 || got[0] != "follow_up" {
 		t.Fatalf("categories %v", got)
+	}
+}
+
+// Staff learn the owner types (labels, categories), never their rules; a
+// field role is refused.
+func TestOwnerTypes(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	got, err := f.svc.OwnerTypes(ctx, desk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Type != "office" || got[0].Label != "office" || got[1].Label != "Unit work" ||
+		!got[1].Approval || len(got[1].Categories) != 2 {
+		t.Fatalf("owner types %+v", got)
+	}
+	got[1].Categories[0] = "changed"
+	if again, _ := f.svc.OwnerTypes(ctx, admin); again[1].Categories[0] != "plumbing" {
+		t.Fatal("a caller changed the registry")
+	}
+	if _, err := f.svc.OwnerTypes(ctx, tech); err == nil {
+		t.Fatal("a field role read the owner types")
 	}
 }

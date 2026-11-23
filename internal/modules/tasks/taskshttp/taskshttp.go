@@ -32,6 +32,7 @@ type api struct{ svc *taskssvc.Service }
 func Routes(d Deps) []apihttp.Route {
 	a := &api{svc: d.Tasks}
 	return []apihttp.Route{
+		{Pattern: "GET /v1/tasks/owners", Handler: a.ownersList},
 		{Pattern: "GET /v1/tasks/items", Handler: a.itemsList},
 		{Pattern: "POST /v1/tasks/items", Handler: a.itemOpen, MaxBody: textBody},
 		{Pattern: "GET /v1/tasks/items/{id}", Handler: a.itemGet},
@@ -166,6 +167,31 @@ func list[T, J any](in []T, f func(T) J) []J {
 		out = append(out, f(v))
 	}
 	return out
+}
+
+// OwnerJSON is a registered owner type.
+type OwnerJSON struct {
+	Type       string   `json:"type"`
+	Label      string   `json:"label"`
+	Categories []string `json:"categories"`
+	Approval   bool     `json:"approval"`
+}
+
+func ownerJSON(o tasks.OwnerInfo) OwnerJSON {
+	cs := o.Categories
+	if cs == nil {
+		cs = []string{}
+	}
+	return OwnerJSON{Type: o.Type, Label: o.Label, Categories: cs, Approval: o.Approval}
+}
+
+func (a *api) ownersList(w http.ResponseWriter, r *http.Request, actor authz.Actor) {
+	out, err := a.svc.OwnerTypes(r.Context(), actor)
+	if err != nil {
+		apihttp.WriteServiceError(w, err)
+		return
+	}
+	apihttp.WriteJSON(w, http.StatusOK, map[string]any{"owners": list(out, ownerJSON)})
 }
 
 // --- items.
