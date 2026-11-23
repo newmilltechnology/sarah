@@ -266,6 +266,9 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/property/leases/") && strings.HasSuffix(r.URL.Path, "/documents") {
 			limit = docsFormLimit // the administrator's scanned pages
 		}
+		if l := moduleBodyLimit(r.URL.Path); l > limit {
+			limit = l
+		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 	} else if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		writePlain(w, http.StatusMethodNotAllowed, "method not allowed\n")

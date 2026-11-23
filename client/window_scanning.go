@@ -120,6 +120,12 @@ func init() {
 		Nav:   []navLink{{Key: "scanner", Label: "Scanner", Href: "/scanner"}},
 		Match: prefixMatch("/scanner"),
 		Serve: func(h *liveHandler, w http.ResponseWriter, r *http.Request) { h.scannerRoutes(w, r) },
+		BodyLimit: func(path string) int64 {
+			if path == "/scanner/send" {
+				return scanFormLimit
+			}
+			return 0
+		},
 	})
 	livePages["scanner"] = scannerPage
 	livePages["scanner_page"] = scannerOnePage

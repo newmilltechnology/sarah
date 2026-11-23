@@ -35,6 +35,9 @@ type windowModule struct {
 	// Match reports whether a path is this module's; Serve answers it.
 	Match func(path string) bool
 	Serve func(h *liveHandler, w http.ResponseWriter, r *http.Request)
+	// BodyLimit, when set, is the largest POST body the module takes on a
+	// path (a scanned page, a lease scan); zero leaves the window's default.
+	BodyLimit func(path string) int64
 }
 
 var windowModules []windowModule
@@ -113,4 +116,18 @@ func (h *liveHandler) navItems(r *http.Request, me coreclient.Me) []navItem {
 		out = append(out, it)
 	}
 	return out
+}
+
+// moduleBodyLimit is the largest body a module allows on path; zero if none
+// says.
+func moduleBodyLimit(path string) int64 {
+	var max int64
+	for _, m := range windowModules {
+		if m.BodyLimit != nil && m.Match(path) {
+			if l := m.BodyLimit(path); l > max {
+				max = l
+			}
+		}
+	}
+	return max
 }
