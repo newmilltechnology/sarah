@@ -344,6 +344,7 @@ func All() []module.Module {
 		TasksModule(),
 		MessagingModule(),
 		InvoicingModule(),
+		FormsModule(),
 		// A new module adds its own line here, in Requires order.
 	}
 }

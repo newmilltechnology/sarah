@@ -14,6 +14,7 @@ import (
 	clientmigrations "newmill-platform/internal/modules/customers/migrations"
 	docmigrations "newmill-platform/internal/modules/documents/migrations"
 	estmigrations "newmill-platform/internal/modules/estimates/migrations"
+	formsmigrations "newmill-platform/internal/modules/forms/migrations"
 	invmigrations "newmill-platform/internal/modules/invoicing/migrations"
 	msgmigrations "newmill-platform/internal/modules/messaging/migrations"
 	paymigrations "newmill-platform/internal/modules/payments/migrations"
@@ -45,6 +46,7 @@ func FS() (fs.FS, error) {
 		taskmigrations.FS,
 		msgmigrations.FS,
 		invmigrations.FS,
+		formsmigrations.FS,
 		// A new module adds its own line here.
 		portalmigrations.FS,
 		clinicalmigrations.FS,
