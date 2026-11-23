@@ -361,6 +361,7 @@ func All() []module.Module {
 	return []module.Module{
 		ReportingModule(),
 		CustomersModule(),
+		DocumentsModule(),
 		SchedulingModule(),
 		ClinicalModule(),
 		ProgressNotesModule(),
