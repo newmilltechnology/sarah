@@ -17,6 +17,7 @@ import (
 	notesmigrations "newmill-platform/internal/modules/progressnotes/migrations"
 	propmigrations "newmill-platform/internal/modules/property/migrations"
 	schedmigrations "newmill-platform/internal/modules/scheduling/migrations"
+	stmigrations "newmill-platform/internal/modules/stafftime/migrations"
 	telemigrations "newmill-platform/internal/modules/videovisits/migrations"
 	notifymigrations "newmill-platform/internal/notify/migrations"
 	coremigrations "newmill-platform/server/migrations"
@@ -24,5 +25,5 @@ import (
 
 // FS returns the merged set.
 func FS() (fs.FS, error) {
-	return migrate.Merge(coremigrations.FS, clientmigrations.FS, schedmigrations.FS, notesmigrations.FS, paymigrations.FS, notifymigrations.FS, claimmigrations.FS, telemigrations.FS, estmigrations.FS, portalmigrations.FS, propmigrations.FS)
+	return migrate.Merge(coremigrations.FS, clientmigrations.FS, schedmigrations.FS, notesmigrations.FS, paymigrations.FS, notifymigrations.FS, claimmigrations.FS, telemigrations.FS, estmigrations.FS, portalmigrations.FS, propmigrations.FS, stmigrations.FS)
 }
