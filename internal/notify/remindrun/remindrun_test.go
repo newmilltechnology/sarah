@@ -81,7 +81,11 @@ type rig struct {
 func newRig(t *testing.T, cfg fakeConfigs, list []reminders.Appointment) rig {
 	t.Helper()
 	r := rig{appts: &fakeAppts{list: list}, sender: notify.NewFakeSender(), chain: audit.NewMemoryStore()}
-	gw, err := notify.NewGateway(r.sender, contacts{}, full{}, notify.NewMemorySendLog(), audit.NewWriter(r.chain))
+	tmpl := notify.NewRegistry()
+	if err := tmpl.Register(reminders.Templates()...); err != nil {
+		t.Fatal(err)
+	}
+	gw, err := notify.NewGateway(r.sender, tmpl, contacts{}, full{}, notify.NewMemorySendLog(), audit.NewWriter(r.chain))
 	if err != nil {
 		t.Fatal(err)
 	}

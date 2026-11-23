@@ -38,7 +38,7 @@ func TestEntryNoticesSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	sender := notify.NewFakeSender()
-	gw, err := notify.NewGateway(sender, ResidentContacts{Store: f.store}, fullLevels{}, notify.NewMemorySendLog(), audit.NewWriter(audit.NewMemoryStore()))
+	gw, err := notify.NewGateway(sender, notify.Builtin(), ResidentContacts{Store: f.store}, fullLevels{}, notify.NewMemorySendLog(), audit.NewWriter(audit.NewMemoryStore()))
 	if err != nil {
 		t.Fatal(err)
 	}

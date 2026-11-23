@@ -14,8 +14,10 @@ import (
 // supply only variables.
 type TemplateID string
 
-// TemplateAppointmentReminder is the appointment reminder.
-const TemplateAppointmentReminder TemplateID = "appointment.reminder"
+// This file holds the wording of modules that have not yet moved it into
+// their own registration (plan v2: each module registers its templates in a
+// Registry). Only property's notices are left; when they move, the table,
+// Fill and Builtin go.
 
 // Property management's tenant notices: rent due, and rent not received.
 // They use only sender_name and date, at every level.
@@ -30,25 +32,23 @@ const (
 	TemplatePropertyEmergencyAlert TemplateID = "property.emergency_alert"
 )
 
-// Placeholders a template may use, with their class. Nothing above P1 is a
-// placeholder at any level, and there is no way to add one at run time.
+// Placeholders the texts in this file use, with their class. Nothing above
+// P1 is a placeholder at any level, and there is no way to add one at run
+// time.
 const (
-	// VarSenderName is the name the clinic chooses to sign reminders with.
+	// VarSenderName is the name the business signs its messages with.
 	VarSenderName = "sender_name"
-	// VarDate is the appointment day as the caller formats it.
+	// VarDate is a day as the caller formats it.
 	VarDate = "date"
-	// VarTime is the appointment time as the caller formats it.
+	// VarTime is a time as the caller formats it.
 	VarTime = "time"
-	// VarClinicianName is the clinician's name, used only at the Lower level.
-	VarClinicianName = "clinician_name"
 )
 
-// placeholderClass is the class of every placeholder any template uses.
+// placeholderClass is the class of every placeholder this file's texts use.
 var placeholderClass = map[string]phiguard.Class{
-	VarSenderName:    phiguard.P0,
-	VarDate:          phiguard.P1,
-	VarTime:          phiguard.P1,
-	VarClinicianName: phiguard.P1,
+	VarSenderName: phiguard.P0,
+	VarDate:       phiguard.P1,
+	VarTime:       phiguard.P1,
 }
 
 // maxValue is the longest value, in runes, a placeholder may take.
@@ -69,25 +69,10 @@ type textKey struct {
 	level   switches.Level
 }
 
-// texts holds every template. The Full level is the minimum-content rule: no
-// clinician, no appointment type, no reason, no clinical word. Lower is only
-// for a clinic that is not HIPAA-covered and has lowered the
-// notification_content switch.
+// texts holds the templates not yet registered by their module. The Full
+// level is the minimum-content rule; Lower is only for a business that is
+// not HIPAA-covered and has lowered the notification_content switch.
 var texts = map[textKey]text{
-	{TemplateAppointmentReminder, ChannelEmail, switches.Full}: {
-		subject: "Appointment reminder",
-		body:    "Hello,\n\nThis is a reminder from {{sender_name}} of your appointment on {{date}} at {{time}}.\n\nReply C to confirm. To cancel or change it, please contact the office.\n",
-	},
-	{TemplateAppointmentReminder, ChannelEmail, switches.Lower}: {
-		subject: "Appointment reminder",
-		body:    "Hello,\n\nThis is a reminder from {{sender_name}} of your appointment with {{clinician_name}} on {{date}} at {{time}}.\n\nReply C to confirm. To cancel or change it, please contact the office.\n",
-	},
-	{TemplateAppointmentReminder, ChannelSMS, switches.Full}: {
-		body: "{{sender_name}}: reminder of your appointment {{date}} at {{time}}. Reply C to confirm.",
-	},
-	{TemplateAppointmentReminder, ChannelSMS, switches.Lower}: {
-		body: "{{sender_name}}: reminder of your appointment with {{clinician_name}} {{date}} at {{time}}. Reply C to confirm.",
-	},
 	{TemplatePropertyRentDue, ChannelEmail, switches.Full}:         rentDueEmail,
 	{TemplatePropertyRentDue, ChannelEmail, switches.Lower}:        rentDueEmail,
 	{TemplatePropertyRentDue, ChannelSMS, switches.Full}:           rentDueSMS,
@@ -174,11 +159,20 @@ func (r Rendered) LogValue() slog.Value {
 	)
 }
 
+// Builtin is the Templates of this file, for a gateway whose module has not
+// yet registered its own wording.
+func Builtin() Templates { return builtin{} }
+
+type builtin struct{}
+
+func (builtin) Fill(id TemplateID, c Channel, level switches.Level, vars map[string]string) (Rendered, error) {
+	return Fill(id, c, level, vars)
+}
+
 // Fill renders template id for channel c at level, from vars.
 //
 // Every placeholder of the chosen text needs a non-empty value; a key in vars
-// that the text does not use is refused, never dropped, so a caller that
-// passes clinician_name at Full finds out. A value is at most 64 characters
+// that the text does not use is refused, never dropped. A value is at most 64 characters
 // and holds no control character, newline, "{{" or "}}". Substitution is one
 // pass: a value is never scanned for placeholders. An SMS body is at most 320
 // characters.

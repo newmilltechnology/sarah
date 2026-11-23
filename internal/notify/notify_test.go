@@ -24,7 +24,7 @@ const (
 )
 
 func synthMessage(c Channel) Message {
-	m := Message{TenantID: synthTenant, Channel: c, TemplateID: string(TemplateAppointmentReminder), RefID: synthAppt, Body: secretBody}
+	m := Message{TenantID: synthTenant, Channel: c, TemplateID: "test.reminder", RefID: synthAppt, Body: secretBody}
 	if c == ChannelEmail {
 		m.To = synthEmail
 		m.Subject = secretSubj

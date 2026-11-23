@@ -219,7 +219,7 @@ func PropertySendJob(pool *pgxpool.Pool, deps server.Deps) server.Job {
 	if err != nil {
 		return j
 	}
-	gw, err := notify.NewGateway(sender, propsvc.ResidentContacts{Store: store}, propertyLevels{pgtenants.New(pool)},
+	gw, err := notify.NewGateway(sender, notify.Builtin(), propsvc.ResidentContacts{Store: store}, propertyLevels{pgtenants.New(pool)},
 		pgnotify.New(pool), audit.NewWriter(pgstore.New(pool)))
 	if err != nil {
 		return j

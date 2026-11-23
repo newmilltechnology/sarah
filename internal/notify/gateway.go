@@ -64,9 +64,9 @@ var ErrNoAddress error = &phiguard.ClientError{Code: phiguard.ErrNotFound}
 // Request asks the gateway to send one templated message about one record.
 //
 // RefType and RefID name the record (for a reminder, "appointment" and its
-// id). Key is the planner's reminder key. Vars fill the template; at the Full
-// level the gateway leaves out clinician_name itself, so a caller need not
-// know the clinic's level.
+// id). Key is the caller's send-once key. Vars fill the template; a value
+// only the Lower text uses is dropped at Full by the templates, so a caller
+// need not know the clinic's level.
 type Request struct {
 	TenantID   string
 	TemplateID TemplateID
@@ -80,22 +80,24 @@ type Request struct {
 
 // Gateway fills, sends and audits messages. It is the only path to a Sender.
 type Gateway struct {
-	sender   Sender
-	contacts Contacts
-	levels   ContentLevels
-	log      SendLog
-	audit    *audit.Writer
+	sender    Sender
+	templates Templates
+	contacts  Contacts
+	levels    ContentLevels
+	log       SendLog
+	audit     *audit.Writer
 }
 
 // ErrMissingDependency is returned by NewGateway when a dependency is nil.
 var ErrMissingDependency = errors.New("notify: missing dependency")
 
-// NewGateway returns a Gateway. Every argument is required.
-func NewGateway(s Sender, c Contacts, l ContentLevels, log SendLog, w *audit.Writer) (*Gateway, error) {
-	if s == nil || c == nil || l == nil || log == nil || w == nil {
+// NewGateway returns a Gateway. Every argument is required. t holds the
+// wording the sending modules registered (a *Registry).
+func NewGateway(s Sender, t Templates, c Contacts, l ContentLevels, log SendLog, w *audit.Writer) (*Gateway, error) {
+	if s == nil || t == nil || c == nil || l == nil || log == nil || w == nil {
 		return nil, ErrMissingDependency
 	}
-	return &Gateway{sender: s, contacts: c, levels: l, log: log, audit: w}, nil
+	return &Gateway{sender: s, templates: t, contacts: c, levels: l, log: log, audit: w}, nil
 }
 
 // Send fills req's template at the clinic's content level, looks up the
@@ -145,19 +147,7 @@ func (g *Gateway) deliver(ctx context.Context, req Request) (Outcome, string) {
 	if err != nil {
 		return OutcomeFailed, ""
 	}
-	// Lower may name the clinician; without a name it falls back to the
-	// Full text rather than refusing the reminder.
-	if level == switches.Lower && req.Vars[VarClinicianName] == "" {
-		level = switches.Full
-	}
-	vars := make(map[string]string, len(req.Vars))
-	for k, v := range req.Vars {
-		if level == switches.Full && k == VarClinicianName {
-			continue
-		}
-		vars[k] = v
-	}
-	r, err := Fill(req.TemplateID, req.Channel, level, vars)
+	r, err := g.templates.Fill(req.TemplateID, req.Channel, level, req.Vars)
 	if err != nil {
 		return OutcomeRefused, ""
 	}
