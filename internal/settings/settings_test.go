@@ -79,3 +79,27 @@ func TestGetSetAndLocks(t *testing.T) {
 		t.Errorf("int clean = %q, %v", v, err)
 	}
 }
+
+func TestZoneKindAndCoreTimeZone(t *testing.T) {
+	d := CoreDefs()[0]
+	for v, ok := range map[string]bool{"": true, "America/Chicago": true, "UTC": true, "Local": false, "SYNTH/Nowhere": false, "../etc": false} {
+		if _, err := d.Check(v); (err == nil) != ok {
+			t.Errorf("%q: %v", v, err)
+		}
+	}
+	r := NewRegistry()
+	if err := r.Register(CoreDefs()...); err != nil {
+		t.Fatal(err)
+	}
+	s := &Settings{Registry: r, Store: NewMemoryStore()}
+	ctx := context.Background()
+	if loc, err := s.Location(ctx, "SYNTH-tenant"); err != nil || loc != time.Local {
+		t.Fatalf("default = %v, %v", loc, err)
+	}
+	if err := s.Set(ctx, "SYNTH-tenant", CoreTimeZone, "America/Chicago", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if loc, err := s.Location(ctx, "SYNTH-tenant"); err != nil || loc.String() != "America/Chicago" {
+		t.Fatalf("set = %v, %v", loc, err)
+	}
+}
