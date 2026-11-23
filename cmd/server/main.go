@@ -104,7 +104,7 @@ func run(ctx context.Context, opts options) error {
 	))
 
 	mods := assembly()
-	wired, err := serverwire.Wire(pool, cfg.FieldKey, logger, mods)
+	wired, err := serverwire.Wire(pool, cfg.FieldKey, logger, mods, m)
 	if err != nil {
 		return err
 	}
@@ -144,6 +144,7 @@ func run(ctx context.Context, opts options) error {
 		fmt.Printf("portal listening on %s\n", portalSrv.Addr)
 	}
 	server.RunJobs(ctx, deps, wired.Jobs(deps), m[envClinicID])
+	wired.Start(ctx, deps)
 
 	srv := &http.Server{
 		Addr:              opts.Addr,

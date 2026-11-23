@@ -3,6 +3,7 @@
 package serverwire
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"time"
@@ -87,7 +88,7 @@ type Wired struct {
 // DepsFor builds the core's dependencies and runs each module's Data hook;
 // see Wire.
 func DepsFor(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger, mods []module.Module) (server.Deps, error) {
-	w, err := Wire(pool, fieldKey, logger, mods)
+	w, err := Wire(pool, fieldKey, logger, mods, nil)
 	if err != nil {
 		return server.Deps{}, err
 	}
@@ -96,7 +97,9 @@ func DepsFor(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger, mods []mo
 
 // Wire builds the core's dependencies over pool, then runs each module's
 // Data hook in order. A module not in mods is not wired.
-func Wire(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger, mods []module.Module) (*Wired, error) {
+// config is the server's configuration; modules see only their own keys
+// (module.EnvFrom). nil gives them none.
+func Wire(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger, mods []module.Module, config map[string]string) (*Wired, error) {
 	if err := module.Check(coremigrations.FS, mods); err != nil {
 		return nil, errors.New("module assembly")
 	}
@@ -127,7 +130,7 @@ func Wire(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger, mods []modul
 		Relay:        audit.NewRelay(pgstore.New(pool)),
 		Settings:     set,
 	}
-	c := &module.Context{Pool: pool, FieldKey: fieldKey, Deps: &deps, Settings: set}
+	c := &module.Context{Pool: pool, FieldKey: fieldKey, Deps: &deps, Settings: set, Env: module.EnvFrom(config)}
 	for _, m := range mods {
 		if m.Data == nil {
 			continue
@@ -156,4 +159,15 @@ func (w *Wired) Jobs(final server.Deps) []server.Job {
 		jobs = append(jobs, uploadSweep(final.Data.Files))
 	}
 	return jobs
+}
+
+// Start runs every module's Start hook with the server's context, once the
+// dependencies are final.
+func (w *Wired) Start(ctx context.Context, final server.Deps) {
+	w.ctx.Deps = &final
+	for _, m := range w.mods {
+		if m.Start != nil {
+			m.Start(ctx, w.ctx)
+		}
+	}
 }

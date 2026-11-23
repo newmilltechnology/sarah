@@ -52,3 +52,15 @@ func TestCheck(t *testing.T) {
 		t.Errorf("merged set lacks beta: %v", err)
 	}
 }
+
+func TestEnvFromOnlyModuleKeys(t *testing.T) {
+	env := EnvFrom(map[string]string{"NEWMILL_M_AI_ENDPOINT": "http://127.0.0.1:8080", "NEWMILL_FIELD_KEY": "SYNTH-secret", "NEWMILL_M_": "x"})
+	if env("NEWMILL_M_AI_ENDPOINT") != "http://127.0.0.1:8080" {
+		t.Error("a module key was not readable")
+	}
+	for _, k := range []string{"NEWMILL_FIELD_KEY", "NEWMILL_M_", "NEWMILL_M_ai_x", "PATH"} {
+		if env(k) != "" {
+			t.Errorf("%s was readable", k)
+		}
+	}
+}

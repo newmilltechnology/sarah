@@ -10,6 +10,7 @@
 package module
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"regexp"
@@ -31,6 +32,10 @@ type Context struct {
 	Deps *server.Deps
 	// Settings is the build's settings (every module's definitions).
 	Settings *settings.Settings
+	// Env reads the module configuration the server was started with: only
+	// keys NEWMILL_M_<MODULE>_<NAME> (EnvKeyRE), never the core's own keys,
+	// so a module cannot see the database or field keys. "" when unset.
+	Env func(key string) string
 
 	services map[string]any
 }
@@ -81,6 +86,10 @@ type Module struct {
 	// Jobs are the module's background jobs, once the server's dependencies
 	// are complete; nil for none.
 	Jobs func(c *Context) []server.Job
+	// Start runs once, after the server is wired, for work that lasts as long
+	// as the server (a queue worker); it must return at once, run its work in
+	// its own goroutine, and stop when ctx ends. nil for none.
+	Start func(ctx context.Context, c *Context)
 }
 
 var nameRE = regexp.MustCompile(`^[a-z][a-z0-9]{1,30}$`)
@@ -144,4 +153,18 @@ func Has(mods []Module, name string) bool {
 		}
 	}
 	return false
+}
+
+// EnvKeyRE is the shape of a module configuration key.
+var EnvKeyRE = regexp.MustCompile(`^NEWMILL_M_[A-Z][A-Z0-9]*_[A-Z0-9_]+$`)
+
+// EnvFrom returns an Env over the server's configuration that answers only
+// module configuration keys.
+func EnvFrom(config map[string]string) func(string) string {
+	return func(key string) string {
+		if !EnvKeyRE.MatchString(key) {
+			return ""
+		}
+		return config[key]
+	}
 }
