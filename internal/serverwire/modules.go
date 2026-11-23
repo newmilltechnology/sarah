@@ -408,6 +408,7 @@ func ReportingModule() module.Module {
 func All() []module.Module {
 	return []module.Module{
 		ReportingModule(),
+		DocumentsModule(),
 		ClientRecordModule(),
 		SchedulingModule(),
 		ProgressNotesModule(),
