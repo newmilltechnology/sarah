@@ -55,7 +55,7 @@ func TestJobWiresOverPool(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	j := Job(pool, server.Deps{Audit: w, Settings: set}, clients, sched)
+	j := Job(pool, server.Deps{Audit: w, Settings: set}, clients, sched, reminderTemplates(t))
 	if j.Run == nil {
 		t.Fatal("Job over a live pool has no Run")
 	}

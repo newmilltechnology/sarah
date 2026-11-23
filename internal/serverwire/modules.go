@@ -45,6 +45,7 @@ import (
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/modules/videovisits"
 	telemigrations "newmill-platform/internal/modules/videovisits/migrations"
+	"newmill-platform/internal/notify"
 	notifymigrations "newmill-platform/internal/notify/migrations"
 	"newmill-platform/internal/notify/reminderjob"
 	"newmill-platform/internal/notify/reminders"
@@ -153,14 +154,45 @@ func PaymentsModule() module.Module {
 	return module.Module{Name: "payments", Migrations: paymigrations.FS, Settings: payments.Settings}
 }
 
-// RemindersModule is appointment reminders through the notify gateway.
+// ServiceNotifications is the name the notifications module publishes its
+// template registry under (*notify.Registry).
+const ServiceNotifications = "notifications"
+
+// NotificationsModule is the notifications base module: the send log, and
+// the registry each sending module adds its own wording to in its Data hook.
+// Its Jobs hook runs after every module's Data hook and freezes the
+// registry, so no wording is added once the server runs.
+func NotificationsModule() module.Module {
+	return module.Module{Name: "notifications", Migrations: notifymigrations.FS,
+		Data: func(c *module.Context) error { return c.Provide(ServiceNotifications, notify.NewRegistry()) },
+		Jobs: func(c *module.Context) []server.Job {
+			if reg, ok := module.Get[*notify.Registry](c, ServiceNotifications); ok {
+				reg.Freeze()
+			}
+			return nil
+		}}
+}
+
+// RemindersModule is appointment reminders through the notify gateway. It
+// registers its wording with the notifications module.
 func RemindersModule() module.Module {
-	return module.Module{Name: "reminders", Requires: []string{"clientrecord", "scheduling"},
-		Migrations: notifymigrations.FS, Settings: reminders.Settings,
+	return module.Module{Name: "reminders", Requires: []string{"clientrecord", "scheduling", "notifications"},
+		Settings: reminders.Settings,
+		Data: func(c *module.Context) error {
+			reg, ok := module.Get[*notify.Registry](c, ServiceNotifications)
+			if !ok {
+				return errors.New("reminders: no notifications registry")
+			}
+			return reg.Register(reminders.Templates()...)
+		},
 		Jobs: func(c *module.Context) []server.Job {
 			clients, _ := module.Get[*clientsvc.Service](c, ServiceClients)
 			sched, _ := module.Get[*schedsvc.Service](c, ServiceSchedule)
-			return []server.Job{reminderjob.Job(c.Pool, *c.Deps, clients, sched)}
+			var templates notify.Templates
+			if reg, ok := module.Get[*notify.Registry](c, ServiceNotifications); ok && reg != nil {
+				templates = reg
+			}
+			return []server.Job{reminderjob.Job(c.Pool, *c.Deps, clients, sched, templates)}
 		}}
 }
 
@@ -280,7 +312,7 @@ func PropertyModule() module.Module {
 
 // All is every module: the build as it has been until now.
 func All() []module.Module {
-	return []module.Module{ClientRecordModule(), SchedulingModule(), ProgressNotesModule(), PaymentsModule(), RemindersModule(), ClaimsModule(),
+	return []module.Module{ClientRecordModule(), SchedulingModule(), ProgressNotesModule(), PaymentsModule(), NotificationsModule(), RemindersModule(), ClaimsModule(),
 		TelehealthModule(), EstimatesModule(), PortalModule(), PropertyModule()}
 }
 

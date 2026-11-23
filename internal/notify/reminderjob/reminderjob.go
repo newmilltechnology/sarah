@@ -55,15 +55,16 @@ type Tenants interface {
 
 // Deps is everything the job needs. All fields are required.
 type Deps struct {
-	Schedule Upcoming
-	Zones    schedsvc.Zones
-	Clients  Addresses
-	Tenants  Tenants
-	Settings *settings.Settings
-	SendLog  notify.SendLog
-	Sender   notify.Sender
-	Audit    *audit.Writer
-	Clock    func() time.Time
+	Schedule  Upcoming
+	Zones     schedsvc.Zones
+	Clients   Addresses
+	Tenants   Tenants
+	Settings  *settings.Settings
+	SendLog   notify.SendLog
+	Sender    notify.Sender
+	Templates notify.Templates
+	Audit     *audit.Writer
+	Clock     func() time.Time
 }
 
 // ErrMissingDependency is returned by New when a field of Deps is nil.
@@ -82,11 +83,11 @@ type Runner struct {
 // New wires the adapters, the gateway and the run.
 func New(d Deps) (*Runner, error) {
 	if d.Schedule == nil || d.Zones == nil || d.Clients == nil || d.Tenants == nil || d.Settings == nil ||
-		d.SendLog == nil || d.Sender == nil || d.Audit == nil || d.Clock == nil {
+		d.SendLog == nil || d.Sender == nil || d.Templates == nil || d.Audit == nil || d.Clock == nil {
 		return nil, ErrMissingDependency
 	}
 	job := authz.SystemJob{Name: Name}
-	gw, err := notify.NewGateway(d.Sender, contacts{d.Clients, job}, levels{d.Tenants}, d.SendLog, d.Audit)
+	gw, err := notify.NewGateway(d.Sender, d.Templates, contacts{d.Clients, job}, levels{d.Tenants}, d.SendLog, d.Audit)
 	if err != nil {
 		return nil, ErrMissingDependency
 	}
