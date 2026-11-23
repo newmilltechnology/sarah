@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -39,7 +40,13 @@ type harness struct {
 	birth    time.Time
 	form     portal.Form
 	staff    authz.Actor
+	// skew moves the link pages' clock ahead of the wall clock, in
+	// nanoseconds, so a test can outlast a session.
+	skew atomic.Int64
 }
+
+// now is the link pages' clock: the wall clock plus skew.
+func (h *harness) now() time.Time { return time.Now().Add(time.Duration(h.skew.Load())) }
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
@@ -70,7 +77,7 @@ func newHarness(t *testing.T) *harness {
 	}
 	ps := portalweb.NewServer(nil)
 	h.purposes = portal.NewPurposes()
-	sections, err := IntakeSections(h.svc, h.purposes, nil)
+	sections, err := IntakeSections(h.svc, h.purposes, h.now)
 	if err != nil {
 		t.Fatal(err)
 	}

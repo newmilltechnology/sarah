@@ -328,12 +328,14 @@ func EstimatesModule() module.Module {
 }
 
 // PortalModule is the portal: the public pages frame, booking requests and
-// (until plan v2 moves them to the clinical layer) intake forms. Its tables
-// and settings plug in here. It has no Data hook and no Jobs: its staff
-// routes are built with its own public listener, which is off unless
-// NEWMILL_PORTAL_ADDR is set and which the registry has no hook for, so
-// cmd/server builds both through Wired.Portal, from the services clientrecord
-// and scheduling published in the module context.
+// (until plan v2 moves them to the clinical layer) intake forms: its tables
+// and settings, with no hooks. All uses PortalModuleWired
+// (serverwire/portal.go), which adds them: its Data hook builds the portal's
+// service and link purpose registry from the services clientrecord and
+// scheduling published, and mounts its staff routes whether or not the
+// public listener runs; its Jobs hook freezes the registry. The public
+// listener, off unless NEWMILL_PORTAL_ADDR is set, has no registry hook:
+// cmd/server readies it through Wired.Portal.
 func PortalModule() module.Module {
 	return module.Module{Name: "portal", Requires: []string{"clientrecord", "scheduling"}, Migrations: portalmigrations.FS, Settings: portal.Settings}
 }

@@ -122,12 +122,26 @@ func TestLinksWhileListenerOff(t *testing.T) {
 	}
 	status(t, w.call(w.desk, http.MethodGet, "/v1/portal/forms", nil), 200, "forms while off")
 	status(t, w.call(w.desk, http.MethodGet, "/v1/portal/clients/"+w.client+"/links", nil), 200, "links while off")
+	// A link made before the listener stopped (here, straight through the
+	// service, which does not ask the listener) is listed with public_on
+	// false, so the window can say it cannot open.
+	if _, _, err := w.built.Service.MakeLink(context.Background(), w.desk, w.client, w.formID, 0); err != nil {
+		t.Fatal(err)
+	}
+	rec = w.call(w.desk, http.MethodGet, "/v1/portal/clients/"+w.client+"/links", nil)
+	if body := rec.Body.String(); !strings.Contains(body, `"state":"open"`) || !strings.Contains(body, `"public_on":false`) {
+		t.Fatalf("links while off: %s", body)
+	}
 	lis.Start("https://127.0.0.1:8555/")
 	code, out := w.makeLink(w.desk)
 	if code != 201 || !strings.HasPrefix(out["url"].(string), "https://127.0.0.1:8555/portal/intake/") {
 		t.Fatalf("make once on: %d %v", code, out)
 	}
-	if links, _ := w.built.Service.LinksFor(context.Background(), w.desk, w.client, nil); len(links) != 1 {
+	rec = w.call(w.desk, http.MethodGet, "/v1/portal/clients/"+w.client+"/links", nil)
+	if body := rec.Body.String(); strings.Contains(body, `"public_on":false`) || strings.Count(body, `"public_on":true`) != 2 {
+		t.Fatalf("links once on: %s", body)
+	}
+	if links, _ := w.built.Service.LinksFor(context.Background(), w.desk, w.client, nil); len(links) != 2 {
 		t.Fatal("link not stored")
 	}
 }

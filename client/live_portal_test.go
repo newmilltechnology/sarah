@@ -45,9 +45,10 @@ func (p *portalFake) MakePortalLink(ctx context.Context, clientID, formID string
 		ExpiresAt: time.Date(2026, 11, 30, 18, 0, 0, 0, time.UTC), URL: fakeAddress}, nil
 }
 func (p *portalFake) PortalLinks(ctx context.Context, clientID string) ([]coreclient.PortalLinkStatus, error) {
+	on := !p.linksOff
 	return []coreclient.PortalLinkStatus{
-		{LinkID: fakeLink, ClientID: clientID, FormID: fakeForm, State: "open", CreatedAt: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC), ExpiresAt: time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)},
-		{LinkID: "old", ClientID: clientID, FormID: fakeForm, State: "used"},
+		{LinkID: fakeLink, ClientID: clientID, FormID: fakeForm, State: "open", PublicOn: &on, CreatedAt: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC), ExpiresAt: time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)},
+		{LinkID: "old", ClientID: clientID, FormID: fakeForm, State: "used", PublicOn: &on},
 	}, nil
 }
 func (p *portalFake) RevokePortalLink(ctx context.Context, linkID string) error {
@@ -337,5 +338,28 @@ func TestPortalLinksOff(t *testing.T) {
 	}
 	if !strings.Contains(body, "SYNTH Sample intake (version 1)") {
 		t.Fatal("the rest of the page is not shown")
+	}
+}
+
+// TestPortalOpenLinkNote: while the server says its portal's public pages
+// are off, an open link in a client's list carries a quiet note that it
+// cannot be reached; a used link does not, and neither does any link once
+// the pages run or when the server does not say.
+func TestPortalOpenLinkNote(t *testing.T) {
+	const note = "Not reachable until the portal's public pages are turned on on this server."
+	h, p := signedInPortal(t, "front_desk")
+	p.linksOff = true
+	body := send(h, http.MethodGet, "/portal?client="+fakeClient, nil).Body.String()
+	if strings.Count(body, note) != 1 {
+		t.Fatalf("notes while off = %d", strings.Count(body, note))
+	}
+	p.linksOff = false
+	if body := send(h, http.MethodGet, "/portal?client="+fakeClient, nil).Body.String(); strings.Contains(body, note) {
+		t.Fatal("note shown while the public pages run")
+	}
+	off := false
+	if linkUnreachable(coreclient.PortalLinkStatus{State: "open"}) || linkUnreachable(coreclient.PortalLinkStatus{State: "used", PublicOn: &off}) ||
+		!linkUnreachable(coreclient.PortalLinkStatus{State: "open", PublicOn: &off}) {
+		t.Fatal("linkUnreachable")
 	}
 }

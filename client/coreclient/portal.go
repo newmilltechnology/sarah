@@ -46,6 +46,10 @@ type PortalLinkStatus struct {
 	CreatedAt time.Time `json:"created_at"`
 	ExpiresAt time.Time `json:"expires_at"`
 	State     string    `json:"state"` // open, used, locked, revoked or expired
+	// PublicOn is whether the server runs the portal's public pages, so an
+	// open link can be reached. Nil when the server does not say (an older
+	// server): taken as on.
+	PublicOn *bool `json:"public_on,omitempty"`
 }
 
 // PortalSubmissionStatus is a submission without its answers.

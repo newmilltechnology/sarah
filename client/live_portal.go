@@ -196,6 +196,9 @@ type linkRow struct {
 	coreclient.PortalLinkStatus
 	FormName string
 	Pill     string
+	// Unreachable is set on an open link while the server says its portal's
+	// public pages are off: the page notes it quietly.
+	Unreachable bool
 }
 
 type subRow struct {
@@ -230,6 +233,12 @@ func formName(forms []coreclient.PortalForm, id string) string {
 		}
 	}
 	return "Form no longer listed"
+}
+
+// linkUnreachable reports whether link s is open while the server says its
+// portal's public pages are off. A server that does not say is taken as on.
+func linkUnreachable(s coreclient.PortalLinkStatus) bool {
+	return s.State == "open" && s.PublicOn != nil && !*s.PublicOn
 }
 
 // statePill is the existing pill colour for a link's state.
@@ -287,7 +296,8 @@ func (h *liveHandler) portalPage(w http.ResponseWriter, r *http.Request, p porta
 				return
 			}
 			for i := len(links) - 1; i >= 0; i-- {
-				v.Links = append(v.Links, linkRow{PortalLinkStatus: links[i], FormName: formName(forms, links[i].FormID), Pill: statePill(links[i].State)})
+				v.Links = append(v.Links, linkRow{PortalLinkStatus: links[i], FormName: formName(forms, links[i].FormID), Pill: statePill(links[i].State),
+					Unreachable: linkUnreachable(links[i])})
 			}
 		}
 		subs, err := p.PortalSubmissions(ctx, v.Client.ID)
@@ -521,7 +531,7 @@ func init() {
     <button type="submit">Make link</button>
   </form>{{else}}<p class="empty">The clinic has no intake forms yet.</p>{{end}}
   {{if $d.Links}}<table><thead><tr><th>Form</th><th>Made</th><th>Open until</th><th>State</th><th></th></tr></thead><tbody>
-  {{range $d.Links}}<tr><td>{{.FormName}}</td><td>{{stamp .CreatedAt}}</td><td>{{stamp .ExpiresAt}}</td><td><span class="pill {{.Pill}}">{{.State}}</span></td>
+  {{range $d.Links}}<tr><td>{{.FormName}}</td><td>{{stamp .CreatedAt}}</td><td>{{stamp .ExpiresAt}}</td><td><span class="pill {{.Pill}}">{{.State}}</span>{{if .Unreachable}}<br><span class="hint">Not reachable until the portal's public pages are turned on on this server.</span>{{end}}</td>
     <td>{{if eq .State "open"}}<form class="inline" method="post" action="/portal/links/{{.LinkID}}/revoke"><input type="hidden" name="client_id" value="{{$d.Client.ID}}"><button type="submit" class="quiet">Close link</button></form>{{end}}</td></tr>
   {{end}}</tbody></table>{{else}}<p class="empty">No links for this client yet.</p>{{end}}
 </section>{{end}}

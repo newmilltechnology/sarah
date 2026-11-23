@@ -83,6 +83,18 @@ func (s *Service) purposeFor(key string) (Purpose, bool) {
 	return Purpose{}, false
 }
 
+// linkObject is the audit object type of an event about link l: its
+// purpose key (portal.intake, ...), so the chain says what kind of link
+// was touched. A link whose purpose is not a valid key keeps ObjectLink.
+// Events before a link is known (an unknown token, a refused make) carry
+// ObjectLink too.
+func linkObject(l Link) string {
+	if ValidPurposeKey(l.Purpose) {
+		return l.Purpose
+	}
+	return ObjectLink
+}
+
 // staffBaseline is what the portal asks of every staff actor on a link
 // route before any purpose decides: not disabled, MFA-verified, uuid tenant
 // and user ids.
@@ -93,12 +105,12 @@ func staffBaseline(a authz.Actor) bool {
 // authorizeLink runs the portal's baseline, then purpose p's Authorize, and
 // audits a refusal or failure under action. It returns nil when the actor
 // may go on.
-func (s *Service) authorizeLink(ctx context.Context, a authz.Actor, p Purpose, subjectID, refID, action, objectID string) error {
+func (s *Service) authorizeLink(ctx context.Context, a authz.Actor, p Purpose, subjectID, refID, action, objectType, objectID string) error {
 	if !ids.IsUUID(a.TenantID) {
 		return ErrForbidden
 	}
 	deny := func(outcome string, ret error) error {
-		_ = s.record(ctx, event(a.TenantID, a.UserID, action, ObjectLink, objectID, outcome))
+		_ = s.record(ctx, event(a.TenantID, a.UserID, action, objectType, objectID, outcome))
 		return ret
 	}
 	if !staffBaseline(a) || p.Authorize == nil {
@@ -138,7 +150,7 @@ func (s *Service) MakeLinkFor(ctx context.Context, a authz.Actor, p Purpose, sub
 		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditLinkMade, ObjectLink, linkID, OutcomeDenied))
 		return "", Link{}, ErrBadRequest
 	}
-	if err := s.authorizeLink(ctx, a, p, subjectID, refID, AuditLinkMade, linkID); err != nil {
+	if err := s.authorizeLink(ctx, a, p, subjectID, refID, AuditLinkMade, ObjectLink, linkID); err != nil {
 		return "", Link{}, err
 	}
 	deny := func(outcome string, ret error) (string, Link, error) {
@@ -180,7 +192,7 @@ func (s *Service) MakeLinkFor(ctx context.Context, a authz.Actor, p Purpose, sub
 	if err != nil {
 		return deny(OutcomeDenied, ErrBadRequest)
 	}
-	if err := s.record(ctx, event(a.TenantID, a.UserID, AuditLinkMade, ObjectLink, linkID, OutcomeAllowed)); err != nil {
+	if err := s.record(ctx, event(a.TenantID, a.UserID, AuditLinkMade, p.Key, linkID, OutcomeAllowed)); err != nil {
 		return "", Link{}, err
 	}
 	if err := s.store.InsertLink(ctx, l); err != nil {
@@ -218,7 +230,7 @@ func (s *Service) open(ctx context.Context, tenantID, token string, now time.Tim
 		return Link{}, ErrInternal
 	}
 	if reason := l.State(now); reason != ReasonOK {
-		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, ObjectLink, l.ID, reason))
+		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, linkObject(l), l.ID, reason))
 		return Link{}, ErrLinkRefused
 	}
 	l.TokenHash = nil
@@ -269,7 +281,7 @@ func (s *Service) VerifyBirthDate(ctx context.Context, l Link, birthDate time.Ti
 func (s *Service) verifyBirthDate(ctx context.Context, l Link, birthDate, now time.Time) (Link, error) {
 	tenantID := l.TenantID
 	if l.Verify != VerifyBirthDate {
-		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, ObjectLink, l.ID, OutcomeDenied))
+		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, linkObject(l), l.ID, OutcomeDenied))
 		return Link{}, ErrLinkRefused
 	}
 	if !s.BirthDateCheckOn(ctx, tenantID) {
@@ -280,22 +292,22 @@ func (s *Service) verifyBirthDate(ctx context.Context, l Link, birthDate, now ti
 	}
 	onFile, err := s.births.BirthDate(ctx, tenantID, l.SubjectID)
 	if err != nil {
-		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, ObjectLink, l.ID, OutcomeError))
+		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, linkObject(l), l.ID, OutcomeError))
 		return Link{}, ErrInternal
 	}
 	if onFile.IsZero() {
-		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, ObjectLink, l.ID, ReasonNoBirthDate))
+		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, linkObject(l), l.ID, ReasonNoBirthDate))
 		return Link{}, ErrLinkRefused
 	}
 	if !birthDate.IsZero() && sameDate(birthDate, onFile) {
-		if err := s.record(ctx, event(tenantID, "", AuditLinkCheck, ObjectLink, l.ID, ReasonOK)); err != nil {
+		if err := s.record(ctx, event(tenantID, "", AuditLinkCheck, linkObject(l), l.ID, ReasonOK)); err != nil {
 			return Link{}, err
 		}
 		return l, nil
 	}
 	lockAt, err := s.lockAfter(ctx, tenantID)
 	if err != nil {
-		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, ObjectLink, l.ID, OutcomeError))
+		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, linkObject(l), l.ID, OutcomeError))
 		return Link{}, ErrInternal
 	}
 	_, locked, err := s.store.RecordFailedCheck(ctx, tenantID, l.ID, now, lockAt)
@@ -303,12 +315,12 @@ func (s *Service) verifyBirthDate(ctx context.Context, l Link, birthDate, now ti
 	case errors.Is(err, ErrLinkUnusable), errors.Is(err, ErrNotFound):
 		// Another try used or locked the link since it was read.
 	case err != nil:
-		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, ObjectLink, l.ID, OutcomeError))
+		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, linkObject(l), l.ID, OutcomeError))
 		return Link{}, ErrInternal
 	}
-	events := []audit.Event{event(tenantID, "", AuditLinkCheck, ObjectLink, l.ID, ReasonWrongBirthDate)}
+	events := []audit.Event{event(tenantID, "", AuditLinkCheck, linkObject(l), l.ID, ReasonWrongBirthDate)}
 	if locked {
-		events = append(events, event(tenantID, "", AuditLinkLocked, ObjectLink, l.ID, OutcomeAllowed))
+		events = append(events, event(tenantID, "", AuditLinkLocked, linkObject(l), l.ID, OutcomeAllowed))
 	}
 	_ = s.record(ctx, events...)
 	return Link{}, ErrLinkRefused
@@ -317,13 +329,13 @@ func (s *Service) verifyBirthDate(ctx context.Context, l Link, birthDate, now ti
 // NoteCheckOff audits that link l is passing without a date of birth
 // because the clinic has portal.birthdate_check off.
 func (s *Service) NoteCheckOff(ctx context.Context, l Link) error {
-	return s.record(ctx, event(l.TenantID, "", AuditLinkCheck, ObjectLink, l.ID, ReasonCheckOff))
+	return s.record(ctx, event(l.TenantID, "", AuditLinkCheck, linkObject(l), l.ID, ReasonCheckOff))
 }
 
 // NoteUnknownPurpose audits that link l was refused because its purpose is
 // not registered in this build.
 func (s *Service) NoteUnknownPurpose(ctx context.Context, l Link) {
-	_ = s.record(ctx, event(l.TenantID, "", AuditLinkCheck, ObjectLink, l.ID, ReasonUnknownPurpose))
+	_ = s.record(ctx, event(l.TenantID, "", AuditLinkCheck, linkObject(l), l.ID, ReasonUnknownPurpose))
 }
 
 // Complete finishes link l, all or nothing: in one transaction with the
@@ -342,7 +354,7 @@ func (s *Service) Complete(ctx context.Context, l Link, write func(tx pgx.Tx) er
 			writeErr = err
 			return err
 		}
-		return s.record(ctx, event(l.TenantID, "", AuditLinkUsed, ObjectLink, l.ID, OutcomeAllowed))
+		return s.record(ctx, event(l.TenantID, "", AuditLinkUsed, linkObject(l), l.ID, OutcomeAllowed))
 	})
 	switch {
 	case err == nil:
@@ -350,10 +362,10 @@ func (s *Service) Complete(ctx context.Context, l Link, write func(tx pgx.Tx) er
 	case writeErr != nil:
 		return writeErr
 	case errors.Is(err, ErrLinkUnusable), errors.Is(err, ErrNotFound):
-		_ = s.record(ctx, event(l.TenantID, "", AuditLinkUsed, ObjectLink, l.ID, ReasonUsed))
+		_ = s.record(ctx, event(l.TenantID, "", AuditLinkUsed, linkObject(l), l.ID, ReasonUsed))
 		return ErrLinkRefused
 	default:
-		_ = s.record(ctx, event(l.TenantID, "", AuditLinkUsed, ObjectLink, l.ID, OutcomeError))
+		_ = s.record(ctx, event(l.TenantID, "", AuditLinkUsed, linkObject(l), l.ID, OutcomeError))
 		return ErrInternal
 	}
 }
@@ -444,17 +456,17 @@ func (s *Service) RevokeLink(ctx context.Context, a authz.Actor, linkID string) 
 	}
 	p, ok := s.purposeFor(l.Purpose)
 	if !ok {
-		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditLinkRevoked, ObjectLink, l.ID, OutcomeDenied))
+		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditLinkRevoked, linkObject(l), l.ID, OutcomeDenied))
 		return ErrForbidden
 	}
-	if err := s.authorizeLink(ctx, a, p, l.SubjectID, l.RefID, AuditLinkRevoked, l.ID); err != nil {
+	if err := s.authorizeLink(ctx, a, p, l.SubjectID, l.RefID, AuditLinkRevoked, linkObject(l), l.ID); err != nil {
 		return err
 	}
-	if err := s.record(ctx, event(a.TenantID, a.UserID, AuditLinkRevoked, ObjectLink, l.ID, OutcomeAllowed)); err != nil {
+	if err := s.record(ctx, event(a.TenantID, a.UserID, AuditLinkRevoked, linkObject(l), l.ID, OutcomeAllowed)); err != nil {
 		return err
 	}
 	if err := s.store.RevokeLink(ctx, a.TenantID, l.ID, s.clock()); err != nil {
-		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditLinkRevoked, ObjectLink, l.ID, OutcomeError))
+		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditLinkRevoked, linkObject(l), l.ID, OutcomeError))
 		return ErrInternal
 	}
 	return nil
@@ -510,7 +522,7 @@ func (s *Service) LinksFor(ctx context.Context, a authz.Actor, subjectID string,
 			return nil, err
 		}
 	} else {
-		if err := s.authorizeLink(ctx, a, *p, subjectID, "", AuditLinkList, ""); err != nil {
+		if err := s.authorizeLink(ctx, a, *p, subjectID, "", AuditLinkList, ObjectLink, ""); err != nil {
 			return nil, err
 		}
 		purpose = p.Key

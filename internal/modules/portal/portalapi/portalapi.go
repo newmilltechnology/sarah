@@ -536,6 +536,9 @@ type linkStatusJSON struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	// State is open, used, locked, revoked or expired.
 	State string `json:"state"`
+	// PublicOn is whether the portal's public listener runs, so the link
+	// can be reached: status only, the same on every row.
+	PublicOn bool `json:"public_on"`
 }
 
 func (a *api) linksList(w http.ResponseWriter, r *http.Request, actor authz.Actor) {
@@ -544,6 +547,7 @@ func (a *api) linksList(w http.ResponseWriter, r *http.Request, actor authz.Acto
 		return
 	}
 	// The client's intake links, gated as they always were.
+	on, _ := a.publicState()
 	list, err := a.svc.LinksFor(r.Context(), actor, clientID, nil)
 	if err != nil {
 		writeServiceError(w, err)
@@ -555,7 +559,7 @@ func (a *api) linksList(w http.ResponseWriter, r *http.Request, actor authz.Acto
 			continue
 		}
 		out = append(out, linkStatusJSON{LinkID: l.ID, ClientID: l.SubjectID, FormID: l.RefID, CreatedAt: l.CreatedAt,
-			ExpiresAt: l.ExpiresAt, State: openState(l.State)})
+			ExpiresAt: l.ExpiresAt, State: openState(l.State), PublicOn: on})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
