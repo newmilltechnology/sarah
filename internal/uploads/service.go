@@ -301,6 +301,65 @@ func (s *Service) Open(ctx context.Context, a authz.Actor, id string) (File, io.
 	return r.File, &reader{b: s.blobs, tenant: a.TenantID, id: id, total: Chunks(r.Size)}, nil
 }
 
+// ActionSeal is the audit action of a file the server made itself.
+const ActionSeal = "upload.seal"
+
+// Seal stores a file the server made itself (a generated PDF): the same
+// checks as an upload (the kind's types and size, the first bytes), sealed
+// in chunks the same way, complete at once. Only a system job may: the
+// module that calls it has made its own decision and audit first. It does
+// not call the kind's Attached.
+func (s *Service) Seal(ctx context.Context, job authz.SystemJob, tenantID, module, kind, ref, contentType string, body []byte) (File, error) {
+	if job.Check() != nil || !ids.IsUUID(tenantID) {
+		return File{}, ErrForbidden
+	}
+	k, ok := s.kind(module, kind)
+	if !ok || !refRE.MatchString(ref) || len(body) == 0 {
+		return File{}, ErrInvalid
+	}
+	if int64(len(body)) > k.MaxBytes {
+		return File{}, ErrTooLarge
+	}
+	if !k.allows(contentType) || !Sniff(contentType, body) {
+		return File{}, ErrType
+	}
+	id, err := ids.NewUUID()
+	if err != nil {
+		return File{}, ErrInternal
+	}
+	sum := sha256.Sum256(body)
+	now := s.clock().UTC()
+	f := File{ID: id, TenantID: tenantID, Module: module, Kind: kind, Ref: ref, ContentType: contentType,
+		SHA256: hex.EncodeToString(sum[:]), Size: int64(len(body)), CreatedAt: now, Synthetic: true}
+	// created_by names a user; a server-made file has none, so the store
+	// keeps the job's name out of it and the audit row names the job.
+	if err := s.store.Create(ctx, Record{File: f, Status: StatusPending}); err != nil {
+		return File{}, ErrInternal
+	}
+	for n := 0; n < Chunks(f.Size); n++ {
+		end := (n + 1) * ChunkBytes
+		if end > len(body) {
+			end = len(body)
+		}
+		if err := s.blobs.Put(tenantID, id, n, body[n*ChunkBytes:end]); err != nil {
+			_ = s.blobs.Remove(tenantID, id)
+			_ = s.store.SetStatus(ctx, tenantID, id, StatusAbandoned, now)
+			return File{}, err
+		}
+	}
+	if err := s.store.Advance(ctx, tenantID, id, Chunks(f.Size)); err != nil {
+		return File{}, ErrInternal
+	}
+	if err := s.store.SetStatus(ctx, tenantID, id, StatusComplete, now); err != nil {
+		return File{}, ErrInternal
+	}
+	if err := s.writer.Record(ctx, audit.Event{TenantID: tenantID, Action: ActionSeal, ObjectType: ObjectType, ObjectID: id,
+		Outcome: OutcomeAllowed, Source: job.Source(), At: now}); err != nil {
+		return File{}, ErrInternal
+	}
+	return f, nil
+}
+
 // Erase removes a file's bytes for good and marks its row erased (a module's
 // data deletion, such as a lease ending). Only a system job may: no route
 // reaches it. Erasing an erased file again does nothing.

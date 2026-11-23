@@ -261,7 +261,7 @@ func TestLevelsAdapter(t *testing.T) {
 }
 
 func TestJobMissingDepsHasNoRun(t *testing.T) {
-	j := Job(nil, server.Deps{}, nil, nil, nil)
+	j := Job(nil, server.Deps{}, nil, nil, nil, nil, nil)
 	if j.Name != Name || j.Every != Every || j.Run != nil {
 		t.Fatalf("Job with nothing wired = %+v, want named job with no Run", j)
 	}
