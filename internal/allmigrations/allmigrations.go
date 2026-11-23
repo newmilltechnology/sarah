@@ -1,6 +1,6 @@
 // Package allmigrations merges the core migrations with every module's, in
 // the version order internal/migrate keeps: core 0001-0999, Client Record
-// 1001-1999, Scheduling 2001-2999, Progress Notes 3001-3999, Payments 4001-4999, Video Visits 7001-7999, Portal 8001-8999, Claims 9001-9999, Property 10001-10999, Tasks 13001-13999. A database that serves
+// 1001-1999, Scheduling 2001-2999, Progress Notes 3001-3999, Payments 4001-4999, Estimates 5001-5999, Notify 6001-6999, Video Visits 7001-7999, Portal 8001-8999, Claims 9001-9999, Property 10001-10999, Documents 11001-11999, Staff Time 12001-12999, Tasks 13001-13999, Messaging 14001-14999, Forms 15001-15999, Invoicing 16001-16999, Clinical 18001-18999. A database that serves
 // the window applies
 // this set; tests of one module may still apply only their own.
 package allmigrations
@@ -27,5 +27,21 @@ import (
 
 // FS returns the merged set.
 func FS() (fs.FS, error) {
-	return migrate.Merge(coremigrations.FS, clientmigrations.FS, schedmigrations.FS, notesmigrations.FS, paymigrations.FS, notifymigrations.FS, claimmigrations.FS, telemigrations.FS, estmigrations.FS, portalmigrations.FS, propmigrations.FS, stmigrations.FS, taskmigrations.FS, msgmigrations.FS)
+	return migrate.Merge(
+		coremigrations.FS,
+		clientmigrations.FS,
+		schedmigrations.FS,
+		notesmigrations.FS,
+		paymigrations.FS,
+		notifymigrations.FS,
+		claimmigrations.FS,
+		telemigrations.FS,
+		estmigrations.FS,
+		portalmigrations.FS,
+		propmigrations.FS,
+		stmigrations.FS,
+		taskmigrations.FS,
+		msgmigrations.FS,
+		// A new module adds its own line here.
+	)
 }

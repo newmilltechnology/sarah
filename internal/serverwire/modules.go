@@ -445,8 +445,24 @@ func StaffTimeModule() module.Module {
 
 // All is every module: the build as it has been until now.
 func All() []module.Module {
-	return []module.Module{ReportingModule(), ClientRecordModule(), SchedulingModule(), ProgressNotesModule(), PaymentsModule(), NotificationsModule(), RemindersModule(), ClaimsModule(),
-		TelehealthModule(), EstimatesModule(), PortalModule(), PropertyModule(), StaffTimeModule(), TasksModule(), MessagingModule()}
+	return []module.Module{
+		ReportingModule(),
+		ClientRecordModule(),
+		SchedulingModule(),
+		ProgressNotesModule(),
+		PaymentsModule(),
+		NotificationsModule(),
+		RemindersModule(),
+		ClaimsModule(),
+		TelehealthModule(),
+		EstimatesModule(),
+		PortalModule(),
+		PropertyModule(),
+		StaffTimeModule(),
+		TasksModule(),
+		MessagingModule(),
+		// A new module adds its own line here, in Requires order.
+	}
 }
 
 // Neutral is the core alone, for now; the neutral base modules join it as
