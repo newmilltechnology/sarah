@@ -40,6 +40,8 @@ import (
 	notesmigrations "newmill-platform/internal/modules/progressnotes/migrations"
 	"newmill-platform/internal/modules/property"
 	propmigrations "newmill-platform/internal/modules/property/migrations"
+	"newmill-platform/internal/modules/reporting"
+	"newmill-platform/internal/modules/reporting/reporthttp"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	schedmigrations "newmill-platform/internal/modules/scheduling/migrations"
 	"newmill-platform/internal/modules/scheduling/schedhttp"
@@ -318,11 +320,44 @@ func PropertyModule() module.Module {
 		}}
 }
 
+// ReportingModule is reporting: reports, dashboards and CSV export, a
+// neutral base module. It comes first in an assembly, so every module after
+// it may add its own reports to the registry it publishes as
+// reporting.ServiceName, when module.Get finds it (no Requires entry). It
+// owns no tables and no queries: each report runs through its own module's
+// service as the signed-in actor. Its Jobs hook runs after every Data hook
+// and closes the registry.
+func ReportingModule() module.Module {
+	return module.Module{Name: "reporting", Settings: reporting.Settings,
+		Data: func(c *module.Context) error {
+			reg := reporting.NewRegistry()
+			var set reporting.SettingsReader
+			if c.Settings != nil {
+				set = c.Settings
+			}
+			svc, err := reporting.New(reg, pgpolicy.New(c.Pool), audit.NewWriter(pgstore.New(c.Pool)), set)
+			if err != nil {
+				return errors.New("reporting service")
+			}
+			if err := c.Provide(reporting.ServiceName, reg); err != nil {
+				return errors.New("reporting registry")
+			}
+			addRoutes(c, reporthttp.Routes(reporthttp.Deps{Reports: svc}))
+			return nil
+		},
+		Jobs: func(c *module.Context) []server.Job {
+			if reg, ok := module.Get[*reporting.Registry](c, reporting.ServiceName); ok {
+				reg.Close()
+			}
+			return nil
+		}}
+}
+
 // The assemblies: which modules a build carries.
 
 // All is every module: the build as it has been until now.
 func All() []module.Module {
-	return []module.Module{ClientRecordModule(), SchedulingModule(), ProgressNotesModule(), PaymentsModule(), NotificationsModule(), RemindersModule(), ClaimsModule(),
+	return []module.Module{ReportingModule(), ClientRecordModule(), SchedulingModule(), ProgressNotesModule(), PaymentsModule(), NotificationsModule(), RemindersModule(), ClaimsModule(),
 		TelehealthModule(), EstimatesModule(), PortalModule(), PropertyModule()}
 }
 
