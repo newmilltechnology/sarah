@@ -37,7 +37,7 @@ func (s *Store) Create(ctx context.Context, r uploads.Record) error {
 			(id, tenant_id, module, kind, ref, content_type, size, sha256, status, next_chunk, created_by, created_at, synthetic)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 			r.ID, r.TenantID, r.Module, r.Kind, r.Ref, r.ContentType, r.Size, r.SHA256, r.Status, r.NextChunk,
-			r.CreatedBy, r.CreatedAt.UTC(), r.Synthetic)
+			createdBy(r.CreatedBy), r.CreatedAt.UTC(), r.Synthetic)
 		return err
 	})
 }
@@ -50,7 +50,7 @@ func (s *Store) Get(ctx context.Context, tenantID, id string) (uploads.Record, e
 	var r uploads.Record
 	err := s.in(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT id::text, tenant_id::text, module, kind, ref, content_type, size, sha256,
-				status, next_chunk, created_by::text, created_at, synthetic
+				status, next_chunk, COALESCE(created_by::text, ''), created_at, synthetic
 			FROM uploads WHERE tenant_id = $1 AND id = $2`, tenantID, id).
 			Scan(&r.ID, &r.TenantID, &r.Module, &r.Kind, &r.Ref, &r.ContentType, &r.Size, &r.SHA256,
 				&r.Status, &r.NextChunk, &r.CreatedBy, &r.CreatedAt, &r.Synthetic)
@@ -126,4 +126,13 @@ func (s *Store) Stale(ctx context.Context, tenantID string, before time.Time) ([
 		return nil, uploads.ErrInternal
 	}
 	return out, nil
+}
+
+// createdBy is the user who made an upload, or NULL for a file the server
+// made itself.
+func createdBy(id string) any {
+	if id == "" {
+		return nil
+	}
+	return id
 }

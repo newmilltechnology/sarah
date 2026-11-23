@@ -181,11 +181,11 @@ type pageView struct {
 	Notice string
 	Data   any
 	// Links are the module nav links for Me (filled by render).
-	Links []navLink
+	Links []navItem
 }
 
 func (h *liveHandler) render(w http.ResponseWriter, r *http.Request, page string, v pageView) {
-	v.Links = navFor(v.Me)
+	v.Links = h.navItems(r, v.Me)
 	var buf strings.Builder
 	if err := h.tmpl[page].ExecuteTemplate(&buf, "layout", v); err != nil {
 		writePlain(w, http.StatusInternalServerError, "page error\n")
