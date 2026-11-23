@@ -3,15 +3,17 @@
 // accounts.
 //
 // It holds four things, each with a memory store here and a PostgreSQL store
-// in portalpg. Links, forms and submissions are intake: plan v2 moves them
-// to the clinical layer, so their clinic wording is left as is and marked
-// "Clinical layer (plan v2)". Booking requests are the neutral base.
+// in portalpg. Links and booking requests are the neutral base; forms and
+// submissions are intake: plan v2 moves them to the clinical layer, so their
+// clinic wording is left as is and marked "Clinical layer (plan v2)".
 //
-//   - Links: a single-use link for one client and one purpose ("intake"). The
-//     token is 32 bytes from crypto/rand, base64url without padding, handed to
-//     the caller once; only its SHA-256 hash is stored. A link expires, is used
-//     once, locks after a number of wrong birth-date answers and can be
-//     revoked.
+//   - Links: a single-use link for one subject and one registered purpose
+//     ("<module>.<name>", see Purposes; the portal registers portal.intake
+//     itself for now). The token is 32 bytes from crypto/rand, base64url
+//     without padding, handed to the caller once; only its SHA-256 hash is
+//     stored. A link expires, is used once (Complete, all or nothing), locks
+//     after a number of wrong birth-date answers when its verifier asks for
+//     one, and can be revoked.
 //   - Forms: a clinic's intake form definitions, by name and version, with
 //     ordered fields; Validate checks a submission's answers against one.
 //   - Submissions: a client's answers to a form, sealed with the field key
@@ -38,8 +40,24 @@ import (
 	"newmill-platform/internal/phiguard"
 )
 
-// Link purposes. Only intake for now.
-const PurposeIntake = "intake"
+// PurposeIntake is the intake purpose's registered key: a client fills in
+// an intake form. The portal registers it itself for now; the clinical layer
+// takes it later (plan v2).
+const PurposeIntake = "portal.intake"
+
+// Link verifiers: what a person proves before a link's pages open. A link
+// copies its purpose's verifier when it is made.
+const (
+	// VerifyNone opens the link on its token alone. A purpose that shows
+	// anything above P0 may not use it.
+	VerifyNone = "none"
+	// VerifyBirthDate asks for the date of birth on file for the link's
+	// subject, honouring portal.birthdate_check; wrong tries lock the link.
+	VerifyBirthDate = "birth_date"
+)
+
+// ValidVerify reports a known verifier.
+func ValidVerify(v string) bool { return v == VerifyNone || v == VerifyBirthDate }
 
 // MaxLinkLifetime is the longest lifetime a link may be given, the top of
 // portal.link_lifetime_days.
@@ -82,15 +100,18 @@ var (
 	ErrConflict = &phiguard.ClientError{Code: phiguard.ErrInvalid}
 )
 
-// Link is one single-use client link. TokenHash is the SHA-256 of the
-// token's 32 random bytes; the token itself is never stored.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
+// Link is one single-use link for one subject and one registered purpose.
+// TokenHash is the SHA-256 of the token's 32 random bytes; the token itself
+// is never stored. SubjectID is who the link is for (for intake, the
+// client); RefID is what it is about, a uuid or "" (for intake, the form);
+// Verify is the purpose's verifier, copied when the link is made.
 type Link struct {
 	ID           string
 	TenantID     string
-	ClientID     string
-	FormID       string
+	SubjectID    string
+	RefID        string
 	Purpose      string
+	Verify       string
 	TokenHash    []byte `json:"-"`
 	CreatedBy    string
 	CreatedAt    time.Time
@@ -112,9 +133,9 @@ func (l Link) GoString() string {
 	return fmt.Sprintf("portal.Link{ID:%q, TenantID:%q}", l.ID, l.TenantID)
 }
 
-// LogValue shows ids only.
+// LogValue shows ids and the purpose (P0) only.
 func (l Link) LogValue() slog.Value {
-	return slog.GroupValue(slog.String("id", l.ID), slog.String("tenant_id", l.TenantID))
+	return slog.GroupValue(slog.String("id", l.ID), slog.String("tenant_id", l.TenantID), slog.String("purpose", l.Purpose))
 }
 
 // Link check reasons, recorded as the audit outcome of a failed check.
@@ -132,6 +153,9 @@ const (
 	// ReasonCheckOff: the link opened without a date of birth because the
 	// clinic has portal.birthdate_check off.
 	ReasonCheckOff = "allowed_no_birth_date_check"
+	// ReasonUnknownPurpose: the link's purpose is not registered in this
+	// build.
+	ReasonUnknownPurpose = "unknown_purpose"
 )
 
 // State reports why the link cannot be used at now, or ReasonOK. Revoked is

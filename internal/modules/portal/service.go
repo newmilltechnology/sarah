@@ -93,6 +93,9 @@ type Config struct {
 	// Booker books a confirmed request in Scheduling; nil refuses every
 	// confirmation.
 	Booker Booker
+	// Purposes is the build's link purposes, for revoking a link by its
+	// purpose's MakeOp; nil knows intake only.
+	Purposes *Purposes
 }
 
 // Service is the portal behind the audit chain and the staff gate.
@@ -104,6 +107,7 @@ type Service struct {
 	clock    func() time.Time
 	settings *settings.Settings
 	booker   Booker
+	purposes *Purposes
 }
 
 // NewService returns a Service. Store, BirthDates, Writer and Settings (with
@@ -119,7 +123,7 @@ func NewService(c Config) (*Service, error) {
 		return nil, errors.New("portal: the portal settings are not registered")
 	}
 	s := &Service{store: c.Store, births: c.BirthDates, gate: c.Gate, writer: c.Writer, clock: c.Clock,
-		settings: c.Settings, booker: c.Booker}
+		settings: c.Settings, booker: c.Booker, purposes: c.Purposes}
 	if s.clock == nil {
 		s.clock = time.Now
 	}
@@ -162,237 +166,6 @@ func (s *Service) gateStaff(ctx context.Context, a authz.Actor, op StaffOp, clie
 	if !ok {
 		_ = s.record(ctx, event(a.TenantID, a.UserID, action, objectType, objectID, OutcomeDenied))
 		return ErrForbidden
-	}
-	return nil
-}
-
-// MakeLink makes a single-use intake link for clientID to the clinic.s form
-// formID and returns its token, once, with the link. A form the clinic does
-// not have is ErrBadRequest. The token is never stored or shown again; a lost token
-// means a new link. A lifetime of zero is the clinic's setting
-// (portal.link_lifetime_days); a lifetime given may not exceed
-// MaxLinkLifetime. Only an actor the gate allows makes a link.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-func (s *Service) MakeLink(ctx context.Context, a authz.Actor, clientID, formID string, lifetime time.Duration) (string, Link, error) {
-	linkID, err := ids.NewUUID()
-	if err != nil {
-		return "", Link{}, ErrInternal
-	}
-	if err := s.gateStaff(ctx, a, OpMakeLink, clientID, AuditLinkMade, ObjectLink, linkID); err != nil {
-		return "", Link{}, err
-	}
-	if lifetime == 0 {
-		if lifetime, err = s.linkLifetime(ctx, a.TenantID); err != nil {
-			_ = s.record(ctx, event(a.TenantID, a.UserID, AuditLinkMade, ObjectLink, linkID, OutcomeError))
-			return "", Link{}, ErrInternal
-		}
-	}
-	token, hash, err := NewToken()
-	if err != nil {
-		return "", Link{}, ErrInternal
-	}
-	now := s.clock()
-	l, err := CheckLink(Link{
-		ID: linkID, TenantID: a.TenantID, ClientID: clientID, FormID: formID, Purpose: PurposeIntake, TokenHash: hash,
-		CreatedBy: a.UserID, CreatedAt: now, ExpiresAt: now.Add(lifetime), Synthetic: true,
-	})
-	if err != nil || lifetime < 0 {
-		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditLinkMade, ObjectLink, linkID, OutcomeDenied))
-		return "", Link{}, ErrBadRequest
-	}
-	if err := s.record(ctx, event(a.TenantID, a.UserID, AuditLinkMade, ObjectLink, linkID, OutcomeAllowed)); err != nil {
-		return "", Link{}, err
-	}
-	if err := s.store.InsertLink(ctx, l); err != nil {
-		if errors.Is(err, ErrNotFound) {
-			_ = s.record(ctx, event(a.TenantID, a.UserID, AuditLinkMade, ObjectLink, linkID, OutcomeDenied))
-			return "", Link{}, ErrBadRequest
-		}
-		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditLinkMade, ObjectLink, linkID, OutcomeError))
-		return "", Link{}, ErrInternal
-	}
-	l.TokenHash = nil
-	return token, l, nil
-}
-
-// open finds the clinic's link for token and refuses one that cannot be
-// used, auditing the real reason. Every refusal is ErrLinkRefused.
-func (s *Service) open(ctx context.Context, tenantID, token string, now time.Time) (Link, error) {
-	if !ids.IsUUID(tenantID) {
-		return Link{}, ErrLinkRefused
-	}
-	if !s.Enabled(ctx, tenantID) {
-		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, ObjectLink, "", ReasonPortalOff))
-		return Link{}, ErrLinkRefused
-	}
-	hash, ok := HashToken(token)
-	if !ok {
-		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, ObjectLink, "", ReasonNotFound))
-		return Link{}, ErrLinkRefused
-	}
-	l, err := s.store.LinkByTokenHash(ctx, tenantID, hash)
-	if errors.Is(err, ErrNotFound) {
-		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, ObjectLink, "", ReasonNotFound))
-		return Link{}, ErrLinkRefused
-	}
-	if err != nil {
-		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, ObjectLink, "", OutcomeError))
-		return Link{}, ErrInternal
-	}
-	if reason := l.State(now); reason != ReasonOK {
-		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, ObjectLink, l.ID, reason))
-		return Link{}, ErrLinkRefused
-	}
-	l.TokenHash = nil
-	return l, nil
-}
-
-// Check reports whether token opens a usable link of the clinic now: found,
-// not expired, not used, not locked, not revoked. Every failure is
-// ErrLinkRefused; the audit chain records which. A link that passes is not
-// audited here: CheckBirthDate audits every try.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-func (s *Service) Check(ctx context.Context, tenantID, token string) (Link, error) {
-	return s.open(ctx, tenantID, token, s.clock())
-}
-
-// CheckBirthDate checks token as Check does, then the date of birth the
-// client gave against the one on file, by year, month and day. A wrong date
-// counts against the link, and the try that reaches the limit locks it.
-// Every try is audited; every refusal is ErrLinkRefused.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-func (s *Service) CheckBirthDate(ctx context.Context, tenantID, token string, birthDate time.Time) (Link, error) {
-	return s.checkBirthDate(ctx, tenantID, token, birthDate, s.clock())
-}
-
-func (s *Service) checkBirthDate(ctx context.Context, tenantID, token string, birthDate, now time.Time) (Link, error) {
-	l, err := s.open(ctx, tenantID, token, now)
-	if err != nil {
-		return Link{}, err
-	}
-	if !s.BirthDateCheckOn(ctx, tenantID) {
-		if err := s.record(ctx, event(tenantID, "", AuditLinkCheck, ObjectLink, l.ID, ReasonCheckOff)); err != nil {
-			return Link{}, err
-		}
-		return l, nil
-	}
-	onFile, err := s.births.BirthDate(ctx, tenantID, l.ClientID)
-	if err != nil {
-		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, ObjectLink, l.ID, OutcomeError))
-		return Link{}, ErrInternal
-	}
-	if onFile.IsZero() {
-		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, ObjectLink, l.ID, ReasonNoBirthDate))
-		return Link{}, ErrLinkRefused
-	}
-	if !birthDate.IsZero() && sameDate(birthDate, onFile) {
-		if err := s.record(ctx, event(tenantID, "", AuditLinkCheck, ObjectLink, l.ID, ReasonOK)); err != nil {
-			return Link{}, err
-		}
-		return l, nil
-	}
-	lockAt, err := s.lockAfter(ctx, tenantID)
-	if err != nil {
-		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, ObjectLink, l.ID, OutcomeError))
-		return Link{}, ErrInternal
-	}
-	_, locked, err := s.store.RecordFailedCheck(ctx, tenantID, l.ID, now, lockAt)
-	switch {
-	case errors.Is(err, ErrLinkUnusable), errors.Is(err, ErrNotFound):
-		// Another try used or locked the link since it was read.
-	case err != nil:
-		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, ObjectLink, l.ID, OutcomeError))
-		return Link{}, ErrInternal
-	}
-	events := []audit.Event{event(tenantID, "", AuditLinkCheck, ObjectLink, l.ID, ReasonWrongBirthDate)}
-	if locked {
-		events = append(events, event(tenantID, "", AuditLinkLocked, ObjectLink, l.ID, OutcomeAllowed))
-	}
-	_ = s.record(ctx, events...)
-	return Link{}, ErrLinkRefused
-}
-
-// Submit checks token and the date of birth as CheckBirthDate does, checks
-// answers against the link's form, then uses the link and stores
-// the answers sealed, all or nothing: one submission per link. The use and
-// the submission are audited before they are stored; nothing is stored if
-// that record cannot be written. Answers that fail the form are
-// ErrBadRequest; call Form.Validate first to learn which field.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-func (s *Service) Submit(ctx context.Context, tenantID, token string, birthDate time.Time, answers Answers) (Submission, error) {
-	now := s.clock()
-	l, err := s.checkBirthDate(ctx, tenantID, token, birthDate, now)
-	if err != nil {
-		return Submission{}, err
-	}
-	subID, err := ids.NewUUID()
-	if err != nil {
-		return Submission{}, ErrInternal
-	}
-	deny := func(outcome string, ret error) (Submission, error) {
-		_ = s.record(ctx, event(tenantID, "", AuditSubmissionStored, ObjectSubmission, subID, outcome))
-		return Submission{}, ret
-	}
-	form, err := s.store.FormByID(ctx, tenantID, l.FormID)
-	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalid) {
-		return deny(OutcomeDenied, ErrBadRequest)
-	}
-	if err != nil {
-		return deny(OutcomeError, ErrInternal)
-	}
-	clean, err := form.Validate(answers)
-	if err != nil {
-		return deny(OutcomeDenied, ErrBadRequest)
-	}
-	sub, err := CheckSubmission(Submission{
-		ID: subID, TenantID: tenantID, LinkID: l.ID, ClientID: l.ClientID, FormID: form.ID,
-		FormVersion: form.Version, Answers: clean, SubmittedAt: now, Synthetic: true,
-	})
-	if err != nil {
-		return deny(OutcomeDenied, ErrBadRequest)
-	}
-	if err := s.record(ctx,
-		event(tenantID, "", AuditLinkUsed, ObjectLink, l.ID, OutcomeAllowed),
-		event(tenantID, "", AuditSubmissionStored, ObjectSubmission, subID, OutcomeAllowed),
-	); err != nil {
-		return Submission{}, err
-	}
-	err = s.store.Submit(ctx, sub)
-	switch {
-	case err == nil:
-		return sub, nil
-	case errors.Is(err, ErrLinkUnusable):
-		_ = s.record(ctx, event(tenantID, "", AuditLinkUsed, ObjectLink, l.ID, ReasonUsed))
-		return deny(OutcomeDenied, ErrLinkRefused)
-	default:
-		return deny(OutcomeError, ErrInternal)
-	}
-}
-
-// RevokeLink revokes the clinic's link linkID. Only an actor the gate allows
-// for the link's client revokes it.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-func (s *Service) RevokeLink(ctx context.Context, a authz.Actor, linkID string) error {
-	if !ids.IsUUID(a.TenantID) {
-		return ErrForbidden
-	}
-	l, err := s.store.LinkByID(ctx, a.TenantID, linkID)
-	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalid) {
-		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditLinkRevoked, ObjectLink, "", OutcomeNotFound))
-		return ErrMissing
-	}
-	if err != nil {
-		return ErrInternal
-	}
-	if err := s.gateStaff(ctx, a, OpRevokeLink, l.ClientID, AuditLinkRevoked, ObjectLink, l.ID); err != nil {
-		return err
-	}
-	if err := s.record(ctx, event(a.TenantID, a.UserID, AuditLinkRevoked, ObjectLink, l.ID, OutcomeAllowed)); err != nil {
-		return err
-	}
-	if err := s.store.RevokeLink(ctx, a.TenantID, l.ID, s.clock()); err != nil {
-		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditLinkRevoked, ObjectLink, l.ID, OutcomeError))
-		return ErrInternal
 	}
 	return nil
 }
@@ -634,18 +407,6 @@ func (s *Service) BookingRequests(ctx context.Context, a authz.Actor, status str
 	return list, nil
 }
 
-// LinkForm returns the form of a link that Check, CheckBirthDate or Submit
-// returned, for the page that shows it. The form is clinic configuration,
-// not PHI; reading it is not audited.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-func (s *Service) LinkForm(ctx context.Context, l Link) (Form, error) {
-	f, err := s.store.FormByID(ctx, l.TenantID, l.FormID)
-	if err != nil {
-		return Form{}, ErrInternal
-	}
-	return f, nil
-}
-
 // Forms lists the clinic's forms, by name then version, to an actor the
 // gate allows OpListForms.
 // Clinical layer (plan v2): intake, moves there; wording left as is.
@@ -716,47 +477,4 @@ func (s *Service) EnsureForm(ctx context.Context, a authz.Actor, f Form) (Form, 
 		}
 	}
 	return s.AddForm(ctx, a, f)
-}
-
-// LinkStatus is what staff see of a link: never its token or hash.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-type LinkStatus struct {
-	ID        string
-	ClientID  string
-	FormID    string
-	CreatedAt time.Time
-	ExpiresAt time.Time
-	// State is ReasonOK ("allowed") for an open link, else why it cannot
-	// be used: used, locked, revoked or expired.
-	State string
-}
-
-// Links lists the clinic's links for clientID, oldest first, to an actor
-// the gate allows OpRevokeLink for that client. The list is audited.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-func (s *Service) Links(ctx context.Context, a authz.Actor, clientID string) ([]LinkStatus, error) {
-	if !ids.IsUUID(a.TenantID) {
-		return nil, ErrForbidden
-	}
-	if !ids.IsUUID(clientID) {
-		return nil, ErrBadRequest
-	}
-	if err := s.gateStaff(ctx, a, OpRevokeLink, clientID, AuditLinkList, ObjectLink, ""); err != nil {
-		return nil, err
-	}
-	links, err := s.store.LinksForClient(ctx, a.TenantID, clientID)
-	if err != nil {
-		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditLinkList, ObjectLink, "", OutcomeError))
-		return nil, ErrInternal
-	}
-	if err := s.record(ctx, event(a.TenantID, a.UserID, AuditLinkList, ObjectLink, "", OutcomeAllowed)); err != nil {
-		return nil, err
-	}
-	now := s.clock()
-	out := make([]LinkStatus, 0, len(links))
-	for _, l := range links {
-		out = append(out, LinkStatus{ID: l.ID, ClientID: l.ClientID, FormID: l.FormID, CreatedAt: l.CreatedAt,
-			ExpiresAt: l.ExpiresAt, State: l.State(now)})
-	}
-	return out, nil
 }

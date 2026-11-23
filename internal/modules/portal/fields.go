@@ -16,15 +16,17 @@ type fieldSpec struct {
 	class phiguard.Class
 }
 
-// linkFields are the fields of Link. Which client a link is for is P1; the
+// linkFields are the fields of Link. Which subject a link is for is P1; the
 // token hash is a secret, at the most restricted class so nothing shows it;
-// the rest is bookkeeping.
+// the rest, the purpose and verifier included, is bookkeeping (P0, safe to
+// log).
 var linkFields = []fieldSpec{
 	{"id", phiguard.P0},
 	{"tenant_id", phiguard.P0},
-	{"client_id", phiguard.P1},
-	{"form_id", phiguard.P0},
+	{"subject_id", phiguard.P1},
+	{"ref_id", phiguard.P0},
 	{"purpose", phiguard.P0},
+	{"verify", phiguard.P0},
 	{"token_hash", phiguard.P3},
 	{"created_by", phiguard.P0},
 	{"created_at", phiguard.P0},

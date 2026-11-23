@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"newmill-platform/internal/ids"
 )
 
@@ -20,6 +22,7 @@ type MemoryStore struct {
 
 	mu          sync.Mutex
 	links       []Link
+	held        map[string]bool // link ids a CompleteLink holds while its fn runs
 	forms       []Form
 	submissions []memSubmission
 	bookings    []memBooking
@@ -78,9 +81,6 @@ func (m *MemoryStore) InsertLink(ctx context.Context, l Link) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !m.hasForm(l.TenantID, l.FormID) {
-		return ErrNotFound
-	}
 	for _, have := range m.links {
 		if have.ID == l.ID || (have.TenantID == l.TenantID && subtle.ConstantTimeCompare(have.TokenHash, l.TokenHash) == 1) {
 			return ErrDuplicate
@@ -165,13 +165,64 @@ func (m *MemoryStore) UseLink(ctx context.Context, tenantID, id string, now time
 
 // useLocked marks the link used. m.mu is held.
 func (m *MemoryStore) useLocked(tenantID, id string, now time.Time) error {
+	i, err := m.usableLocked(tenantID, id, now)
+	if err != nil {
+		return err
+	}
+	m.links[i].UsedAt = timePtr(now)
+	return nil
+}
+
+// usableLocked returns the index of the clinic's link id when it is usable
+// at now and no CompleteLink holds it. m.mu is held.
+func (m *MemoryStore) usableLocked(tenantID, id string, now time.Time) (int, error) {
 	i := m.linkIndex(tenantID, id)
 	if i < 0 {
-		return ErrNotFound
+		return -1, ErrNotFound
 	}
-	if m.links[i].State(now) != ReasonOK {
-		return ErrLinkUnusable
+	if m.links[i].State(now) != ReasonOK || m.held[id] {
+		return -1, ErrLinkUnusable
 	}
+	return i, nil
+}
+
+// CompleteLink implements LinkStore. While fn runs the link is held: every
+// other use of it, a second CompleteLink included, is ErrLinkUnusable. fn
+// gets a nil tx. When fn fails the link is released unused, and a
+// submission this store saved for the link meanwhile is taken back; writes
+// fn made anywhere else are fn's own to undo.
+func (m *MemoryStore) CompleteLink(ctx context.Context, tenantID, id string, now time.Time, fn func(ctx context.Context, tx pgx.Tx) error) error {
+	if !ids.IsUUID(tenantID) || !ids.IsUUID(id) || fn == nil {
+		return ErrInvalid
+	}
+	now = micro(now)
+	m.mu.Lock()
+	if _, err := m.usableLocked(tenantID, id, now); err != nil {
+		m.mu.Unlock()
+		return err
+	}
+	if m.held == nil {
+		m.held = map[string]bool{}
+	}
+	m.held[id] = true
+	m.mu.Unlock()
+
+	err := fn(ctx, nil)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.held, id)
+	if err != nil {
+		kept := m.submissions[:0]
+		for _, ms := range m.submissions {
+			if !(ms.s.TenantID == tenantID && ms.s.LinkID == id) {
+				kept = append(kept, ms)
+			}
+		}
+		m.submissions = kept
+		return err
+	}
+	i := m.linkIndex(tenantID, id)
 	m.links[i].UsedAt = timePtr(now)
 	return nil
 }
@@ -231,6 +282,18 @@ func (m *MemoryStore) Submit(ctx context.Context, s Submission) error {
 	if err != nil {
 		return err
 	}
+	return m.CompleteLink(ctx, s.TenantID, s.LinkID, s.SubmittedAt, func(ctx context.Context, tx pgx.Tx) error {
+		return m.InsertSubmission(ctx, tx, s)
+	})
+}
+
+// InsertSubmission implements SubmissionStore. tx is ignored: the link is
+// held by the CompleteLink that calls this.
+func (m *MemoryStore) InsertSubmission(ctx context.Context, _ pgx.Tx, s Submission) error {
+	s, err := CheckSubmission(s)
+	if err != nil {
+		return err
+	}
 	sealed, err := SealAnswers(m.key, s)
 	if err != nil {
 		return err
@@ -258,11 +321,8 @@ func (m *MemoryStore) Submit(ctx context.Context, s Submission) error {
 	if i < 0 {
 		return ErrNotFound
 	}
-	if l := m.links[i]; l.ClientID != s.ClientID || l.FormID != s.FormID || l.Purpose != PurposeIntake {
+	if l := m.links[i]; l.SubjectID != s.ClientID || l.RefID != s.FormID || l.Purpose != PurposeIntake {
 		return ErrLinkUnusable
-	}
-	if err := m.useLocked(s.TenantID, s.LinkID, s.SubmittedAt); err != nil {
-		return err
 	}
 	s.Answers = nil
 	m.submissions = append(m.submissions, memSubmission{s: s, sealed: sealed})
@@ -405,16 +465,6 @@ func (m *MemoryStore) DecideBookingRequest(ctx context.Context, tenantID, id, st
 	return ErrNotFound
 }
 
-// hasForm reports whether the clinic has form id. m.mu is held.
-func (m *MemoryStore) hasForm(tenantID, id string) bool {
-	for _, f := range m.forms {
-		if f.TenantID == tenantID && f.ID == id {
-			return true
-		}
-	}
-	return false
-}
-
 // Forms implements FormStore.
 func (m *MemoryStore) Forms(ctx context.Context, tenantID string) ([]Form, error) {
 	if !ids.IsUUID(tenantID) {
@@ -437,16 +487,16 @@ func (m *MemoryStore) Forms(ctx context.Context, tenantID string) ([]Form, error
 	return out, nil
 }
 
-// LinksForClient implements LinkStore.
-func (m *MemoryStore) LinksForClient(ctx context.Context, tenantID, clientID string) ([]Link, error) {
-	if !ids.IsUUID(tenantID) || !ids.IsUUID(clientID) {
+// LinksForSubject implements LinkStore.
+func (m *MemoryStore) LinksForSubject(ctx context.Context, tenantID, subjectID string) ([]Link, error) {
+	if !ids.IsUUID(tenantID) || !ids.IsUUID(subjectID) {
 		return nil, ErrInvalid
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []Link
 	for _, l := range m.links {
-		if l.TenantID == tenantID && l.ClientID == clientID {
+		if l.TenantID == tenantID && l.SubjectID == subjectID {
 			out = append(out, copyLink(l))
 		}
 	}

@@ -27,16 +27,18 @@ func (allowGate) Allow(context.Context, authz.Actor, portal.StaffOp, string) (bo
 }
 
 type harness struct {
-	t      *testing.T
-	svc    *portal.Service
-	store  *portal.MemoryStore
-	set    *settings.Settings
-	srv    *httptest.Server
-	tenant string
-	client string
-	birth  time.Time
-	form   portal.Form
-	staff  authz.Actor
+	t        *testing.T
+	svc      *portal.Service
+	purposes *portal.Purposes
+	prefix   string // the link pages' path; IntakePrefix, as links were sent before purposes
+	store    *portal.MemoryStore
+	set      *settings.Settings
+	srv      *httptest.Server
+	tenant   string
+	client   string
+	birth    time.Time
+	form     portal.Form
+	staff    authz.Actor
 }
 
 func newHarness(t *testing.T) *harness {
@@ -53,7 +55,7 @@ func newHarness(t *testing.T) *harness {
 	if err := reg.Register(portal.Settings()...); err != nil {
 		t.Fatal(err)
 	}
-	h := &harness{t: t, store: store, set: &settings.Settings{Registry: reg, Store: settings.NewMemoryStore()},
+	h := &harness{t: t, store: store, prefix: IntakePrefix, set: &settings.Settings{Registry: reg, Store: settings.NewMemoryStore()},
 		tenant: portalfixtures.NewID(), client: portalfixtures.NewID(), birth: time.Date(1988, 7, 3, 0, 0, 0, 0, time.UTC)}
 	h.staff = authz.Actor{TenantID: h.tenant, UserID: portalfixtures.NewID(), Role: authz.RoleAdmin}
 	h.setting(portal.SettingEnabled, "true")
@@ -67,8 +69,15 @@ func newHarness(t *testing.T) *harness {
 		t.Fatal(err)
 	}
 	ps := portalweb.NewServer(nil)
-	if err := ps.Mount(IntakeSection(h.svc, nil)); err != nil {
+	h.purposes = portal.NewPurposes()
+	sections, err := IntakeSections(h.svc, h.purposes, nil)
+	if err != nil {
 		t.Fatal(err)
+	}
+	for _, sec := range sections {
+		if err := ps.Mount(sec); err != nil {
+			t.Fatal(err)
+		}
 	}
 	h.srv = httptest.NewTLSServer(ps)
 	t.Cleanup(h.srv.Close)
@@ -89,7 +98,7 @@ func (h *harness) link() (string, string) {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	return h.srv.URL + IntakePrefix + portal.LinkRef(h.tenant, tok), tok
+	return h.srv.URL + h.prefix + portal.LinkRef(h.tenant, tok), tok
 }
 
 // browser is a client with a cookie jar that does not follow redirects.

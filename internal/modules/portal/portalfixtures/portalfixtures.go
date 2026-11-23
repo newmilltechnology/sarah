@@ -61,7 +61,7 @@ func Link(tenantID, clientID, formID, createdBy string, at time.Time, lifetime t
 		panic("portalfixtures: no randomness")
 	}
 	return portal.Link{
-		ID: NewID(), TenantID: tenantID, ClientID: clientID, FormID: formID, Purpose: portal.PurposeIntake, TokenHash: hash,
+		ID: NewID(), TenantID: tenantID, SubjectID: clientID, RefID: formID, Purpose: portal.PurposeIntake, Verify: portal.VerifyBirthDate, TokenHash: hash,
 		CreatedBy: createdBy, CreatedAt: at, ExpiresAt: at.Add(lifetime), Synthetic: true,
 	}, token
 }

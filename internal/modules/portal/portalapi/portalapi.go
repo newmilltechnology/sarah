@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"newmill-platform/internal/authz"
@@ -33,8 +34,48 @@ type Route struct {
 type Config struct {
 	// PublicBaseURL is the portal listener's address as people reach it,
 	// such as "https://localhost:8444". Empty leaves link answers with the
-	// path only.
+	// path only. It is used when Listener is nil.
 	PublicBaseURL string
+	// Listener, when set, says whether the portal's public listener runs
+	// and where; while it does not, making a link answers 503
+	// {"error":"portal_off"}. Nil means it runs, at PublicBaseURL.
+	Listener *Listener
+	// Purposes is the build's link purposes, for the generic link routes;
+	// nil knows none, so they refuse every purpose.
+	Purposes *portal.Purposes
+}
+
+// CodePortalOff is the error code of a link asked for while the portal's
+// public listener is off: a link made then could not be opened.
+const CodePortalOff = "portal_off"
+
+// Listener is whether the portal's public listener runs, and the address
+// people reach it at. The staff routes are mounted whether it runs or not;
+// cmd/server starts it when NEWMILL_PORTAL_ADDR is set. It is safe for
+// concurrent use.
+type Listener struct {
+	mu   sync.RWMutex
+	on   bool
+	base string
+}
+
+// Start records that the listener runs at baseURL.
+func (l *Listener) Start(baseURL string) {
+	l.mu.Lock()
+	l.on, l.base = true, strings.TrimRight(baseURL, "/")
+	l.mu.Unlock()
+}
+
+// On reports whether the listener runs.
+func (l *Listener) On() bool {
+	on, _ := l.state()
+	return on
+}
+
+func (l *Listener) state() (bool, string) {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.on, l.base
 }
 
 // Body limits.
@@ -44,21 +85,36 @@ const (
 )
 
 type api struct {
-	svc  *portal.Service
-	base string
+	svc      *portal.Service
+	base     string
+	listener *Listener
+	purposes *portal.Purposes
+}
+
+// publicState reports whether links can be made, and the base URL their
+// answers carry.
+func (a *api) publicState() (bool, string) {
+	if a.listener == nil {
+		return true, a.base
+	}
+	return a.listener.state()
 }
 
 // Routes returns the staff routes over svc.
 func Routes(svc *portal.Service, c Config) []Route {
-	a := &api{svc: svc, base: strings.TrimRight(c.PublicBaseURL, "/")}
+	a := &api{svc: svc, base: strings.TrimRight(c.PublicBaseURL, "/"), listener: c.Listener, purposes: c.Purposes}
 	return []Route{
-		// Clinical layer (plan v2): the forms, links and submissions routes
-		// are intake and move there; wording left as is.
+		// Links of any registered purpose.
+		{"POST /v1/portal/links", a.purposeLinkMake},
+		{"GET /v1/portal/subjects/{id}/links", a.subjectLinksList},
+		{"POST /v1/portal/links/{id}/revoke", a.linkRevoke},
+		// Clinical layer (plan v2): the forms, intake links and submissions
+		// routes are intake and move there; wording left as is. The two
+		// client link routes are the window's, thin wrappers over intake.
 		{"GET /v1/portal/forms", a.formsList},
 		{"POST /v1/portal/forms", a.formAdd},
 		{"POST /v1/portal/clients/{id}/links", a.linkMake},
 		{"GET /v1/portal/clients/{id}/links", a.linksList},
-		{"POST /v1/portal/links/{id}/revoke", a.linkRevoke},
 		{"GET /v1/portal/clients/{id}/submissions", a.submissionsList},
 		{"GET /v1/portal/submissions/{id}", a.submissionGet},
 		// Booking requests: the neutral portal.
@@ -206,17 +262,135 @@ func (a *api) linkMake(w http.ResponseWriter, r *http.Request, actor authz.Actor
 		writeError(w, http.StatusBadRequest, phiguard.ErrInvalid)
 		return
 	}
+	on, base := a.publicState()
+	if !on {
+		writePortalOff(w)
+		return
+	}
 	token, l, err := a.svc.MakeLink(r.Context(), actor, clientID, in.FormID, time.Duration(in.LifetimeDays)*24*time.Hour)
 	if err != nil {
 		writeServiceError(w, err)
 		return
 	}
-	out := linkJSON{LinkID: l.ID, ClientID: l.ClientID, FormID: l.FormID, ExpiresAt: l.ExpiresAt,
+	out := linkJSON{LinkID: l.ID, ClientID: l.SubjectID, FormID: l.RefID, ExpiresAt: l.ExpiresAt,
 		Path: IntakePath(l.TenantID, token)}
-	if a.base != "" {
-		out.URL = a.base + out.Path
+	if base != "" {
+		out.URL = base + out.Path
 	}
 	writeJSON(w, http.StatusCreated, out)
+}
+
+// writePortalOff answers a link asked for while the public listener is off.
+func writePortalOff(w http.ResponseWriter) {
+	writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": CodePortalOff})
+}
+
+// LinkPath is the path of a link's page, of any purpose.
+func LinkPath(tenantID, token string) string {
+	return "/portal/l/" + portal.LinkRef(tenantID, token)
+}
+
+type purposeLinkBody struct {
+	Purpose      string `json:"purpose"`
+	SubjectID    string `json:"subject_id"`
+	RefID        string `json:"ref_id,omitempty"`
+	LifetimeDays int    `json:"lifetime_days,omitempty"`
+}
+
+type purposeLinkJSON struct {
+	LinkID    string    `json:"link_id"`
+	Purpose   string    `json:"purpose"`
+	SubjectID string    `json:"subject_id"`
+	RefID     string    `json:"ref_id"`
+	ExpiresAt time.Time `json:"expires_at"`
+	// Path and URL carry the token: shown once, to copy to the person.
+	Path string `json:"path"`
+	URL  string `json:"url,omitempty"`
+}
+
+// purposeLinkMake makes a link of any registered purpose, gated by the
+// purpose's MakeOp and its CheckRef. A purpose this build does not register
+// is 400.
+func (a *api) purposeLinkMake(w http.ResponseWriter, r *http.Request, actor authz.Actor) {
+	var in purposeLinkBody
+	if !readJSON(w, r, smallBody, &in) {
+		return
+	}
+	if in.LifetimeDays < 0 || in.LifetimeDays > int(portal.MaxLinkLifetime/(24*time.Hour)) ||
+		!ids.IsUUID(in.SubjectID) || (in.RefID != "" && !ids.IsUUID(in.RefID)) {
+		writeError(w, http.StatusBadRequest, phiguard.ErrInvalid)
+		return
+	}
+	p, ok := a.purposes.Lookup(in.Purpose)
+	if !ok {
+		writeError(w, http.StatusBadRequest, phiguard.ErrInvalid)
+		return
+	}
+	on, base := a.publicState()
+	if !on {
+		writePortalOff(w)
+		return
+	}
+	token, l, err := a.svc.MakeLinkFor(r.Context(), actor, p, in.SubjectID, in.RefID, time.Duration(in.LifetimeDays)*24*time.Hour)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	out := purposeLinkJSON{LinkID: l.ID, Purpose: l.Purpose, SubjectID: l.SubjectID, RefID: l.RefID, ExpiresAt: l.ExpiresAt,
+		Path: LinkPath(l.TenantID, token)}
+	if base != "" {
+		out.URL = base + out.Path
+	}
+	writeJSON(w, http.StatusCreated, out)
+}
+
+type subjectLinkJSON struct {
+	LinkID    string    `json:"link_id"`
+	Purpose   string    `json:"purpose"`
+	SubjectID string    `json:"subject_id"`
+	RefID     string    `json:"ref_id"`
+	CreatedAt time.Time `json:"created_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+	// State is open, used, locked, revoked or expired.
+	State string `json:"state"`
+}
+
+// subjectLinksList lists a subject's links, status only, of one purpose
+// (?purpose=, gated by its MakeOp) or of every purpose (gated as the
+// intake list always was, OpRevokeLink).
+func (a *api) subjectLinksList(w http.ResponseWriter, r *http.Request, actor authz.Actor) {
+	subjectID, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	key, op := r.URL.Query().Get("purpose"), portal.OpRevokeLink
+	if key != "" {
+		p, ok := a.purposes.Lookup(key)
+		if !ok {
+			writeError(w, http.StatusBadRequest, phiguard.ErrInvalid)
+			return
+		}
+		op = p.MakeOp
+	}
+	list, err := a.svc.LinksFor(r.Context(), actor, subjectID, key, op)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	out := make([]subjectLinkJSON, 0, len(list))
+	for _, l := range list {
+		out = append(out, subjectLinkJSON{LinkID: l.ID, Purpose: l.Purpose, SubjectID: l.SubjectID, RefID: l.RefID,
+			CreatedAt: l.CreatedAt, ExpiresAt: l.ExpiresAt, State: openState(l.State)})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// openState is a link state as staff read it: "open" for a usable link.
+func openState(s string) string {
+	if s == portal.ReasonOK {
+		return "open"
+	}
+	return s
 }
 
 func (a *api) linkRevoke(w http.ResponseWriter, r *http.Request, actor authz.Actor) {
@@ -368,19 +542,16 @@ func (a *api) linksList(w http.ResponseWriter, r *http.Request, actor authz.Acto
 	if !ok {
 		return
 	}
-	list, err := a.svc.Links(r.Context(), actor, clientID)
+	// The client's intake links, gated as they always were.
+	list, err := a.svc.LinksFor(r.Context(), actor, clientID, portal.PurposeIntake, portal.OpRevokeLink)
 	if err != nil {
 		writeServiceError(w, err)
 		return
 	}
 	out := make([]linkStatusJSON, 0, len(list))
 	for _, l := range list {
-		state := l.State
-		if state == portal.ReasonOK {
-			state = "open"
-		}
-		out = append(out, linkStatusJSON{LinkID: l.ID, ClientID: l.ClientID, FormID: l.FormID, CreatedAt: l.CreatedAt,
-			ExpiresAt: l.ExpiresAt, State: state})
+		out = append(out, linkStatusJSON{LinkID: l.ID, ClientID: l.SubjectID, FormID: l.RefID, CreatedAt: l.CreatedAt,
+			ExpiresAt: l.ExpiresAt, State: openState(l.State)})
 	}
 	writeJSON(w, http.StatusOK, out)
 }

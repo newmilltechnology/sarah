@@ -67,16 +67,19 @@ func ParseLinkRef(ref string) (tenantID, token string, ok bool) {
 }
 
 // CheckLink refuses a link before it is stored and returns it with its times
-// in UTC whole microseconds. A new link is unused, unlocked, unrevoked, has
-// no failed checks, and expires after it was made.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
+// in UTC whole microseconds. A new link has a well-formed purpose key, a
+// known verifier and a ref that is a uuid or empty; it is unused, unlocked,
+// unrevoked, has no failed checks, and expires after it was made.
 func CheckLink(l Link) (Link, error) {
-	for _, id := range []string{l.ID, l.TenantID, l.ClientID, l.FormID, l.CreatedBy} {
+	for _, id := range []string{l.ID, l.TenantID, l.SubjectID, l.CreatedBy} {
 		if !ids.IsUUID(id) {
 			return Link{}, ErrInvalid
 		}
 	}
-	if l.Purpose != PurposeIntake || len(l.TokenHash) != sha256.Size {
+	if l.RefID != "" && !ids.IsUUID(l.RefID) {
+		return Link{}, ErrInvalid
+	}
+	if !ValidPurposeKey(l.Purpose) || !ValidVerify(l.Verify) || len(l.TokenHash) != sha256.Size {
 		return Link{}, ErrInvalid
 	}
 	if l.UsedAt != nil || l.LockedAt != nil || l.RevokedAt != nil || l.FailedChecks != 0 {

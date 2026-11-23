@@ -1,5 +1,5 @@
 // Package portalpg implements portal.Store on PostgreSQL, over the Portal
-// module's tables (migrations 8001 to 8005).
+// module's tables (migrations 8001 to 8006).
 //
 // Answers and requesters are sealed with the field key before they leave the
 // process and opened after they are read (internal/fieldcrypt, AES-GCM),
@@ -45,13 +45,17 @@ func New(pool tenancy.Pool, key []byte) (*Store, error) {
 	return &Store{pool: pool, key: append([]byte(nil), key...)}, nil
 }
 
-const linkCols = `id::text, tenant_id::text, client_id::text, form_id::text, purpose, token_hash, created_by::text,
+const linkCols = `id::text, tenant_id::text, subject_id::text, ref_id::text, purpose, verify, token_hash, created_by::text,
 	created_at, expires_at, used_at, failed_checks, locked_at, revoked_at, synthetic`
 
 const (
 	insertLinkSQL = `INSERT INTO portal_links
-		(id, tenant_id, client_id, form_id, purpose, token_hash, created_by, created_at, expires_at, failed_checks, synthetic)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10)`
+		(id, tenant_id, subject_id, ref_id, purpose, verify, token_hash, created_by, created_at, expires_at, failed_checks, synthetic)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 0, $11)`
+	// linkOfSubmissionSQL reads, inside a CompleteLink's transaction, the
+	// link a submission is made through: it must be marked used already.
+	linkOfSubmissionSQL = `SELECT subject_id::text, COALESCE(ref_id::text, ''), purpose FROM portal_links
+		WHERE tenant_id = $1 AND id = $2 AND used_at IS NOT NULL`
 	linkByHashSQL = `SELECT ` + linkCols + ` FROM portal_links WHERE tenant_id = $1 AND token_hash = $2`
 	linkByIDSQL   = `SELECT ` + linkCols + ` FROM portal_links WHERE tenant_id = $1 AND id = $2`
 	// usable is the condition every change to an open link carries.
@@ -63,16 +67,15 @@ const (
 		RETURNING failed_checks, locked_at IS NOT NULL`
 	useSQL = `UPDATE portal_links SET used_at = $3
 		WHERE tenant_id = $1 AND id = $2 AND ` + usable + `
-		RETURNING client_id::text, form_id::text, purpose`
+		RETURNING id::text`
 	revokeSQL = `UPDATE portal_links SET revoked_at = COALESCE(revoked_at, $3)
 		WHERE tenant_id = $1 AND id = $2`
 
 	insertFormSQL = `INSERT INTO portal_forms (id, tenant_id, name, version, fields, created_at, synthetic)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)`
-	formByIDSQL   = `SELECT name, version, fields, created_at, synthetic FROM portal_forms WHERE tenant_id = $1 AND id = $2`
-	formExistsSQL = `SELECT EXISTS (SELECT 1 FROM portal_forms WHERE tenant_id = $1 AND id = $2)`
-	formsSQL      = `SELECT id::text, name, version, fields, created_at, synthetic FROM portal_forms WHERE tenant_id = $1 ORDER BY name, version`
-	formOKSQL     = `SELECT EXISTS (SELECT 1 FROM portal_forms WHERE tenant_id = $1 AND id = $2 AND version = $3)`
+	formByIDSQL = `SELECT name, version, fields, created_at, synthetic FROM portal_forms WHERE tenant_id = $1 AND id = $2`
+	formsSQL    = `SELECT id::text, name, version, fields, created_at, synthetic FROM portal_forms WHERE tenant_id = $1 ORDER BY name, version`
+	formOKSQL   = `SELECT EXISTS (SELECT 1 FROM portal_forms WHERE tenant_id = $1 AND id = $2 AND version = $3)`
 
 	insertSubmissionSQL = `INSERT INTO portal_submissions
 		(id, tenant_id, link_id, client_id, form_id, form_version, answers_enc, submitted_at, synthetic)
@@ -117,14 +120,20 @@ func classify(err error, what string) error {
 }
 
 func scanLink(row pgx.Row) (portal.Link, error) {
-	var l portal.Link
-	err := row.Scan(&l.ID, &l.TenantID, &l.ClientID, &l.FormID, &l.Purpose, &l.TokenHash, &l.CreatedBy,
+	var (
+		l   portal.Link
+		ref *string
+	)
+	err := row.Scan(&l.ID, &l.TenantID, &l.SubjectID, &ref, &l.Purpose, &l.Verify, &l.TokenHash, &l.CreatedBy,
 		&l.CreatedAt, &l.ExpiresAt, &l.UsedAt, &l.FailedChecks, &l.LockedAt, &l.RevokedAt, &l.Synthetic)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return portal.Link{}, portal.ErrNotFound
 	}
 	if err != nil {
 		return portal.Link{}, err
+	}
+	if ref != nil {
+		l.RefID = *ref
 	}
 	l.CreatedAt, l.ExpiresAt = l.CreatedAt.UTC(), l.ExpiresAt.UTC()
 	for _, p := range []**time.Time{&l.UsedAt, &l.LockedAt, &l.RevokedAt} {
@@ -136,21 +145,20 @@ func scanLink(row pgx.Row) (portal.Link, error) {
 	return l, nil
 }
 
-// InsertLink implements portal.LinkStore.
+// InsertLink implements portal.LinkStore. The link's ref is its purpose's
+// to check (CheckRef, before the link is made); it is stored as given, NULL
+// when empty.
 func (s *Store) InsertLink(ctx context.Context, l portal.Link) error {
 	l, err := portal.CheckLink(l)
 	if err != nil {
 		return err
 	}
+	var ref *string
+	if l.RefID != "" {
+		ref = &l.RefID
+	}
 	err = tenancy.WithTenant(ctx, s.pool, l.TenantID, func(ctx context.Context, tx pgx.Tx) error {
-		var formOK bool
-		if err := tx.QueryRow(ctx, formExistsSQL, l.TenantID, l.FormID).Scan(&formOK); err != nil {
-			return err
-		}
-		if !formOK {
-			return portal.ErrNotFound
-		}
-		_, err := tx.Exec(ctx, insertLinkSQL, l.ID, l.TenantID, l.ClientID, l.FormID, l.Purpose, l.TokenHash,
+		_, err := tx.Exec(ctx, insertLinkSQL, l.ID, l.TenantID, l.SubjectID, ref, l.Purpose, l.Verify, l.TokenHash,
 			l.CreatedBy, l.CreatedAt, l.ExpiresAt, l.Synthetic)
 		return err
 	})
@@ -225,21 +233,37 @@ func (s *Store) UseLink(ctx context.Context, tenantID, id string, now time.Time)
 		return portal.ErrInvalid
 	}
 	err := tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		_, _, _, err := useLink(ctx, tx, tenantID, id, now)
-		return err
+		return useLink(ctx, tx, tenantID, id, now)
 	})
 	return classify(err, "use link")
 }
 
-// useLink marks the link used inside tx and returns its client, form and
-// purpose.
-func useLink(ctx context.Context, tx pgx.Tx, tenantID, id string, now time.Time) (string, string, string, error) {
-	var clientID, formID, purpose string
-	err := tx.QueryRow(ctx, useSQL, tenantID, id, micro(now)).Scan(&clientID, &formID, &purpose)
+// useLink marks the link used inside tx, in one conditional UPDATE that
+// also locks its row until tx ends: a second caller waits, then finds it
+// used.
+func useLink(ctx context.Context, tx pgx.Tx, tenantID, id string, now time.Time) error {
+	var got string
+	err := tx.QueryRow(ctx, useSQL, tenantID, id, micro(now)).Scan(&got)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", "", "", linkExists(ctx, tx, tenantID, id)
+		return linkExists(ctx, tx, tenantID, id)
 	}
-	return clientID, formID, purpose, err
+	return err
+}
+
+// CompleteLink implements portal.LinkStore: one transaction with the
+// tenant set, in which the link is checked usable and marked used, fn runs,
+// and the transaction commits only when fn returns nil.
+func (s *Store) CompleteLink(ctx context.Context, tenantID, id string, now time.Time, fn func(ctx context.Context, tx pgx.Tx) error) error {
+	if !ids.IsUUID(tenantID) || !ids.IsUUID(id) || fn == nil {
+		return portal.ErrInvalid
+	}
+	err := tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := useLink(ctx, tx, tenantID, id, now); err != nil {
+			return err
+		}
+		return fn(ctx, tx)
+	})
+	return classify(err, "complete link")
 }
 
 // RevokeLink implements portal.LinkStore.
@@ -305,8 +329,24 @@ func (s *Store) FormByID(ctx context.Context, tenantID, id string) (portal.Form,
 }
 
 // Submit implements portal.SubmissionStore: the link is used and the
-// submission saved in one transaction.
+// submission saved in one transaction (CompleteLink with InsertSubmission).
 func (s *Store) Submit(ctx context.Context, sub portal.Submission) error {
+	sub, err := portal.CheckSubmission(sub)
+	if err != nil {
+		return err
+	}
+	return s.CompleteLink(ctx, sub.TenantID, sub.LinkID, sub.SubmittedAt, func(ctx context.Context, tx pgx.Tx) error {
+		return s.InsertSubmission(ctx, tx, sub)
+	})
+}
+
+// InsertSubmission implements portal.SubmissionStore, on tx, the
+// transaction of the CompleteLink that used the submission's link. It
+// writes the portal's own table only.
+func (s *Store) InsertSubmission(ctx context.Context, tx pgx.Tx, sub portal.Submission) error {
+	if tx == nil {
+		return portal.ErrInvalid
+	}
 	sub, err := portal.CheckSubmission(sub)
 	if err != nil {
 		return err
@@ -315,26 +355,27 @@ func (s *Store) Submit(ctx context.Context, sub portal.Submission) error {
 	if err != nil {
 		return err
 	}
-	err = tenancy.WithTenant(ctx, s.pool, sub.TenantID, func(ctx context.Context, tx pgx.Tx) error {
-		var formOK bool
-		if err := tx.QueryRow(ctx, formOKSQL, sub.TenantID, sub.FormID, sub.FormVersion).Scan(&formOK); err != nil {
-			return err
-		}
-		if !formOK {
-			return portal.ErrNotFound
-		}
-		clientID, formID, purpose, err := useLink(ctx, tx, sub.TenantID, sub.LinkID, sub.SubmittedAt)
-		if err != nil {
-			return err
-		}
-		if clientID != sub.ClientID || formID != sub.FormID || purpose != portal.PurposeIntake {
-			return portal.ErrLinkUnusable
-		}
-		_, err = tx.Exec(ctx, insertSubmissionSQL, sub.ID, sub.TenantID, sub.LinkID, sub.ClientID, sub.FormID,
-			sub.FormVersion, sealed, sub.SubmittedAt, sub.Synthetic)
-		return err
-	})
-	return classify(err, "submit")
+	var formOK bool
+	if err := tx.QueryRow(ctx, formOKSQL, sub.TenantID, sub.FormID, sub.FormVersion).Scan(&formOK); err != nil {
+		return classify(err, "submission form")
+	}
+	if !formOK {
+		return portal.ErrNotFound
+	}
+	var subjectID, refID, purpose string
+	err = tx.QueryRow(ctx, linkOfSubmissionSQL, sub.TenantID, sub.LinkID).Scan(&subjectID, &refID, &purpose)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return portal.ErrLinkUnusable
+	}
+	if err != nil {
+		return classify(err, "submission link")
+	}
+	if subjectID != sub.ClientID || refID != sub.FormID || purpose != portal.PurposeIntake {
+		return portal.ErrLinkUnusable
+	}
+	_, err = tx.Exec(ctx, insertSubmissionSQL, sub.ID, sub.TenantID, sub.LinkID, sub.ClientID, sub.FormID,
+		sub.FormVersion, sealed, sub.SubmittedAt, sub.Synthetic)
+	return classify(err, "insert submission")
 }
 
 func (s *Store) scanSubmission(row pgx.Row, tenantID string) (portal.Submission, error) {
@@ -565,14 +606,14 @@ func (s *Store) Forms(ctx context.Context, tenantID string) ([]portal.Form, erro
 	return out, nil
 }
 
-// LinksForClient implements portal.LinkStore.
-func (s *Store) LinksForClient(ctx context.Context, tenantID, clientID string) ([]portal.Link, error) {
-	if !ids.IsUUID(tenantID) || !ids.IsUUID(clientID) {
+// LinksForSubject implements portal.LinkStore.
+func (s *Store) LinksForSubject(ctx context.Context, tenantID, subjectID string) ([]portal.Link, error) {
+	if !ids.IsUUID(tenantID) || !ids.IsUUID(subjectID) {
 		return nil, portal.ErrInvalid
 	}
 	var out []portal.Link
 	err := tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+linkCols+` FROM portal_links WHERE tenant_id = $1 AND client_id = $2 ORDER BY created_at, id`, tenantID, clientID)
+		rows, err := tx.Query(ctx, `SELECT `+linkCols+` FROM portal_links WHERE tenant_id = $1 AND subject_id = $2 ORDER BY created_at, id`, tenantID, subjectID)
 		if err != nil {
 			return err
 		}
@@ -588,7 +629,7 @@ func (s *Store) LinksForClient(ctx context.Context, tenantID, clientID string) (
 		return rows.Err()
 	})
 	if err != nil {
-		return nil, classify(err, "links for client")
+		return nil, classify(err, "links for subject")
 	}
 	return out, nil
 }

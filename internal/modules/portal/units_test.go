@@ -64,7 +64,7 @@ func TestCheckLink(t *testing.T) {
 	}
 	mut := []func(*portal.Link){
 		func(l *portal.Link) { l.ID = "x" },
-		func(l *portal.Link) { l.ClientID = "" },
+		func(l *portal.Link) { l.SubjectID = "" },
 		func(l *portal.Link) { l.Purpose = "other" },
 		func(l *portal.Link) { l.TokenHash = l.TokenHash[:31] },
 		func(l *portal.Link) { l.UsedAt = &now },
@@ -213,7 +213,7 @@ func TestSealing(t *testing.T) {
 func TestNothingPrintsData(t *testing.T) {
 	s := portal.Submission{ID: "SYNTH-id", Answers: portalfixtures.SampleAnswers()}
 	b := portal.BookingRequest{ID: "SYNTH-id", RequesterName: "SYNTH Secret Name", RequesterContact: "SYNTH-secret@example.invalid"}
-	l := portal.Link{ID: "SYNTH-id", ClientID: "SYNTH-client", TokenHash: []byte("SYNTH-hash")}
+	l := portal.Link{ID: "SYNTH-id", SubjectID: "SYNTH-client", TokenHash: []byte("SYNTH-hash")}
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, nil))
 	log.Info("x", "s", s, "b", b, "l", l, "a", s.Answers)
@@ -272,7 +272,7 @@ func TestFieldsAndManifest(t *testing.T) {
 	}
 	for n, c := range map[string]phiguard.Class{
 		"portal.link.token_hash": phiguard.P3, "portal.submission.answers": phiguard.P2,
-		"portal.booking_request.requester_contact": phiguard.P1, "portal.link.client_id": phiguard.P1,
+		"portal.booking_request.requester_contact": phiguard.P1, "portal.link.subject_id": phiguard.P1,
 	} {
 		if got, _ := phiguard.ClassOf(n); got != c {
 			t.Errorf("%s class %v", n, got)
@@ -299,9 +299,11 @@ func TestMemoryStoreLinks(t *testing.T) {
 	if err := m.InsertForm(ctx, f); err != nil {
 		t.Fatal(err)
 	}
-	bare, _ := portalfixtures.Link(tenant, portalfixtures.NewID(), portalfixtures.NewID(), portalfixtures.NewID(), now, time.Hour)
-	if err := m.InsertLink(ctx, bare); !errors.Is(err, portal.ErrNotFound) {
-		t.Fatalf("link to a missing form: %v", err)
+	// The store does not judge a link's ref: its purpose's CheckRef does,
+	// before the link is made (8006 dropped the foreign key to the forms).
+	bare, _ := portalfixtures.Link(tenant, portalfixtures.NewID(), "", portalfixtures.NewID(), now, time.Hour)
+	if err := m.InsertLink(ctx, bare); err != nil {
+		t.Fatalf("link with no ref: %v", err)
 	}
 	l, tok := portalfixtures.Link(tenant, portalfixtures.NewID(), f.ID, portalfixtures.NewID(), now, time.Hour)
 	if err := m.InsertLink(ctx, l); err != nil {
@@ -466,7 +468,7 @@ func apptFor(status string) string {
 	return ""
 }
 
-func TestLinksForClientIsolation(t *testing.T) {
+func TestLinksForSubjectIsolation(t *testing.T) {
 	ctx := context.Background()
 	m, _ := portal.NewMemoryStore(fieldKey(t))
 	tenant, other, client := portalfixtures.NewID(), portalfixtures.NewID(), portalfixtures.NewID()
@@ -479,13 +481,13 @@ func TestLinksForClientIsolation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got, err := m.LinksForClient(ctx, tenant, client); err != nil || len(got) != 2 || !got[0].CreatedAt.Before(got[1].CreatedAt) {
+	if got, err := m.LinksForSubject(ctx, tenant, client); err != nil || len(got) != 2 || !got[0].CreatedAt.Before(got[1].CreatedAt) {
 		t.Fatalf("links: %v %d", err, len(got))
 	}
-	if got, _ := m.LinksForClient(ctx, other, client); len(got) != 0 {
+	if got, _ := m.LinksForSubject(ctx, other, client); len(got) != 0 {
 		t.Fatal("other clinic sees links")
 	}
-	if _, err := m.LinksForClient(ctx, tenant, "x"); !errors.Is(err, portal.ErrInvalid) {
+	if _, err := m.LinksForSubject(ctx, tenant, "x"); !errors.Is(err, portal.ErrInvalid) {
 		t.Fatal("bad client id")
 	}
 }

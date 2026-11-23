@@ -118,8 +118,12 @@ type Inputs struct {
 	Writer      *audit.Writer
 	Settings    *settings.Settings
 	Clock       func() time.Time
-	// PublicBaseURL is the portal listener's address as clients reach it.
+	// PublicBaseURL is the portal listener's address as clients reach it,
+	// when Listener is nil.
 	PublicBaseURL string
+	// Listener, when set, tells the staff routes whether the public
+	// listener runs and where; see portalapi.Config.
+	Listener *portalapi.Listener
 	// Openings and Booker serve self-booking; with Openings nil the
 	// booking pages are not mounted, with Booker nil no request is
 	// confirmed.
@@ -130,18 +134,25 @@ type Inputs struct {
 // Built is the portal, ready to serve.
 type Built struct {
 	Service *portal.Service
+	// Purposes is the link purpose registry, intake registered. Other
+	// modules register theirs before it is frozen; freeze it before Public
+	// serves.
+	Purposes *portal.Purposes
 	// Routes are the staff routes, for the core server to mount.
 	Routes []portalapi.Route
 	// Public is the portal's own listener's handler.
 	Public *portalweb.Server
 }
 
-// Build makes the portal's Service, staff routes and public pages.
+// Build makes the portal's Service, its purpose registry with intake in
+// it, its staff routes and its public pages (the link pages, and booking
+// when Openings is set).
 func Build(in Inputs) (Built, error) {
+	purposes := portal.NewPurposes()
 	svc, err := portal.NewService(portal.Config{
 		Store: in.Store, BirthDates: BirthDates{Clients: in.ClientStore},
 		Gate: portal.RoleGate{Clients: Clients{Reader: in.Clients}}, Writer: in.Writer,
-		Clock: in.Clock, Settings: in.Settings, Booker: in.Booker,
+		Clock: in.Clock, Settings: in.Settings, Booker: in.Booker, Purposes: purposes,
 	})
 	if err != nil {
 		return Built{}, err
@@ -150,8 +161,14 @@ func Build(in Inputs) (Built, error) {
 		return Built{}, errors.New("portalwire: the client reader and store are required")
 	}
 	public := portalweb.NewServer(in.Clock)
-	if err := public.Mount(portalpages.IntakeSection(svc, in.Clock)); err != nil {
+	sections, err := portalpages.IntakeSections(svc, purposes, in.Clock)
+	if err != nil {
 		return Built{}, err
+	}
+	for _, sec := range sections {
+		if err := public.Mount(sec); err != nil {
+			return Built{}, err
+		}
 	}
 	if in.Openings != nil {
 		if err := public.Mount(portalpages.BookSection(svc, in.Openings, in.Clock)); err != nil {
@@ -159,9 +176,11 @@ func Build(in Inputs) (Built, error) {
 		}
 	}
 	return Built{
-		Service: svc,
-		Routes:  portalapi.Routes(svc, portalapi.Config{PublicBaseURL: in.PublicBaseURL}),
-		Public:  public,
+		Service:  svc,
+		Purposes: purposes,
+		Routes: portalapi.Routes(svc, portalapi.Config{PublicBaseURL: in.PublicBaseURL, Listener: in.Listener,
+			Purposes: purposes}),
+		Public: public,
 	}, nil
 }
 
