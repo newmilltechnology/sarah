@@ -1,7 +1,7 @@
 -- 8006 down, as far as it goes: only intake links fit the 8002 shape. A
 -- link of any other purpose, or one with no ref, makes this fail rather
--- than lose rows; nothing here deletes a row. The owner changes every
--- clinic's links at once, so row level security is not forced until the
+-- than lose rows; nothing here deletes a row. The owner changes the links
+-- of every clinic at once, so row level security is not forced until the
 -- end (as 0009 does).
 ALTER TABLE portal_links NO FORCE ROW LEVEL SECURITY;
 
