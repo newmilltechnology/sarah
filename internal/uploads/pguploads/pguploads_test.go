@@ -107,6 +107,16 @@ func TestUploadsOverPostgres(t *testing.T) {
 		t.Fatalf("erasing twice in the store = %v", err)
 	}
 
+	// A server-made file has no user.
+	sealed, _ := ids.NewUUID()
+	if err := s.Create(ctx, uploads.Record{File: uploads.File{ID: sealed, TenantID: a, Module: "property", Kind: "x", Ref: "SYNTH-ref",
+		ContentType: "application/pdf", SHA256: "00", Size: 1, CreatedAt: at, Synthetic: true}, Status: uploads.StatusPending}); err != nil {
+		t.Fatalf("server-made row: %v", err)
+	}
+	if got, err := s.Get(ctx, a, sealed); err != nil || got.CreatedBy != "" {
+		t.Fatalf("server-made row = %+v, %v", got, err)
+	}
+
 	// The app role cannot delete an upload's row.
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
