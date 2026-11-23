@@ -1,0 +1,71 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R] /Count 1 /MediaBox [0 0 612 792] >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 1607 >>
+stream
+BT /F2 14 Tf 50 742 Td (SYNTH Business \(Test\)) Tj ET
+BT /F1 10 Tf 50 724 Td (1 SYNTH Street) Tj ET
+BT /F1 10 Tf 50 711 Td (Testville, ZZ 00000) Tj ET
+BT /F2 20 Tf 476.46 742 Td (Invoice) Tj ET
+BT /F1 10 Tf 464.76 718 Td (Number: INV-000001) Tj ET
+BT /F1 10 Tf 468.64 705 Td (Issued: 2026-11-23) Tj ET
+BT /F1 10 Tf 486.97 692 Td (Due: 2026-12-23) Tj ET
+BT /F2 10 Tf 50 666 Td (Bill to) Tj ET
+BT /F1 10 Tf 50 653 Td (SYNTH Customer) Tj ET
+BT /F2 12 Tf 50 633.5 Td (SYNTH work for November) Tj ET
+BT /F2 10 Tf 50 611 Td (Description) Tj ET
+BT /F2 10 Tf 369.59 611 Td (Qty) Tj ET
+BT /F2 10 Tf 417.19 611 Td (Unit price) Tj ET
+BT /F2 10 Tf 525.34 611 Td (Amount) Tj ET
+0.5 w 50 606 m 562 606 l S
+BT /F1 10 Tf 382.36 593 Td (1) Tj ET
+BT /F1 10 Tf 438.82 593 Td ($160.00) Tj ET
+BT /F1 10 Tf 525.86 593 Td ($160.00) Tj ET
+BT /F1 10 Tf 50 593 Td (SYNTH consult) Tj ET
+BT /F1 10 Tf 374.02 580 Td (0.5) Tj ET
+BT /F1 10 Tf 444.38 580 Td ($80.01) Tj ET
+BT /F1 10 Tf 531.42 580 Td ($40.01) Tj ET
+BT /F1 10 Tf 50 580 Td (SYNTH follow-up with a long description that has) Tj ET
+BT /F1 10 Tf 50 567 Td (to wrap onto a second line in the table) Tj ET
+BT /F1 10 Tf 382.36 554 Td (2) Tj ET
+BT /F1 10 Tf 449.94 554 Td ($0.00) Tj ET
+BT /F1 10 Tf 536.98 554 Td ($0.00) Tj ET
+BT /F1 10 Tf 50 554 Td (Back\\slash \(and parens\) cafÈ ñ Ä) Tj ET
+0.5 w 50 549 m 562 549 l S
+BT /F2 10 Tf 444.41 536 Td (Total) Tj ET
+BT /F2 10 Tf 525.86 536 Td ($200.01) Tj ET
+BT /F2 10 Tf 50 510 Td (Notes) Tj ET
+BT /F1 10 Tf 50 497 Td (SYNTH note.) Tj ET
+BT /F1 10 Tf 50 484 Td (Pay within 30 days.) Tj ET
+BT /F1 8 Tf 517.1 30 Td (Page 1 of 1) Tj ET
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000145 00000 n 
+0000000242 00000 n 
+0000000344 00000 n 
+0000000456 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+2114
+%%EOF
