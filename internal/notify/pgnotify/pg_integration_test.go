@@ -14,6 +14,7 @@ import (
 	"newmill-platform/internal/migrate"
 	"newmill-platform/internal/notify"
 	notifymigrations "newmill-platform/internal/notify/migrations"
+	"newmill-platform/internal/notify/reminders"
 	"newmill-platform/internal/switches"
 	"newmill-platform/internal/tenancy"
 	"newmill-platform/internal/testdb"
@@ -197,21 +198,25 @@ func TestGatewayWithPostgresSendLog(t *testing.T) {
 	a := newTenant(t, pool)
 	sender := notify.NewFakeSender()
 	chain := audit.NewMemoryStore()
-	gw, err := notify.NewGateway(sender, oneAddress{}, fullLevel{}, New(pool), audit.NewWriter(chain))
+	tmpl := notify.NewRegistry()
+	if err := tmpl.Register(reminders.Templates()...); err != nil {
+		t.Fatal(err)
+	}
+	gw, err := notify.NewGateway(sender, tmpl, oneAddress{}, fullLevel{}, New(pool), audit.NewWriter(chain))
 	if err != nil {
 		t.Fatal(err)
 	}
 	req := notify.Request{
-		TenantID: a, TemplateID: notify.TemplateAppointmentReminder, Channel: notify.ChannelEmail,
+		TenantID: a, TemplateID: reminders.TemplateID, Channel: notify.ChannelEmail,
 		ClientRef: "00000000-0000-4000-8000-0000000000c1", RefType: "appointment",
 		RefID: "00000000-0000-4000-8000-0000000000a1", Key: "0123456789abcdef0123456789abcdef",
-		Vars: map[string]string{notify.VarSenderName: "SYNTH Clinic", notify.VarDate: "Tue 24 Nov", notify.VarTime: "3:00 pm"},
+		Vars: map[string]string{reminders.VarSenderName: "SYNTH Clinic", reminders.VarDate: "Tue 24 Nov", reminders.VarTime: "3:00 pm"},
 	}
 	if out, err := gw.Send(ctx, req); err != nil || out != notify.OutcomeSent {
 		t.Fatalf("first send: %s %v", out, err)
 	}
 	// A second gateway over the same table, as after a restart, sends nothing.
-	gw2, _ := notify.NewGateway(sender, oneAddress{}, fullLevel{}, New(pool), audit.NewWriter(chain))
+	gw2, _ := notify.NewGateway(sender, tmpl, oneAddress{}, fullLevel{}, New(pool), audit.NewWriter(chain))
 	if out, err := gw2.Send(ctx, req); err != nil || out != notify.OutcomeDuplicate {
 		t.Fatalf("after restart: %s %v", out, err)
 	}

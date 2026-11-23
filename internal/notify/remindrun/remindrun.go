@@ -123,16 +123,16 @@ func (r *Runner) Run(ctx context.Context, tenantID string, now time.Time) (Repor
 		start := starts[rem.AppointmentID].In(loc)
 		out, err := r.send.Send(ctx, notify.Request{
 			TenantID:   tenantID,
-			TemplateID: notify.TemplateAppointmentReminder,
+			TemplateID: reminders.TemplateID,
 			Channel:    notify.Channel(rem.Channel),
 			ClientRef:  rem.ClientRef,
 			RefType:    "appointment",
 			RefID:      rem.AppointmentID,
 			Key:        rem.Key,
 			Vars: map[string]string{
-				notify.VarSenderName: cfg.SenderName,
-				notify.VarDate:       start.Format(dateLayout),
-				notify.VarTime:       start.Format(timeLayout),
+				reminders.VarSenderName: cfg.SenderName,
+				reminders.VarDate:       start.Format(dateLayout),
+				reminders.VarTime:       start.Format(timeLayout),
 			},
 		})
 		if err != nil {

@@ -119,7 +119,7 @@ func newRig(t *testing.T, enabled bool) *rig {
 	}
 	runner, err := New(Deps{
 		Schedule: r.sched, Zones: zones{}, Clients: r.clients, Tenants: ts, Settings: set,
-		SendLog: notify.NewMemorySendLog(), Sender: r.sender,
+		SendLog: notify.NewMemorySendLog(), Sender: r.sender, Templates: reminderTemplates(t),
 		Audit: audit.NewWriter(audit.NewMemoryStore()), Clock: func() time.Time { return now },
 	})
 	if err != nil {
@@ -207,7 +207,7 @@ func TestRunUnknownTenantSwitchesSendsNothing(t *testing.T) {
 	r := newRig(t, true)
 	r.runner, _ = New(Deps{
 		Schedule: r.sched, Zones: zones{}, Clients: r.clients, Tenants: tenants.NewMemoryStore(), Settings: r.set,
-		SendLog: notify.NewMemorySendLog(), Sender: r.sender,
+		SendLog: notify.NewMemorySendLog(), Sender: r.sender, Templates: reminderTemplates(t),
 		Audit: audit.NewWriter(audit.NewMemoryStore()), Clock: func() time.Time { return now },
 	})
 	if err := r.runner.Run(context.Background(), tenant); err != nil {
@@ -261,11 +261,21 @@ func TestLevelsAdapter(t *testing.T) {
 }
 
 func TestJobMissingDepsHasNoRun(t *testing.T) {
-	j := Job(nil, server.Deps{}, nil, nil)
+	j := Job(nil, server.Deps{}, nil, nil, nil)
 	if j.Name != Name || j.Every != Every || j.Run != nil {
 		t.Fatalf("Job with nothing wired = %+v, want named job with no Run", j)
 	}
 	if Every < server.MinJobInterval {
 		t.Fatalf("Every %v is under the server minimum %v", Every, server.MinJobInterval)
 	}
+}
+
+func reminderTemplates(t *testing.T) *notify.Registry {
+	t.Helper()
+	r := notify.NewRegistry()
+	if err := r.Register(reminders.Templates()...); err != nil {
+		t.Fatal(err)
+	}
+	r.Freeze()
+	return r
 }

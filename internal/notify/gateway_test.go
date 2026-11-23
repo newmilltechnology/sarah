@@ -49,6 +49,39 @@ func (*failingLog) Finish(ctx context.Context, tenantID, key string, outcome Out
 	return nil
 }
 
+// testTemplate is a reminder registered the way a module registers its own,
+// with a staff name only the Lower texts carry.
+const testTemplate TemplateID = "test.reminder"
+
+func testTemplates(t *testing.T) *Registry {
+	t.Helper()
+	r := NewRegistry()
+	err := r.Register(Template{ID: testTemplate,
+		Vars: []Var{{Name: "sender_name", Class: phiguard.P0}, {Name: "date", Class: phiguard.P1},
+			{Name: "time", Class: phiguard.P1}, {Name: "staff_name", Class: phiguard.P1, LowerOnly: true}},
+		Texts: []Text{
+			{Channel: ChannelEmail, Level: switches.Full, Subject: "Reminder", Body: "{{sender_name}}: {{date}} at {{time}}."},
+			{Channel: ChannelEmail, Level: switches.Lower, Subject: "Reminder", Body: "{{sender_name}}: {{date}} at {{time}} with {{staff_name}}."},
+			{Channel: ChannelSMS, Level: switches.Full, Body: "{{sender_name}}: {{date}} at {{time}}."},
+			{Channel: ChannelSMS, Level: switches.Lower, Body: "{{sender_name}}: {{date}} at {{time}} with {{staff_name}}."},
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Freeze()
+	return r
+}
+
+func testFullVars() map[string]string {
+	return map[string]string{VarSenderName: "SYNTH Clinic", VarDate: "Tue 24 Nov", VarTime: "3:00 pm"}
+}
+
+func testLowerVars() map[string]string {
+	v := testFullVars()
+	v["staff_name"] = "SYNTH Clinician"
+	return v
+}
+
 type rig struct {
 	gw     *Gateway
 	sender *FakeSender
@@ -59,7 +92,7 @@ type rig struct {
 func newRig(t *testing.T, c Contacts, l ContentLevels) rig {
 	t.Helper()
 	r := rig{sender: NewFakeSender(), log: NewMemorySendLog(), chain: audit.NewMemoryStore()}
-	gw, err := NewGateway(r.sender, c, l, r.log, audit.NewWriter(r.chain))
+	gw, err := NewGateway(r.sender, testTemplates(t), c, l, r.log, audit.NewWriter(r.chain))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,9 +106,9 @@ func bothAddrs() fakeContacts {
 
 func reminderReq(c Channel, key string) Request {
 	return Request{
-		TenantID: synthTenant, TemplateID: TemplateAppointmentReminder, Channel: c,
+		TenantID: synthTenant, TemplateID: testTemplate, Channel: c,
 		ClientRef: synthClient, RefType: "appointment", RefID: synthAppt, Key: key,
-		Vars: lowerVars(),
+		Vars: testLowerVars(),
 	}
 }
 
@@ -92,11 +125,14 @@ func (r rig) events(t *testing.T) []audit.Event {
 }
 
 func TestNewGatewayNeedsEverything(t *testing.T) {
-	if _, err := NewGateway(nil, bothAddrs(), fakeLevels{}, NewMemorySendLog(), audit.NewWriter(audit.NewMemoryStore())); !errors.Is(err, ErrMissingDependency) {
+	if _, err := NewGateway(nil, testTemplates(t), bothAddrs(), fakeLevels{}, NewMemorySendLog(), audit.NewWriter(audit.NewMemoryStore())); !errors.Is(err, ErrMissingDependency) {
 		t.Fatal("nil sender must be refused")
 	}
-	if _, err := NewGateway(NewFakeSender(), bothAddrs(), fakeLevels{}, NewMemorySendLog(), nil); !errors.Is(err, ErrMissingDependency) {
+	if _, err := NewGateway(NewFakeSender(), testTemplates(t), bothAddrs(), fakeLevels{}, NewMemorySendLog(), nil); !errors.Is(err, ErrMissingDependency) {
 		t.Fatal("nil audit writer must be refused")
+	}
+	if _, err := NewGateway(NewFakeSender(), nil, bothAddrs(), fakeLevels{}, NewMemorySendLog(), audit.NewWriter(audit.NewMemoryStore())); !errors.Is(err, ErrMissingDependency) {
+		t.Fatal("nil templates must be refused")
 	}
 }
 
@@ -127,7 +163,7 @@ func TestGatewaySendsMinimumContentAtFull(t *testing.T) {
 	}
 }
 
-func TestGatewayLowerAddsClinician(t *testing.T) {
+func TestGatewayLowerAddsStaffName(t *testing.T) {
 	r := newRig(t, bothAddrs(), fakeLevels{level: switches.Lower})
 	if out, err := r.gw.Send(context.Background(), reminderReq(ChannelEmail, "k1")); err != nil || out != OutcomeSent {
 		t.Fatalf("outcome %s err %v", out, err)
@@ -137,10 +173,10 @@ func TestGatewayLowerAddsClinician(t *testing.T) {
 	}
 }
 
-func TestGatewayLowerWithoutClinicianFallsBack(t *testing.T) {
+func TestGatewayLowerWithoutStaffNameFallsBack(t *testing.T) {
 	r := newRig(t, bothAddrs(), fakeLevels{level: switches.Lower})
 	req := reminderReq(ChannelSMS, "k1")
-	req.Vars = fullVars()
+	req.Vars = testFullVars()
 	if out, err := r.gw.Send(context.Background(), req); err != nil || out != OutcomeSent {
 		t.Fatalf("outcome %s err %v", out, err)
 	}
@@ -245,7 +281,7 @@ func TestGatewayBadRequests(t *testing.T) {
 		t.Fatal("a bad request must send nothing")
 	}
 
-	gw, _ := NewGateway(NewFakeSender(), bothAddrs(), fakeLevels{}, &failingLog{}, audit.NewWriter(audit.NewMemoryStore()))
+	gw, _ := NewGateway(NewFakeSender(), testTemplates(t), bothAddrs(), fakeLevels{}, &failingLog{}, audit.NewWriter(audit.NewMemoryStore()))
 	_, err := gw.Send(ctx, reminderReq(ChannelEmail, "k"))
 	var ce *phiguard.ClientError
 	if !errors.As(err, &ce) || ce.Code != phiguard.ErrInternal || strings.Contains(err.Error(), "synthetic") {
