@@ -17,6 +17,9 @@ type navLink struct {
 	Key   string // matched against pageView.Nav to mark the current page
 	Label string
 	Href  string
+	// Count, when set, is a number shown on the link (unread messages); it
+	// is asked on every page, so it must be cheap, and an error shows none.
+	Count func(h *liveHandler, r *http.Request) int
 }
 
 // windowModule is a module's part of the window.
@@ -32,6 +35,9 @@ type windowModule struct {
 	// Match reports whether a path is this module's; Serve answers it.
 	Match func(path string) bool
 	Serve func(h *liveHandler, w http.ResponseWriter, r *http.Request)
+	// BodyLimit, when set, is the largest POST body the module takes on a
+	// path (a scanned page, a lease scan); zero leaves the window's default.
+	BodyLimit func(path string) int64
 }
 
 var windowModules []windowModule
@@ -90,3 +96,38 @@ func (h *liveHandler) serveModule(w http.ResponseWriter, r *http.Request) bool {
 // notPropertyBuild keeps the clinic modules' links out of a property build
 // until the builds leave those modules out altogether (plan v2 step 7).
 func notPropertyBuild(me coreclient.Me) bool { return me.Build != "property" }
+
+// navItem is a nav link as a page shows it.
+type navItem struct {
+	Key, Label, Href string
+	Badge            int
+}
+
+// navItems is navFor with each link's count asked.
+func (h *liveHandler) navItems(r *http.Request, me coreclient.Me) []navItem {
+	var out []navItem
+	for _, l := range navFor(me) {
+		it := navItem{Key: l.Key, Label: l.Label, Href: l.Href}
+		if l.Count != nil && me.UserID != "" {
+			if n := l.Count(h, r); n > 0 {
+				it.Badge = n
+			}
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
+// moduleBodyLimit is the largest body a module allows on path; zero if none
+// says.
+func moduleBodyLimit(path string) int64 {
+	var max int64
+	for _, m := range windowModules {
+		if m.BodyLimit != nil && m.Match(path) {
+			if l := m.BodyLimit(path); l > max {
+				max = l
+			}
+		}
+	}
+	return max
+}

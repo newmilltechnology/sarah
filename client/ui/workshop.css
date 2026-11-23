@@ -645,3 +645,7 @@ main table td.when,
 main table td.who {
   white-space: nowrap;
 }
+
+/* A count on a nav link (unread messages). */
+.nav .badge { display: inline-block; min-width: 1.4em; padding: 0 .35em; margin-left: .4em; border-radius: .7em;
+  font-size: .8em; line-height: 1.4em; text-align: center; background: var(--nm-brass); color: var(--nm-black); }

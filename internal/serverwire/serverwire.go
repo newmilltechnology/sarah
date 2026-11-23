@@ -114,6 +114,9 @@ func Wire(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger, mods []modul
 		return nil, errors.New("module assembly")
 	}
 	registry := settings.NewRegistry()
+	if err := registry.Register(settings.CoreDefs()...); err != nil {
+		return nil, errors.New("core settings")
+	}
 	for _, defs := range module.Settings(mods) {
 		if err := registry.Register(defs...); err != nil {
 			return nil, errors.New("module settings")

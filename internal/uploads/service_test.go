@@ -348,3 +348,32 @@ func TestEraseBySystemJobOnly(t *testing.T) {
 		t.Errorf("erase audited %d times", erased)
 	}
 }
+
+func TestSealServerMadeFile(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	body := jpeg(t, ChunkBytes+10)
+	job := authz.SystemJob{Name: "synthmodule.pdf"}
+	if _, err := f.svc.Seal(ctx, authz.SystemJob{}, f.a.TenantID, "property", "request_photo", "SYNTH-ref", "image/jpeg", body); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("unnamed job = %v", err)
+	}
+	if _, err := f.svc.Seal(ctx, job, f.a.TenantID, "property", "request_photo", "SYNTH-ref", "image/jpeg", []byte("%PDF-x")); !errors.Is(err, ErrType) {
+		t.Fatalf("wrong bytes = %v", err)
+	}
+	file, err := f.svc.Seal(ctx, job, f.a.TenantID, "property", "request_photo", "SYNTH-ref", "image/jpeg", body)
+	if err != nil || file.Size != int64(len(body)) || file.SHA256 != sum(body) || file.CreatedBy != "" {
+		t.Fatalf("seal = %+v, %v", file, err)
+	}
+	_, rd, err := f.svc.Open(ctx, f.a, file.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(rd)
+	rd.Close()
+	if !bytes.Equal(got, body) {
+		t.Fatal("sealed file reads back differently")
+	}
+	if len(f.attached) != 0 {
+		t.Error("Seal called Attached")
+	}
+}

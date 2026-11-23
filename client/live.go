@@ -181,11 +181,11 @@ type pageView struct {
 	Notice string
 	Data   any
 	// Links are the module nav links for Me (filled by render).
-	Links []navLink
+	Links []navItem
 }
 
 func (h *liveHandler) render(w http.ResponseWriter, r *http.Request, page string, v pageView) {
-	v.Links = navFor(v.Me)
+	v.Links = h.navItems(r, v.Me)
 	var buf strings.Builder
 	if err := h.tmpl[page].ExecuteTemplate(&buf, "layout", v); err != nil {
 		writePlain(w, http.StatusInternalServerError, "page error\n")
@@ -265,6 +265,9 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if strings.HasPrefix(r.URL.Path, "/property/leases/") && strings.HasSuffix(r.URL.Path, "/documents") {
 			limit = docsFormLimit // the administrator's scanned pages
+		}
+		if l := moduleBodyLimit(r.URL.Path); l > limit {
+			limit = l
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 	} else if r.Method != http.MethodGet && r.Method != http.MethodHead {

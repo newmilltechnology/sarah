@@ -12,6 +12,8 @@ import (
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/modules/clientrecord/clientsvc"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
+	"newmill-platform/internal/notify"
+	"newmill-platform/internal/notify/pgnotify"
 	"newmill-platform/internal/notify/reminders"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/settings"
@@ -55,7 +57,7 @@ func TestJobWiresOverPool(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	j := Job(pool, server.Deps{Audit: w, Settings: set}, clients, sched, reminderTemplates(t))
+	j := Job(pool, server.Deps{Audit: w, Settings: set}, clients, sched, reminderTemplates(t), notify.NewFakeSender(), pgnotify.New(pool))
 	if j.Run == nil {
 		t.Fatal("Job over a live pool has no Run")
 	}

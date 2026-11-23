@@ -16,7 +16,7 @@ const liveLayout = `{{define "layout"}}<!DOCTYPE html>
 <aside class="side">
   <picture><source media="(prefers-color-scheme: light)" srcset="/brand/lockup.svg"><img class="lockup" src="/brand/lockup-reverse.svg" alt="New Mill"></picture>
   <div class="product">Bedstone</div>
-  {{$nav := .Nav}}{{range .Links}}<a class="nav{{if eq $nav .Key}} on{{end}}" href="{{.Href}}">{{.Label}}</a>
+  {{$nav := .Nav}}{{range .Links}}<a class="nav{{if eq $nav .Key}} on{{end}}" href="{{.Href}}">{{.Label}}{{if .Badge}} <span class="badge">{{.Badge}}</span>{{end}}</a>
   {{end}}{{if eq .Me.Role "admin"}}<a class="nav{{if eq .Nav "staff"}} on{{end}}" href="/staff">Staff</a>{{end}}
   <a class="nav{{if or (eq .Nav "settings") (eq .Nav "keys") (eq .Nav "backup")}} on{{end}}" href="/settings">Settings</a>
   <span class="side-preview">Signed in as {{.Me.DisplayName}}</span>
