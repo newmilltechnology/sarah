@@ -323,7 +323,7 @@ func PropertyModule() module.Module {
 // All is every module: the build as it has been until now.
 func All() []module.Module {
 	return []module.Module{ClientRecordModule(), SchedulingModule(), ProgressNotesModule(), PaymentsModule(), NotificationsModule(), RemindersModule(), ClaimsModule(),
-		TelehealthModule(), EstimatesModule(), PortalModule(), PropertyModule()}
+		TelehealthModule(), EstimatesModule(), PortalModule(), PropertyModule(), TasksModule()}
 }
 
 // Neutral is the core alone, for now; the neutral base modules join it as
