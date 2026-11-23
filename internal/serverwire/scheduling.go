@@ -31,7 +31,7 @@ var (
 // Data hook; its Jobs hook freezes the Layer. Until the customers module
 // is on main it reads customers through the client record.
 func SchedulingModule() module.Module {
-	return module.Module{Name: "scheduling", Requires: []string{"clientrecord"}, Migrations: schedmigrations.FS,
+	return module.Module{Name: "scheduling", Requires: []string{"customers"}, Migrations: schedmigrations.FS,
 		Data: func(c *module.Context) error {
 			clients, ok := module.Get[*clientsvc.Service](c, ServiceClients)
 			if !ok {
