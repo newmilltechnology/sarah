@@ -227,8 +227,108 @@ func (c Coverage) Validate() error {
 			return fieldErr("effective_to", "must not be before effective_from")
 		}
 	}
+	if c.Relationship == RelationshipSelf {
+		if c.Subscriber != nil {
+			return fieldErr("subscriber", "must be empty when the relationship is self")
+		}
+	} else {
+		if c.Subscriber == nil {
+			return fieldErr("subscriber", "must be set when the relationship is not self")
+		}
+		if err := c.Subscriber.Validate(); err != nil {
+			return err
+		}
+	}
 	if !c.Synthetic {
 		return fieldErr("synthetic", "must be true in this version")
+	}
+	return nil
+}
+
+// usStates are the two-letter USPS codes a subscriber's address may carry:
+// the states, DC, the territories and the military post codes.
+var usStates = map[string]bool{}
+
+func init() {
+	for _, s := range USStates() {
+		usStates[s] = true
+	}
+}
+
+// USStates returns every code ValidState accepts, in alphabetical order. The
+// coverage table's CHECK holds the same list. The caller gets a fresh slice.
+func USStates() []string {
+	return []string{"AA", "AE", "AK", "AL", "AP", "AR", "AS", "AZ", "CA", "CO", "CT", "DC", "DE", "FL", "FM",
+		"GA", "GU", "HI", "IA", "ID", "IL", "IN", "KS", "KY", "LA", "MA", "MD", "ME", "MH", "MI", "MN", "MO",
+		"MP", "MS", "MT", "NC", "ND", "NE", "NH", "NJ", "NM", "NV", "NY", "OH", "OK", "OR", "PA", "PR", "PW",
+		"RI", "SC", "SD", "TN", "TX", "UT", "VA", "VI", "VT", "WA", "WI", "WV", "WY"}
+}
+
+// ValidState reports whether s is a two-letter US state or territory code,
+// upper case.
+func ValidState(s string) bool { return usStates[s] }
+
+// ValidZip reports whether s is five or nine digits.
+func ValidZip(s string) bool {
+	if len(s) != 5 && len(s) != 9 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// text reports whether s is 1 to max printable characters without X12
+// separators and without leading or trailing spaces. An optional field may
+// also be empty.
+func text(s string, max int, optional bool) bool {
+	if s == "" {
+		return optional
+	}
+	return len(s) <= max && s[0] != ' ' && s[len(s)-1] != ' ' && printableNoSeparators(s)
+}
+
+// Validate reports whether the subscriber is well formed: a family and a
+// given name, an optional middle name and suffix, a date of birth that is a
+// UTC date when given, a sex of M, F or U, and an address with a first line,
+// a city, a two-letter US state code and a five- or nine-digit zip. Lengths
+// follow the 837's NM1, N3 and N4 elements. Errors name the field under
+// "subscriber.", never its value.
+func (s Subscriber) Validate() error {
+	for _, f := range []struct {
+		name, v  string
+		max      int
+		optional bool
+	}{
+		{"subscriber.family", s.Family, 60, false},
+		{"subscriber.given", s.Given, 35, false},
+		{"subscriber.middle", s.Middle, 25, true},
+		{"subscriber.suffix", s.Suffix, 10, true},
+		{"subscriber.address.line1", s.Address.Line1, 55, false},
+		{"subscriber.address.line2", s.Address.Line2, 55, true},
+		{"subscriber.address.city", s.Address.City, 30, false},
+	} {
+		if !text(f.v, f.max, f.optional) {
+			if f.optional {
+				return fieldErr(f.name, fmt.Sprintf("must be empty or up to %d printable characters without * ~ : ^", f.max))
+			}
+			return fieldErr(f.name, fmt.Sprintf("must be 1 to %d printable characters without * ~ : ^", f.max))
+		}
+	}
+	if !s.DateOfBirth.IsZero() && !isDate(s.DateOfBirth) {
+		return fieldErr("subscriber.date_of_birth", "must be a UTC date when given")
+	}
+	if s.Sex != SexMale && s.Sex != SexFemale && s.Sex != SexUnknown {
+		return fieldErr("subscriber.sex", "must be M, F or U")
+	}
+	if !ValidState(s.Address.State) {
+		return fieldErr("subscriber.address.state", "must be a two-letter US state code")
+	}
+	if !ValidZip(s.Address.Zip) {
+		return fieldErr("subscriber.address.zip", "must be 5 or 9 digits")
 	}
 	return nil
 }

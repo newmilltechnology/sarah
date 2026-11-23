@@ -140,11 +140,66 @@ type coverageJSON struct {
 	Priority      string  `json:"priority"`
 	EffectiveFrom string  `json:"effective_from"`
 	EffectiveTo   *string `json:"effective_to"`
+	// Subscriber is null when the client is the subscriber. Every field is
+	// P1; this answer only reaches a caller ListCoverage's P1 decision allows.
+	Subscriber *subscriberJSON `json:"subscriber"`
+}
+
+type addressJSON struct {
+	Line1 string `json:"line1"`
+	Line2 string `json:"line2"`
+	City  string `json:"city"`
+	State string `json:"state"`
+	Zip   string `json:"zip"`
+}
+
+// subscriberJSON is the policy holder when the client is not. DateOfBirth is
+// a YYYY-MM-DD date or null; empty optional names are "".
+type subscriberJSON struct {
+	Family      string      `json:"family"`
+	Given       string      `json:"given"`
+	Middle      string      `json:"middle"`
+	Suffix      string      `json:"suffix"`
+	DateOfBirth *string     `json:"date_of_birth"`
+	Sex         string      `json:"sex"`
+	Address     addressJSON `json:"address"`
+}
+
+func subscriberToJSON(s *claims.Subscriber) *subscriberJSON {
+	if s == nil {
+		return nil
+	}
+	out := &subscriberJSON{Family: s.Family, Given: s.Given, Middle: s.Middle, Suffix: s.Suffix, Sex: s.Sex,
+		Address: addressJSON(s.Address)}
+	if !s.DateOfBirth.IsZero() {
+		d := s.DateOfBirth.UTC().Format(dateLayout)
+		out.DateOfBirth = &d
+	}
+	return out
+}
+
+// subscriber turns the body's block into the model's; false on a date that
+// does not parse. The service validates the rest.
+func (b *subscriberJSON) subscriber() (*claims.Subscriber, bool) {
+	if b == nil {
+		return nil, true
+	}
+	s := &claims.Subscriber{Family: b.Family, Given: b.Given, Middle: b.Middle, Suffix: b.Suffix, Sex: b.Sex,
+		Address: claims.Address(b.Address)}
+	if b.DateOfBirth != nil {
+		d, ok := parseDate(*b.DateOfBirth)
+		if !ok {
+			return nil, false
+		}
+		s.DateOfBirth = d
+	}
+	return s, true
 }
 
 func coverageToJSON(c claims.Coverage) coverageJSON {
 	out := coverageJSON{ID: c.ID, ClientID: c.ClientRef, PayerRef: c.PayerRef, MemberID: c.MemberID,
-		Relationship: string(c.Relationship), Priority: string(c.Priority), EffectiveFrom: c.EffectiveFrom.UTC().Format(dateLayout)}
+		Relationship: string(c.Relationship), Priority: string(c.Priority), EffectiveFrom: c.EffectiveFrom.UTC().Format(dateLayout),
+		Subscriber: subscriberToJSON(c.Subscriber)}
 	if c.EffectiveTo != nil {
 		s := c.EffectiveTo.UTC().Format(dateLayout)
 		out.EffectiveTo = &s
@@ -153,12 +208,13 @@ func coverageToJSON(c claims.Coverage) coverageJSON {
 }
 
 type coverageBody struct {
-	PayerRef      string  `json:"payer_ref"`
-	MemberID      string  `json:"member_id"`
-	Relationship  string  `json:"relationship"`
-	Priority      string  `json:"priority"`
-	EffectiveFrom string  `json:"effective_from"`
-	EffectiveTo   *string `json:"effective_to"`
+	PayerRef      string          `json:"payer_ref"`
+	MemberID      string          `json:"member_id"`
+	Relationship  string          `json:"relationship"`
+	Priority      string          `json:"priority"`
+	EffectiveFrom string          `json:"effective_from"`
+	EffectiveTo   *string         `json:"effective_to"`
+	Subscriber    *subscriberJSON `json:"subscriber"`
 }
 
 func (h *handlers) listCoverage(w http.ResponseWriter, r *http.Request, a authz.Actor) {
@@ -202,6 +258,11 @@ func (h *handlers) createCoverage(w http.ResponseWriter, r *http.Request, a auth
 		}
 		to = &t
 	}
+	sub, ok := body.Subscriber.subscriber()
+	if !ok {
+		badRequest(w)
+		return
+	}
 	id, err := h.d.NewID()
 	if err != nil {
 		apihttp.WriteError(w, http.StatusInternalServerError, phiguard.ErrInternal)
@@ -209,7 +270,7 @@ func (h *handlers) createCoverage(w http.ResponseWriter, r *http.Request, a auth
 	}
 	c := claims.Coverage{ID: id, TenantID: a.TenantID, ClientRef: clientID, PayerRef: body.PayerRef, MemberID: body.MemberID,
 		Relationship: claims.Relationship(body.Relationship), Priority: claims.Priority(body.Priority),
-		EffectiveFrom: from, EffectiveTo: to, Synthetic: true}
+		EffectiveFrom: from, EffectiveTo: to, Subscriber: sub, Synthetic: true}
 	if err := h.d.Claims.PutCoverage(r.Context(), a.TenantID, a, c); err != nil {
 		writeErr(w, err)
 		return

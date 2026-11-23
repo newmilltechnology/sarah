@@ -100,10 +100,14 @@ func newEnv(t *testing.T) *env {
 	return e
 }
 
-// seed writes tenant A's payer, coverage, a draft claim and a remittance.
+// seed writes tenant A's payer, its self and dependent coverage, a draft
+// claim and a remittance.
 func (e *env) seed(t *testing.T) {
 	t.Helper()
 	if err := e.store.PutPayer(ctx, claimfixtures.Payer()); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.PutCoverage(ctx, claimfixtures.DependentCoverage()); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.store.PutCoverage(ctx, claimfixtures.Coverage()); err != nil {
@@ -189,6 +193,8 @@ var (
 				return coverageBody{PayerRef: claimfixtures.PayerRef, MemberID: "SYNTHM0002", Relationship: "self",
 					Priority: "secondary", EffectiveFrom: "2026-02-01"}
 			}},
+		{name: "create dependent coverage", method: "POST", path: clientPath + "/coverage",
+			body: func() any { return dependentBody() }},
 		{name: "end coverage", method: "POST", path: clientPath + "/coverage/" + claimfixtures.CoverageID + "/end",
 			body: func() any { return endBody{LastDay: "2026-12-31"} }},
 		{name: "list claims", method: "GET", path: clientPath + "/claims"},
@@ -214,19 +220,19 @@ var (
 // 403. The other tenant's admin acts in its own clinic, where tenant A's
 // records do not exist.
 var want = map[string]map[string]int{
-	"admin": {"list payers": 200, "create payer": 201, "list coverage": 200, "create coverage": 201, "end coverage": 200,
+	"admin": {"list payers": 200, "create payer": 201, "list coverage": 200, "create coverage": 201, "create dependent coverage": 201, "end coverage": 200,
 		"list claims": 200, "create claim": 201, "get claim": 200, "update claim": 200, "mark ready": 204,
 		"submit": 503, "list remittances": 200},
-	"clinician on team": {"list payers": 403, "create payer": 403, "list coverage": 200, "create coverage": 403,
+	"clinician on team": {"list payers": 403, "create payer": 403, "list coverage": 200, "create coverage": 403, "create dependent coverage": 403,
 		"end coverage": 404, "list claims": 200, "create claim": 403, "get claim": 200, "update claim": 404,
 		"mark ready": 404, "submit": 404, "list remittances": 200},
-	"clinician off team": {"list payers": 403, "create payer": 403, "list coverage": 404, "create coverage": 403,
+	"clinician off team": {"list payers": 403, "create payer": 403, "list coverage": 404, "create coverage": 403, "create dependent coverage": 403,
 		"end coverage": 404, "list claims": 404, "create claim": 403, "get claim": 404, "update claim": 404,
 		"mark ready": 404, "submit": 404, "list remittances": 404},
-	"front desk": {"list payers": 403, "create payer": 403, "list coverage": 404, "create coverage": 403,
+	"front desk": {"list payers": 403, "create payer": 403, "list coverage": 404, "create coverage": 403, "create dependent coverage": 403,
 		"end coverage": 404, "list claims": 404, "create claim": 403, "get claim": 404, "update claim": 404,
 		"mark ready": 404, "submit": 404, "list remittances": 404},
-	"other tenant": {"list payers": 200, "create payer": 201, "list coverage": 200, "create coverage": 400,
+	"other tenant": {"list payers": 200, "create payer": 201, "list coverage": 200, "create coverage": 400, "create dependent coverage": 400,
 		"end coverage": 404, "list claims": 200, "create claim": 400, "get claim": 404, "update claim": 404,
 		"mark ready": 404, "submit": 404, "list remittances": 404},
 }
@@ -234,7 +240,8 @@ var want = map[string]map[string]int{
 // tenantAValues are values of tenant A's records that must never reach a
 // caller who may not see them.
 var tenantAValues = []string{claimfixtures.ClaimID, claimfixtures.CoverageID, claimfixtures.PayerRef,
-	claimfixtures.MemberID, claimfixtures.PayerName, "F41.1", "90837", remitID}
+	claimfixtures.MemberID, claimfixtures.PayerName, "F41.1", "90837", remitID, claimfixtures.DependentCoverageID,
+	"SYNTHPARENT", "RILEY", "UNIT 3", "1984-07-09"}
 
 func TestRoutesPerRole(t *testing.T) {
 	for role, a := range actors {
@@ -389,4 +396,94 @@ func TestFilingIsNarrow(t *testing.T) {
 	if _, err := f.ClaimsWillBeFiled(ctx, tenant, actors["front desk"], claimfixtures.ClientID); phiguard.ClientOf(err).Code != phiguard.ErrNotFound {
 		t.Fatalf("front desk: %v", err)
 	}
+}
+
+// dependentBody is a coverage on which the client is the subscriber's child,
+// with the fixtures' subscriber.
+func dependentBody() coverageBody {
+	dob := "1984-07-09"
+	return coverageBody{PayerRef: claimfixtures.PayerRef, MemberID: "SYNTHM0004", Relationship: "child",
+		Priority: "secondary", EffectiveFrom: "2026-02-01",
+		Subscriber: &subscriberJSON{Family: "SYNTHPARENT", Given: "RILEY", Middle: "Q", Suffix: "JR", DateOfBirth: &dob,
+			Sex: "F", Address: addressJSON{Line1: "2 SYNTH ST", Line2: "UNIT 3", City: "SYNTHVILLE", State: "MN", Zip: "55401"}}}
+}
+
+// The coverage routes take the subscriber on POST and give it back on GET
+// to the callers whose P1 decision allows the list; the self coverage
+// answers a null subscriber.
+func TestCoverageSubscriberRoute(t *testing.T) {
+	e := newEnv(t)
+	admin := actors["admin"]
+	w := e.do(admin, "POST", clientPath+"/coverage", dependentBody())
+	var created apihttpID
+	if w.Code != 201 || json.Unmarshal(w.Body.Bytes(), &created) != nil || created.ID == "" {
+		t.Fatalf("create = %d %s", w.Code, w.Body.String())
+	}
+	want := dependentBody().Subscriber
+	for _, role := range []string{"admin", "clinician on team"} {
+		w := e.do(actors[role], "GET", clientPath+"/coverage", nil)
+		var list []coverageJSON
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &list) != nil {
+			t.Fatalf("%s list = %d %s", role, w.Code, w.Body.String())
+		}
+		found := map[string]coverageJSON{}
+		for _, c := range list {
+			found[c.ID] = c
+		}
+		got, ok := found[created.ID]
+		if !ok || got.Subscriber == nil || got.Subscriber.DateOfBirth == nil || *got.Subscriber.DateOfBirth != *want.DateOfBirth {
+			t.Fatalf("%s: created coverage = %+v", role, got)
+		}
+		g, wn := *got.Subscriber, *want
+		g.DateOfBirth, wn.DateOfBirth = nil, nil
+		if g != wn {
+			t.Errorf("%s: subscriber = %+v, want %+v", role, g, wn)
+		}
+		if self := found[claimfixtures.CoverageID]; self.Subscriber != nil {
+			t.Errorf("%s: self coverage has a subscriber", role)
+		}
+		if !strings.Contains(w.Body.String(), `"subscriber":null`) {
+			t.Errorf("%s: self coverage does not answer a null subscriber", role)
+		}
+	}
+
+	// A minimal block: no middle, suffix, second line or date of birth.
+	min := dependentBody()
+	min.Subscriber.Middle, min.Subscriber.Suffix, min.Subscriber.Address.Line2, min.Subscriber.DateOfBirth = "", "", "", nil
+	if w := e.do(admin, "POST", clientPath+"/coverage", min); w.Code != 201 {
+		t.Fatalf("minimal = %d %s", w.Code, w.Body.String())
+	}
+
+	for name, body := range map[string]func() any{
+		"self with subscriber": func() any { b := dependentBody(); b.Relationship = "self"; return b },
+		"child without":        func() any { b := dependentBody(); b.Subscriber = nil; return b },
+		"no family name":       func() any { b := dependentBody(); b.Subscriber.Family = ""; return b },
+		"no given name":        func() any { b := dependentBody(); b.Subscriber.Given = ""; return b },
+		"bad sex":              func() any { b := dependentBody(); b.Subscriber.Sex = "X"; return b },
+		"bad state":            func() any { b := dependentBody(); b.Subscriber.Address.State = "ZZ"; return b },
+		"bad zip":              func() any { b := dependentBody(); b.Subscriber.Address.Zip = "55401-0000"; return b },
+		"bad date of birth": func() any {
+			b := dependentBody()
+			d := "07/09/1984"
+			b.Subscriber.DateOfBirth = &d
+			return b
+		},
+		"unknown field": func() any {
+			return json.RawMessage(`{"payer_ref":"` + claimfixtures.PayerRef + `","member_id":"SYNTHM0004","relationship":"child",` +
+				`"priority":"secondary","effective_from":"2026-02-01","subscriber":{"family":"SYNTHPARENT","given":"RILEY",` +
+				`"sex":"F","address":{"line1":"2 SYNTH ST","city":"SYNTHVILLE","state":"MN","zip":"55401"},"ssn":"x"}}`)
+		},
+	} {
+		w := e.do(admin, "POST", clientPath+"/coverage", body())
+		if w.Code != 400 {
+			t.Errorf("%s = %d %s", name, w.Code, w.Body.String())
+		}
+		if strings.Contains(w.Body.String(), "SYNTH") {
+			t.Errorf("%s: error carries a value", name)
+		}
+	}
+}
+
+type apihttpID struct {
+	ID string `json:"id"`
 }

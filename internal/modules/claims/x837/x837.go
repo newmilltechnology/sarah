@@ -38,9 +38,19 @@ type Address struct {
 // Person is a subscriber or patient as the 837 names them.
 type Person struct {
 	Last, First, Middle string
+	Suffix              string    // NM107, such as "JR"; empty for none
 	DateOfBirth         time.Time // date only
 	Sex                 string    // "M", "F" or "U"
 	Address             Address
+}
+
+// SubscriberPerson returns a coverage's subscriber block as the 837's
+// subscriber (loop 2010BA), for a claim whose patient is not the subscriber.
+func SubscriberPerson(s claims.Subscriber) Person {
+	a := s.Address
+	return Person{Last: s.Family, First: s.Given, Middle: s.Middle, Suffix: s.Suffix,
+		DateOfBirth: s.DateOfBirth, Sex: s.Sex,
+		Address: Address{Line1: a.Line1, Line2: a.Line2, City: a.City, State: a.State, Zip: a.Zip}}
 }
 
 // Name is a provider's personal name.
@@ -157,7 +167,7 @@ func writeClaim(w *x12.Writer, b Batch, it Item, at time.Time) {
 	w.Seg("SBR", "P", sbr02, "", "", "", "", "", "", filing)
 	// 2010BA subscriber.
 	s := it.Subscriber
-	w.Seg("NM1", "IL", "1", s.Last, s.First, s.Middle, "", "", "MI", c.MemberID)
+	w.Seg("NM1", "IL", "1", s.Last, s.First, s.Middle, "", s.Suffix, "MI", c.MemberID)
 	address(w, s.Address)
 	if !s.DateOfBirth.IsZero() {
 		w.Seg("DMG", "D8", s.DateOfBirth.Format("20060102"), s.Sex)
@@ -171,7 +181,7 @@ func writeClaim(w *x12.Writer, b Batch, it Item, at time.Time) {
 		p := it.Patient
 		w.Seg("HL", "3", "2", "23", "0")
 		w.Seg("PAT", rel)
-		w.Seg("NM1", "QC", "1", p.Last, p.First, p.Middle)
+		w.Seg("NM1", "QC", "1", p.Last, p.First, p.Middle, "", p.Suffix)
 		address(w, p.Address)
 		w.Seg("DMG", "D8", p.DateOfBirth.Format("20060102"), p.Sex)
 	}

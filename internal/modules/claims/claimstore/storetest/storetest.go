@@ -106,6 +106,71 @@ func Run(t *testing.T, s claimstore.Store, tenantA, tenantB string) {
 		t.Fatalf("coverage with another tenant's payer: %v", err)
 	}
 
+	// A dependent's coverage carries the subscriber, and it round-trips.
+	dep := claimfixtures.DependentCoverage()
+	dep.ID = "5e600000-0000-4000-8000-00000000" + tenantA[len(tenantA)-4:]
+	dep.TenantID, dep.PayerRef = tenantA, pA.ID
+	if err := s.PutCoverage(ctx, dep); err != nil {
+		t.Fatalf("PutCoverage dependent: %v", err)
+	}
+	findCov := func(id string) claims.Coverage {
+		t.Helper()
+		list, err := s.ListCoverage(ctx, tenantA, dep.ClientRef)
+		if err != nil {
+			t.Fatalf("ListCoverage: %v", err)
+		}
+		for _, c := range list {
+			if c.ID == id {
+				return c
+			}
+		}
+		t.Fatalf("coverage %s not listed", id)
+		return claims.Coverage{}
+	}
+	if got := findCov(dep.ID); got.Subscriber == nil || !reflect.DeepEqual(*got.Subscriber, *dep.Subscriber) {
+		t.Fatalf("dependent subscriber = %+v", got.Subscriber)
+	}
+	if got := findCov(cov.ID); got.Subscriber != nil {
+		t.Fatal("self coverage has a subscriber")
+	}
+	// Optional parts left empty come back empty; the store keeps its own copy.
+	min := dep
+	sub := *dep.Subscriber
+	sub.Middle, sub.Suffix, sub.Address.Line2, sub.DateOfBirth = "", "", "", time.Time{}
+	min.Subscriber = &sub
+	if err := s.PutCoverage(ctx, min); err != nil {
+		t.Fatalf("PutCoverage minimal subscriber: %v", err)
+	}
+	sub.Family = "SYNTHCHANGED"
+	if got := findCov(dep.ID); got.Subscriber == nil || got.Subscriber.Family != dep.Subscriber.Family ||
+		got.Subscriber.Middle != "" || got.Subscriber.Suffix != "" || got.Subscriber.Address.Line2 != "" ||
+		!got.Subscriber.DateOfBirth.IsZero() {
+		t.Fatalf("minimal subscriber = %+v", got.Subscriber)
+	}
+	// The rule holds at the store: no subscriber on a dependent, none on self.
+	noSub := dep
+	noSub.Subscriber = nil
+	if err := s.PutCoverage(ctx, noSub); !errors.Is(err, claims.ErrInvalid) {
+		t.Fatalf("dependent without subscriber: %v", err)
+	}
+	selfSub := cov
+	selfSub.Subscriber = dep.Subscriber
+	if err := s.PutCoverage(ctx, selfSub); !errors.Is(err, claims.ErrInvalid) {
+		t.Fatalf("self with subscriber: %v", err)
+	}
+	// Changing a dependent's coverage to self clears the block.
+	toSelf := dep
+	toSelf.Relationship, toSelf.Subscriber = claims.RelationshipSelf, nil
+	if err := s.PutCoverage(ctx, toSelf); err != nil {
+		t.Fatalf("PutCoverage to self: %v", err)
+	}
+	if got := findCov(dep.ID); got.Subscriber != nil || got.Relationship != claims.RelationshipSelf {
+		t.Fatalf("to self = %+v", got)
+	}
+	if got, _ := s.ListCoverage(ctx, tenantB, dep.ClientRef); len(got) != 0 {
+		t.Fatal("dependent coverage visible to another tenant")
+	}
+
 	// Claims.
 	c := claim(tenantA)
 	if err := s.InsertClaim(ctx, c); err != nil {
