@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"newmill-platform/internal/modules/clientrecord/notes"
+	"newmill-platform/internal/modules/clinical/notes"
 	"newmill-platform/internal/settings"
 )
 

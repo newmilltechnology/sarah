@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"newmill-platform/internal/migrate"
-	clientmigrations "newmill-platform/internal/modules/clientrecord/migrations"
+	clientmigrations "newmill-platform/internal/modules/customers/migrations"
 	schedmigrations "newmill-platform/internal/modules/scheduling/migrations"
 	coremigrations "newmill-platform/server/migrations"
 )

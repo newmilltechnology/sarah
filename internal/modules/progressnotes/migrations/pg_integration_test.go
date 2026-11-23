@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"newmill-platform/internal/migrate"
-	clientmigrations "newmill-platform/internal/modules/clientrecord/migrations"
+	clientmigrations "newmill-platform/internal/modules/customers/migrations"
 	"newmill-platform/internal/testdb"
 	coremigrations "newmill-platform/server/migrations"
 )

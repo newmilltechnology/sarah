@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"newmill-platform/assets"
-	"newmill-platform/internal/modules/clientrecord/clientfixtures"
+	"newmill-platform/internal/modules/customers/clientfixtures"
 )
 
 const securityPolicy = "default-src 'none'; img-src 'self'; style-src 'self'"

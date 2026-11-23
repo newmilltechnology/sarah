@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"newmill-platform/internal/modules/clientrecord/clientfixtures"
+	"newmill-platform/internal/modules/customers/clientfixtures"
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/availability"
 	"newmill-platform/internal/modules/scheduling/schedfixtures"

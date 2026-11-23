@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"newmill-platform/assets"
-	"newmill-platform/internal/modules/clientrecord/clientfixtures"
+	"newmill-platform/internal/modules/customers/clientfixtures"
 )
 
 const wantPolicy = "default-src 'none'; img-src 'self'; style-src 'self'"
