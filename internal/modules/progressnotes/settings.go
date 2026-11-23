@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strconv"
 
-	"newmill-platform/internal/modules/clientrecord/notes"
+	"newmill-platform/internal/modules/clinical/notes"
 	"newmill-platform/internal/modules/progressnotes/psynotes"
 	"newmill-platform/internal/settings"
 )

@@ -5,7 +5,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"newmill-platform/internal/modules/clientrecord/clientsvc"
+	"newmill-platform/internal/modules/customers/clientsvc"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/notify"

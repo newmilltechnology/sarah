@@ -8,7 +8,7 @@ import (
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/authz/pgpolicy"
 	"newmill-platform/internal/module"
-	"newmill-platform/internal/modules/clientrecord/clientsvc"
+	"newmill-platform/internal/modules/customers/clientsvc"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	schedmigrations "newmill-platform/internal/modules/scheduling/migrations"
 	"newmill-platform/internal/modules/scheduling/schedapi"

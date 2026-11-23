@@ -23,7 +23,7 @@ import (
 	"newmill-platform/internal/identity/users"
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/migrate"
-	"newmill-platform/internal/modules/clientrecord/clienthttp"
+	"newmill-platform/internal/modules/customers/clienthttp"
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/server"

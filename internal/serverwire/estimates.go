@@ -13,7 +13,7 @@ import (
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/authz/pgpolicy"
 	"newmill-platform/internal/identity/users"
-	"newmill-platform/internal/modules/clientrecord/clientsvc"
+	"newmill-platform/internal/modules/customers/clientsvc"
 	"newmill-platform/internal/modules/estimates/due"
 	"newmill-platform/internal/modules/estimates/estapi"
 	"newmill-platform/internal/modules/estimates/esthttp"

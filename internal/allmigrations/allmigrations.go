@@ -10,7 +10,9 @@ import (
 
 	"newmill-platform/internal/migrate"
 	claimmigrations "newmill-platform/internal/modules/claims/migrations"
-	clientmigrations "newmill-platform/internal/modules/clientrecord/migrations"
+	clinicalmigrations "newmill-platform/internal/modules/clinical/migrations"
+	clientmigrations "newmill-platform/internal/modules/customers/migrations"
+	docmigrations "newmill-platform/internal/modules/documents/migrations"
 	estmigrations "newmill-platform/internal/modules/estimates/migrations"
 	invmigrations "newmill-platform/internal/modules/invoicing/migrations"
 	msgmigrations "newmill-platform/internal/modules/messaging/migrations"
@@ -45,5 +47,7 @@ func FS() (fs.FS, error) {
 		invmigrations.FS,
 		// A new module adds its own line here.
 		portalmigrations.FS,
+		clinicalmigrations.FS,
+		docmigrations.FS,
 	)
 }

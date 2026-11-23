@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"newmill-platform/internal/modules/clientrecord/clientfixtures"
+	"newmill-platform/internal/modules/customers/clientfixtures"
 )
 
 const patientTemplate = `<!DOCTYPE html>

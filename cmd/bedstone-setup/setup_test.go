@@ -18,7 +18,7 @@ import (
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/backup"
 	"newmill-platform/internal/config"
-	"newmill-platform/internal/modules/clientrecord/notes/notespg"
+	"newmill-platform/internal/modules/clinical/notes/notespg"
 	"newmill-platform/internal/tenancy"
 )
 
