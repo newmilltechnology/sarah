@@ -125,6 +125,10 @@ type Config struct {
 	// Kick, when set, is called after each saved write, so the server's
 	// audit relay moves the write's pending audit records into the chain.
 	Kick func(tenantID string)
+	// LinkOwnerType is the owner type whose records are portal link
+	// subjects: a response a person signs through a portal link must belong
+	// to that person's record of this type. "" turns portal signing off.
+	LinkOwnerType string
 }
 
 // Service is the forms module's service.
@@ -809,10 +813,40 @@ func (s *Service) storePDF(ctx context.Context, a authz.Actor, d SignedDoc) form
 	return sig
 }
 
+// MakePDF makes and stores the signed PDF of a signed response that has
+// none yet: one signed through a portal link, which has no staff member to
+// store it as, or one whose PDF could not be stored when it was signed. The
+// actor needs write on the response's owner.
+func (s *Service) MakePDF(ctx context.Context, a authz.Actor, id string) (forms.Signature, error) {
+	if s.c.Files == nil {
+		return forms.Signature{}, forms.ErrBadRequest
+	}
+	r, sealed, err := s.response(ctx, a, id, true)
+	if err != nil {
+		return forms.Signature{}, err
+	}
+	if r.Status != forms.StatusSigned {
+		return forms.Signature{}, forms.ErrBadRequest
+	}
+	f, err := s.full(ctx, r, sealed)
+	if err != nil {
+		return forms.Signature{}, err
+	}
+	if f.Signature == nil || f.Signature.PDFDocumentID != "" {
+		return forms.Signature{}, forms.ErrBadRequest
+	}
+	sig := s.storePDF(ctx, a, SignedDoc{Response: r, Version: f.Version, Answers: f.Answers, Signature: *f.Signature, Mark: *f.Mark})
+	if sig.PDFDocumentID == "" {
+		return forms.Signature{}, forms.ErrInternal
+	}
+	return sig, nil
+}
+
 func signedOf(r forms.Response, v forms.Version, ans forms.Answers, sig forms.Signature, m forms.Mark) forms.Signed {
 	return forms.Signed{TenantID: r.TenantID, ResponseID: r.ID, VersionID: v.ID, DefinitionSHA256: v.DefinitionSHA256,
 		Answers: ans, Statement: v.Definition.Statement, ConsentText: sig.ConsentText, Mark: m,
-		SignerKind: sig.SignerKind, SignerUserID: sig.SignerUserID, IdentityCheck: sig.IdentityCheck, SignedAt: sig.SignedAt}
+		SignerKind: sig.SignerKind, SignerUserID: sig.SignerUserID, PortalLinkID: sig.PortalLinkID,
+		IdentityCheck: sig.IdentityCheck, SignedAt: sig.SignedAt}
 }
 
 // Check is the result of Verify. PDF is nil when no PDF was stored or files

@@ -215,6 +215,7 @@ func TestDocumentSHA256CoversEveryField(t *testing.T) {
 		func(s *Signed) { s.SignerUserID = "u2" },
 		func(s *Signed) { s.IdentityCheck = "x" },
 		func(s *Signed) { s.SignedAt = s.SignedAt.Add(time.Microsecond) },
+		func(s *Signed) { s.PortalLinkID = "l2" },
 		// The length prefixes keep a byte moving between fields from
 		// giving the same hash.
 		func(s *Signed) { s.TenantID, s.ResponseID = "tr", "" },

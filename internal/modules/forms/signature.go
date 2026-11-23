@@ -18,17 +18,23 @@ const (
 	MarkDrawn = "drawn"
 )
 
-// Signer kinds in v1. A staff signer signs on their own session; an
-// in-person signer is someone a signed-in staff member hands the screen to.
-// Portal signers come later, with the portal's link purpose.
+// Signer kinds. A staff signer signs on their own session; an in-person
+// signer is someone a signed-in staff member hands the screen to; a portal
+// signer opens a single-use link (portal purpose forms.sign) and signs on
+// their own device.
 const (
 	SignerStaff    = "staff"
 	SignerInPerson = "in_person"
+	SignerPortal   = "portal"
 )
 
-// Identity checks: how the signer was known when they signed.
+// Identity checks: how the signer was known when they signed. A portal
+// signer held the link and, when the business has the portal's date-of-birth
+// check on, gave the date of birth on file.
 const (
-	IdentityStaffSession = "staff_session"
+	IdentityStaffSession        = "staff_session"
+	IdentityPortalLink          = "portal_link"
+	IdentityPortalLinkBirthDate = "portal_link_birth_date"
 )
 
 // Limits on a mark.
@@ -113,7 +119,8 @@ type Signature struct {
 	ResponseID     string
 	Kind           string
 	SignerKind     string
-	SignerUserID   string
+	SignerUserID   string // "" for a portal signer
+	PortalLinkID   string // the portal link a portal signer used; "" otherwise
 	IdentityCheck  string
 	DocumentSHA256 string
 	PDFDocumentID  string // "" until the signed PDF is stored
@@ -133,7 +140,8 @@ func (s Signature) LogValue() slog.Value {
 	return slog.GroupValue(slog.String("id", s.ID), slog.String("tenant_id", s.TenantID))
 }
 
-// ValidSignerKind reports whether k is a v1 signer kind.
+// ValidSignerKind reports whether k is a signer kind a staff session may
+// sign as. Portal signers sign only through a portal link.
 func ValidSignerKind(k string) bool { return k == SignerStaff || k == SignerInPerson }
 
 // Signed is everything the document hash covers.
@@ -148,17 +156,24 @@ type Signed struct {
 	Mark             Mark
 	SignerKind       string
 	SignerUserID     string
+	PortalLinkID     string
 	IdentityCheck    string
 	SignedAt         time.Time
 }
 
-// hashDomain names the encoding, so a later change of fields is a new name.
-const hashDomain = "newmill.forms.sign.v1"
+// The hash domains name the encoding, so a change of fields is a new name.
+// A signature made through a portal link adds the link's id after every
+// other field, under its own domain; the staff encoding is unchanged.
+const (
+	hashDomain     = "newmill.forms.sign.v1"
+	hashDomainLink = "newmill.forms.sign.link.v1"
+)
 
 // DocumentSHA256 is the lower-case hex SHA-256 over a length-prefixed
 // encoding of every field of s, in a fixed order: each field preceded by its
 // byte length as a 64-bit big-endian integer, as the audit chain encodes an
-// event. SignedAt is UTC RFC 3339 with nanoseconds.
+// event. SignedAt is UTC RFC 3339 with nanoseconds. With a PortalLinkID the
+// domain is hashDomainLink and the link id is the last field.
 func DocumentSHA256(s Signed) (string, error) {
 	answers, err := s.Answers.Canonical()
 	if err != nil {
@@ -168,12 +183,20 @@ func DocumentSHA256(s Signed) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	h := sha256.New()
-	for _, f := range [][]byte{
-		[]byte(hashDomain), []byte(s.TenantID), []byte(s.ResponseID), []byte(s.VersionID), []byte(s.DefinitionSHA256),
+	domain := hashDomain
+	if s.PortalLinkID != "" {
+		domain = hashDomainLink
+	}
+	fields := [][]byte{
+		[]byte(domain), []byte(s.TenantID), []byte(s.ResponseID), []byte(s.VersionID), []byte(s.DefinitionSHA256),
 		answers, []byte(s.Statement), []byte(s.ConsentText), mark, []byte(s.SignerKind), []byte(s.SignerUserID),
 		[]byte(s.IdentityCheck), []byte(s.SignedAt.UTC().Format(time.RFC3339Nano)),
-	} {
+	}
+	if s.PortalLinkID != "" {
+		fields = append(fields, []byte(s.PortalLinkID))
+	}
+	h := sha256.New()
+	for _, f := range fields {
 		var n [8]byte
 		binary.BigEndian.PutUint64(n[:], uint64(len(f)))
 		h.Write(n[:])

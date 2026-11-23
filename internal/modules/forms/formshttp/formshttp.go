@@ -45,6 +45,7 @@ func Routes(svc *formsvc.Service) []apihttp.Route {
 		{Pattern: "POST /v1/forms/responses/{id}/submit", Handler: h.submit},
 		{Pattern: "POST /v1/forms/responses/{id}/sign", Handler: h.sign, MaxBody: SignBodyBytes},
 		{Pattern: "GET /v1/forms/responses/{id}/verify", Handler: h.verify},
+		{Pattern: "POST /v1/forms/responses/{id}/pdf", Handler: h.makePDF},
 		{Pattern: "POST /v1/forms/responses/{id}/void", Handler: h.void},
 	}
 }
@@ -131,7 +132,8 @@ type signatureJSON struct {
 	ID             string      `json:"id"`
 	Kind           string      `json:"kind"`
 	SignerKind     string      `json:"signer_kind"`
-	SignerUserID   string      `json:"signer_user_id"`
+	SignerUserID   string      `json:"signer_user_id,omitempty"`
+	PortalLinkID   string      `json:"portal_link_id,omitempty"`
 	IdentityCheck  string      `json:"identity_check"`
 	ConsentText    string      `json:"consent_text"`
 	DocumentSHA256 string      `json:"document_sha256"`
@@ -143,7 +145,7 @@ type signatureJSON struct {
 
 func signatureOut(s forms.Signature, m *forms.Mark) signatureJSON {
 	return signatureJSON{ID: s.ID, Kind: s.Kind, SignerKind: s.SignerKind, SignerUserID: s.SignerUserID,
-		IdentityCheck: s.IdentityCheck, ConsentText: s.ConsentText, DocumentSHA256: s.DocumentSHA256,
+		PortalLinkID: s.PortalLinkID, IdentityCheck: s.IdentityCheck, ConsentText: s.ConsentText, DocumentSHA256: s.DocumentSHA256,
 		PDFDocumentID: s.PDFDocumentID, PDFSHA256: s.PDFSHA256, SignedAt: s.SignedAt, Mark: m}
 }
 
@@ -380,6 +382,21 @@ func (h handlers) verify(w http.ResponseWriter, r *http.Request, a authz.Actor) 
 		out["pdf_match"] = *c.PDF
 	}
 	apihttp.WriteJSON(w, http.StatusOK, out)
+}
+
+// makePDF makes the signed PDF of a signed response that has none: one
+// signed through a portal link, or one whose PDF failed when it was signed.
+func (h handlers) makePDF(w http.ResponseWriter, r *http.Request, a authz.Actor) {
+	id, ok := apihttp.PathID(w, r)
+	if !ok {
+		return
+	}
+	sig, err := h.svc.MakePDF(r.Context(), a, id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	apihttp.WriteJSON(w, http.StatusCreated, map[string]any{"signature": signatureOut(sig, nil)})
 }
 
 func (h handlers) void(w http.ResponseWriter, r *http.Request, a authz.Actor) {

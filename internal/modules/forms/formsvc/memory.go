@@ -6,6 +6,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/modules/forms"
 )
@@ -277,6 +279,42 @@ func (m *MemoryStore) Sign(ctx context.Context, s forms.Signature, markSealed []
 	m.signatures[s.ResponseID] = s
 	m.marks[s.ResponseID] = cloneBytes(markSealed)
 	m.Events = append(m.Events, events...)
+	return nil
+}
+
+// SignInTx implements Store. tx is ignored: the memory store applies the
+// submit and the signature together, or neither.
+func (m *MemoryStore) SignInTx(ctx context.Context, tx pgx.Tx, in LinkSign) error {
+	s := in.Signature
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	want := forms.StatusSubmitted
+	if in.AnswersSealed != nil {
+		want = forms.StatusDraft
+	}
+	r, err := m.inState(s.TenantID, s.ResponseID, want)
+	if err != nil {
+		return err
+	}
+	if _, dup := m.signatures[s.ResponseID]; dup {
+		return forms.ErrConflict
+	}
+	for _, other := range m.signatures {
+		if other.TenantID == s.TenantID && s.PortalLinkID != "" && other.PortalLinkID == s.PortalLinkID {
+			return forms.ErrConflict
+		}
+	}
+	if in.AnswersSealed != nil {
+		sub := in.SubmittedAt
+		r.SubmittedAt = &sub
+		m.answers[r.ID] = cloneBytes(in.AnswersSealed)
+	}
+	at := s.SignedAt
+	r.Status, r.SignedAt = forms.StatusSigned, &at
+	m.responses[r.ID] = r
+	m.signatures[s.ResponseID] = s
+	m.marks[s.ResponseID] = cloneBytes(in.MarkSealed)
+	m.Events = append(m.Events, in.Events...)
 	return nil
 }
 

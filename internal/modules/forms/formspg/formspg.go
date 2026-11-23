@@ -1,5 +1,5 @@
 // Package formspg implements formsvc.Store on PostgreSQL, over the tables of
-// migration 15001.
+// migrations 15001 and 15002.
 //
 // Every method checks its ids before any query, runs inside
 // tenancy.WithTenant for the clinic, filters by tenant_id as well as row
@@ -451,13 +451,69 @@ func (s *Store) Sign(ctx context.Context, sig forms.Signature, markSealed []byte
 		if err := one(ctx, tx, sig.TenantID, "forms_responses", sig.ResponseID, tag.RowsAffected()); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO forms_signatures (id, tenant_id, response_id, kind, signer_kind, signer_user_id,
-			identity_check, consent_given, consent_text, mark_sealed, document_sha256, signed_at, synthetic)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8, $9, $10, $11, $12)`,
-			sig.ID, sig.TenantID, sig.ResponseID, sig.Kind, sig.SignerKind, sig.SignerUserID, sig.IdentityCheck,
-			sig.ConsentText, markSealed, sig.DocumentSHA256, sig.SignedAt, sig.Synthetic)
-		return err
+		return insertSignature(ctx, tx, sig, markSealed)
 	})
+}
+
+// insertSignature writes the signature row. The migration's checks hold a
+// staff signature to a staff user and a portal one to its link.
+func insertSignature(ctx context.Context, tx pgx.Tx, sig forms.Signature, markSealed []byte) error {
+	_, err := tx.Exec(ctx, `INSERT INTO forms_signatures (id, tenant_id, response_id, kind, signer_kind, signer_user_id,
+		portal_link_id, identity_check, consent_given, consent_text, mark_sealed, document_sha256, signed_at, synthetic)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, $9, $10, $11, $12, $13)`,
+		sig.ID, sig.TenantID, sig.ResponseID, sig.Kind, sig.SignerKind, nullUUID(sig.SignerUserID), nullUUID(sig.PortalLinkID),
+		sig.IdentityCheck, sig.ConsentText, markSealed, sig.DocumentSHA256, sig.SignedAt, sig.Synthetic)
+	return err
+}
+
+// SignInTx implements formsvc.Store. It runs on the portal's transaction:
+// it checks the transaction's tenant is the signature's, writes only this
+// module's tables and the audit outbox, and never commits or rolls back.
+func (s *Store) SignInTx(ctx context.Context, tx pgx.Tx, in formsvc.LinkSign) error {
+	sig := in.Signature
+	if tx == nil || sig.SignerUserID != "" {
+		return forms.ErrInvalid
+	}
+	if err := checkIDs(sig.TenantID, sig.ID, sig.ResponseID, sig.PortalLinkID); err != nil {
+		return err
+	}
+	var tenant string
+	if err := tx.QueryRow(ctx, `SELECT current_setting('app.tenant_id', true)`).Scan(&tenant); err != nil {
+		return err
+	}
+	if tenant != sig.TenantID {
+		return forms.ErrInvalid
+	}
+	if in.AnswersSealed != nil {
+		tag, err := tx.Exec(ctx, `UPDATE forms_responses SET answers_sealed = $3, status = 'submitted', submitted_at = $4
+			WHERE tenant_id = $1 AND id = $2 AND status = 'draft'`, sig.TenantID, sig.ResponseID, in.AnswersSealed, in.SubmittedAt)
+		if err != nil {
+			return err
+		}
+		if err := one(ctx, tx, sig.TenantID, "forms_responses", sig.ResponseID, tag.RowsAffected()); err != nil {
+			return err
+		}
+	}
+	tag, err := tx.Exec(ctx, `UPDATE forms_responses SET status = 'signed', signed_at = $3
+		WHERE tenant_id = $1 AND id = $2 AND status = 'submitted'`, sig.TenantID, sig.ResponseID, sig.SignedAt)
+	if err != nil {
+		return err
+	}
+	if err := one(ctx, tx, sig.TenantID, "forms_responses", sig.ResponseID, tag.RowsAffected()); err != nil {
+		return err
+	}
+	if err := insertSignature(ctx, tx, sig, in.MarkSealed); err != nil {
+		return err
+	}
+	for _, e := range in.Events {
+		if e.TenantID != sig.TenantID {
+			return forms.ErrInvalid
+		}
+		if err := pgstore.EnqueueTx(ctx, tx, e, ""); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Signature implements formsvc.Store.
@@ -468,10 +524,11 @@ func (s *Store) Signature(ctx context.Context, tenantID, responseID string) (for
 	var sig forms.Signature
 	var mark []byte
 	err := s.tx(ctx, tenantID, nil, func(ctx context.Context, tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `SELECT id::text, tenant_id::text, response_id::text, kind, signer_kind, signer_user_id::text,
+		err := tx.QueryRow(ctx, `SELECT id::text, tenant_id::text, response_id::text, kind, signer_kind,
+			COALESCE(signer_user_id::text, ''), COALESCE(portal_link_id::text, ''),
 			identity_check, consent_text, mark_sealed, document_sha256, COALESCE(pdf_document_id, ''), COALESCE(pdf_sha256, ''),
 			signed_at, synthetic FROM forms_signatures WHERE tenant_id = $1 AND response_id = $2`, tenantID, responseID).Scan(
-			&sig.ID, &sig.TenantID, &sig.ResponseID, &sig.Kind, &sig.SignerKind, &sig.SignerUserID, &sig.IdentityCheck,
+			&sig.ID, &sig.TenantID, &sig.ResponseID, &sig.Kind, &sig.SignerKind, &sig.SignerUserID, &sig.PortalLinkID, &sig.IdentityCheck,
 			&sig.ConsentText, &mark, &sig.DocumentSHA256, &sig.PDFDocumentID, &sig.PDFSHA256, &sig.SignedAt, &sig.Synthetic)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return forms.ErrNotFound

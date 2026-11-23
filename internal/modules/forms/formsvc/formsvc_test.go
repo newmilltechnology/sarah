@@ -133,7 +133,7 @@ func setup(t *testing.T) *env {
 	svc, err := formsvc.New(formsvc.Config{Store: e.store, Owners: owners, Files: e.files, Render: formspdf.Render,
 		Settings: e.set, Writer: audit.NewWriter(e.chain), FieldKey: e.key, Source: "test", Synthetic: true,
 		Clock: func() time.Time { e.now = e.now.Add(time.Second); return e.now },
-		Kick:  func(string) { e.kicks++ }})
+		Kick:  func(string) { e.kicks++ }, LinkOwnerType: "customer"})
 	if err != nil {
 		t.Fatal(err)
 	}

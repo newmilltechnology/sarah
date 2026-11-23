@@ -1,0 +1,74 @@
+{{define "sign"}}
+<h1>{{.Title}}</h1>
+<p class="muted">Your answers and signature go only to the people who sent you this link.</p>
+{{if .Problem}}<p class="notice error" role="alert">{{.Problem}}</p>{{end}}
+{{if not .Typed}}
+<p class="notice" role="alert">This form needs a drawn signature, which this page can't take yet. Ask the people who sent you this link for another way to sign.</p>
+{{else}}
+<form method="post" autocomplete="off">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="step" value="sign">
+{{if .Fill}}
+{{range .Fields}}
+{{if .Info}}
+<div class="field"><p><strong>{{.Label}}</strong></p><p>{{.Text}}</p></div>
+{{else if or .Choice .YesNo}}
+<fieldset class="field">
+<legend>{{.Label}}{{if not .Required}} <span class="req">(optional)</span>{{end}}</legend>
+{{if .Problem}}<p class="error">{{.Problem}}</p>{{end}}
+{{$f := .}}
+{{if .YesNo}}
+<label class="choice"><input type="radio" name="{{.Name}}" value="yes"{{if eq .Value "yes"}} checked{{end}}{{if .Required}} required{{end}}> Yes</label>
+<label class="choice"><input type="radio" name="{{.Name}}" value="no"{{if eq .Value "no"}} checked{{end}}> No</label>
+{{else}}
+{{range .Options}}<label class="choice"><input type="radio" name="{{$f.Name}}" value="{{.}}"{{if eq $f.Value .}} checked{{end}}{{if $f.Required}} required{{end}}> {{.}}</label>
+{{end}}
+{{end}}
+</fieldset>
+{{else}}
+<div class="field">
+<label for="{{.Name}}">{{.Label}}{{if not .Required}} <span class="req">(optional)</span>{{end}}</label>
+{{if .Problem}}<p class="error">{{.Problem}}</p>{{end}}
+{{if .Long}}<textarea id="{{.Name}}" name="{{.Name}}" maxlength="{{.Max}}"{{if .Required}} required{{end}}>{{.Value}}</textarea>
+{{else if .Date}}<input type="date" id="{{.Name}}" name="{{.Name}}" value="{{.Value}}"{{if .Required}} required{{end}}>
+{{else}}<input type="text" id="{{.Name}}" name="{{.Name}}" value="{{.Value}}" maxlength="{{.Max}}"{{if .Required}} required{{end}}>
+{{end}}
+</div>
+{{end}}
+{{end}}
+{{else}}
+<dl>
+{{range .Fields}}
+{{if .Info}}<dt>{{.Label}}</dt><dd>{{.Text}}</dd>
+{{else}}<dt>{{.Label}}</dt><dd>{{if .Value}}{{.Value}}{{else}}<span class="muted">No answer</span>{{end}}</dd>
+{{end}}
+{{end}}
+</dl>
+{{end}}
+{{if .Statement}}<p class="notice">{{.Statement}}</p>{{end}}
+<fieldset class="field">
+<legend>Sign</legend>
+<label class="choice"><input type="checkbox" name="consent" value="yes" required> {{.Consent}}</label>
+<label for="typed_name">Type your full name</label>
+<input type="text" id="typed_name" name="typed_name" maxlength="200" required>
+</fieldset>
+<button type="submit">Sign</button>
+</form>
+{{end}}
+{{end}}
+
+{{define "thanks"}}
+<h1>Thank you</h1>
+<p>Your signed form has been sent. You can close this page.</p>
+<p class="muted">This link has now been used and won't open again.</p>
+{{end}}
+
+{{define "cantuse"}}
+<h1>This link isn't available</h1>
+<p>It may have been used already, expired or been closed. Ask the people who sent you this link for a new one.</p>
+{{end}}
+
+{{define "problem"}}
+<h1>Something went wrong</h1>
+<p>Please try again in a moment. If it keeps happening, contact the people who sent you this link.</p>
+{{end}}

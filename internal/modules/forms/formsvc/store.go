@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/modules/forms"
 )
@@ -44,4 +46,21 @@ type Store interface {
 	SetPDF(ctx context.Context, tenantID, signatureID, documentID, sha256 string, events []audit.Event) error
 	// Void voids a response that is not already void.
 	Void(ctx context.Context, tenantID, id, by, reason string, at time.Time, events []audit.Event) error
+	// SignInTx signs through a portal link, on tx: the portal's transaction,
+	// with the tenant already set, that also marks the link used (nil over
+	// the memory store). When in.AnswersSealed is set it first moves the
+	// draft to submitted with those answers. It writes only this module's
+	// tables, and in.Events with them.
+	SignInTx(ctx context.Context, tx pgx.Tx, in LinkSign) error
+}
+
+// LinkSign is one signing through a portal link: the signature and its
+// sealed mark, and, when the response was still a draft, its final sealed
+// answers and when they were submitted.
+type LinkSign struct {
+	Signature     forms.Signature
+	MarkSealed    []byte
+	AnswersSealed []byte    // nil when the response was already submitted
+	SubmittedAt   time.Time // zero when the response was already submitted
+	Events        []audit.Event
 }
