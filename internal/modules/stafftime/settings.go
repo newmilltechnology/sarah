@@ -17,10 +17,6 @@ const (
 	KeyPeriodAnchor   = "stafftime.period_anchor"
 	KeyWorkweekStart  = "stafftime.workweek_start"
 	KeyOvertimeWeekly = "stafftime.overtime_weekly_minutes"
-
-	// KeyTimeZone is the core's business time zone, an IANA name; empty
-	// means the server's own zone (R: core, 2026-11-23).
-	KeyTimeZone = "core.time_zone"
 )
 
 var weekdays = []string{"sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"}
@@ -42,8 +38,10 @@ func Settings() []settings.Def {
 // ErrBadConfig is returned when a saved setting cannot be read.
 var ErrBadConfig = errors.New("stafftime: settings cannot be read")
 
-// LoadConfig reads one business's staff time settings through the core.
-// While the core has not declared core.time_zone the server's zone is used.
+// LoadConfig reads one business's staff time settings through the core,
+// and the business's time zone from the core's own setting
+// (settings.Location). Where the core's settings are not registered, as in
+// a module-only test, the server's zone is used.
 func LoadConfig(ctx context.Context, s *settings.Settings, tenantID string) (Config, error) {
 	var c Config
 	get := func(k string) (string, error) { return s.Get(ctx, tenantID, k) }
@@ -77,16 +75,12 @@ func LoadConfig(ctx context.Context, s *settings.Settings, tenantID string) (Con
 	if c.OvertimeWeekly, err = strconv.Atoi(v); err != nil || c.OvertimeWeekly < 0 || c.OvertimeWeekly > MaxOvertimeWeek {
 		return c, ErrBadConfig
 	}
-	c.Loc = time.Local
-	tz, err := get(KeyTimeZone)
+	c.Loc, err = s.Location(ctx, tenantID)
 	switch {
 	case errors.Is(err, settings.ErrUnknown):
+		c.Loc = time.Local
 	case err != nil:
 		return c, err
-	case tz != "":
-		if c.Loc, err = time.LoadLocation(tz); err != nil {
-			return c, ErrBadConfig
-		}
 	}
 	return c, nil
 }

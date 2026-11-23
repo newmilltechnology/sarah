@@ -16,7 +16,7 @@ func newSettings(t *testing.T, withZone bool) *settings.Settings {
 		t.Fatal(err)
 	}
 	if withZone {
-		if err := reg.Register(settings.Def{Key: KeyTimeZone, Label: "SYNTH zone", Kind: settings.Text}); err != nil {
+		if err := reg.Register(settings.CoreDefs()...); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -36,7 +36,7 @@ func TestLoadConfigValues(t *testing.T) {
 	ctx := context.Background()
 	s := newSettings(t, true)
 	at := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
-	for k, v := range map[string]string{KeyPayPeriod: "weekly", KeyWorkweekStart: "monday", KeyOvertimeWeekly: "0", KeyTimeZone: "America/Chicago"} {
+	for k, v := range map[string]string{KeyPayPeriod: "weekly", KeyWorkweekStart: "monday", KeyOvertimeWeekly: "0", settings.CoreTimeZone: "America/Chicago"} {
 		if err := s.Set(ctx, "SYNTH-tenant", k, v, "", at); err != nil {
 			t.Fatalf("set %s: %v", k, err)
 		}
@@ -45,13 +45,16 @@ func TestLoadConfigValues(t *testing.T) {
 	if err != nil || c.Pay != Weekly || c.Workweek != time.Monday || c.OvertimeWeekly != 0 || c.Loc.String() != "America/Chicago" {
 		t.Fatalf("values: %+v %v", c, err)
 	}
-	for k, v := range map[string]string{KeyPeriodAnchor: "SYNTH", KeyTimeZone: "SYNTH/Nowhere"} {
-		s := newSettings(t, true)
-		if err := s.Set(ctx, "SYNTH-tenant", k, v, "", at); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := LoadConfig(ctx, s, "SYNTH-tenant"); !errors.Is(err, ErrBadConfig) {
-			t.Fatalf("%s=%s: %v", k, v, err)
-		}
+	bad := newSettings(t, true)
+	if err := bad.Set(ctx, "SYNTH-tenant", KeyPeriodAnchor, "SYNTH", "", at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(ctx, bad, "SYNTH-tenant"); !errors.Is(err, ErrBadConfig) {
+		t.Fatalf("bad anchor: %v", err)
+	}
+	// An empty core zone is the server's own.
+	empty := newSettings(t, true)
+	if c, err := LoadConfig(ctx, empty, "SYNTH-tenant"); err != nil || c.Loc != time.Local {
+		t.Fatalf("empty zone: %v %v", c.Loc, err)
 	}
 }
