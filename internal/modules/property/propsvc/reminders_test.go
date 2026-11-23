@@ -93,7 +93,7 @@ func TestPlannedReminderThroughGateway(t *testing.T) {
 		t.Fatalf("%d requests", len(reqs))
 	}
 	sender := notify.NewFakeSender()
-	gw, err := notify.NewGateway(sender, ResidentContacts{Store: f.store}, levels{}, notify.NewMemorySendLog(), f.svc.writer)
+	gw, err := notify.NewGateway(sender, notify.Builtin(), ResidentContacts{Store: f.store}, levels{}, notify.NewMemorySendLog(), f.svc.writer)
 	if err != nil {
 		t.Fatal(err)
 	}
