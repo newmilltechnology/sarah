@@ -9,6 +9,7 @@ import (
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
+	"newmill-platform/internal/ids"
 	inv "newmill-platform/internal/modules/invoicing"
 	"newmill-platform/internal/modules/payments"
 	"newmill-platform/internal/modules/payments/paysvc"
@@ -639,7 +640,12 @@ func TestAuditCarriesIDsOnly(t *testing.T) {
 	}
 	var issue bool
 	for _, e := range all {
-		for _, s := range []string{e.Action, e.ObjectType, e.ObjectID, e.Outcome, e.Source} {
+		// An id is a random uuid, which may hold any digits, so the amount
+		// check ("190") reads the labels only, and an object id must be a uuid.
+		if e.ObjectID != "" && !ids.IsUUID(e.ObjectID) {
+			t.Fatalf("audit object id is not an id: %+v", e)
+		}
+		for _, s := range []string{e.Action, e.ObjectType, e.Outcome, e.Source} {
 			if bytes.Contains([]byte(s), []byte("SYNTH")) || bytes.Contains([]byte(s), []byte("190")) {
 				t.Fatalf("audit carries data: %+v", e)
 			}
