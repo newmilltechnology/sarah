@@ -38,6 +38,7 @@ func Routes(svc *formsvc.Service) []apihttp.Route {
 		{Pattern: "POST /v1/forms/templates/{id}/publish", Handler: h.publish},
 		{Pattern: "POST /v1/forms/templates/{id}/retire", Handler: h.retire},
 		{Pattern: "GET /v1/forms/versions/{id}", Handler: h.version},
+		{Pattern: "GET /v1/forms/sign-terms", Handler: h.signTerms},
 		{Pattern: "POST /v1/forms/responses", Handler: h.start},
 		{Pattern: "GET /v1/forms/responses", Handler: h.list},
 		{Pattern: "GET /v1/forms/responses/{id}", Handler: h.get},
@@ -365,6 +366,17 @@ func (h handlers) sign(w http.ResponseWriter, r *http.Request, a authz.Actor) {
 		return
 	}
 	apihttp.WriteJSON(w, http.StatusCreated, map[string]any{"signature": signatureOut(sig, nil)})
+}
+
+// signTerms answers the consent wording and the allowed marks, for a
+// signing page to show before anyone signs.
+func (h handlers) signTerms(w http.ResponseWriter, r *http.Request, a authz.Actor) {
+	t, err := h.svc.SignTerms(r.Context(), a)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	apihttp.WriteJSON(w, http.StatusOK, map[string]any{"consent_text": t.ConsentText, "typed": t.Typed, "drawn": t.Drawn})
 }
 
 func (h handlers) verify(w http.ResponseWriter, r *http.Request, a authz.Actor) {

@@ -112,6 +112,9 @@ func TestFlowOverHTTP(t *testing.T) {
 	if got["answers"].(map[string]any)["full_name"] != "SYNTH Avery" || got["response"].(map[string]any)["status"] != "signed" {
 		t.Fatalf("get body %v", got)
 	}
+	if terms := call("GET", "/v1/forms/sign-terms", nil, 200); terms["consent_text"] != forms.DefaultConsentText || terms["typed"] != true {
+		t.Fatalf("sign terms %v", terms)
+	}
 	if v := call("GET", "/v1/forms/responses/"+rid+"/verify", nil, 200); v["match"] != true {
 		t.Fatalf("verify %v", v)
 	}
