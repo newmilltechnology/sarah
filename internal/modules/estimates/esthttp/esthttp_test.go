@@ -73,11 +73,26 @@ func (b bookings) Bookings(ctx context.Context, a authz.Actor, from, to time.Tim
 	return b, nil
 }
 
+// coverage is the Claims module's answer, by client; refused clients get
+// an error.
+type coverage struct {
+	filed   map[string]bool
+	refused bool
+}
+
+func (c *coverage) ClaimsWillBeFiled(ctx context.Context, tenantID string, a authz.Actor, client string) (bool, error) {
+	if c.refused {
+		return false, estapi.ErrNotFound
+	}
+	return c.filed[client], nil
+}
+
 var now = time.Date(2026, 11, 20, 19, 0, 0, 0, time.UTC)
 
 type rig struct {
 	mux *http.ServeMux
 	set *settings.Settings
+	cov *coverage
 }
 
 func newRig(t *testing.T) *rig {
@@ -110,10 +125,11 @@ func newRig(t *testing.T) *rig {
 	b := bookings{{AppointmentID: apptID, ClientRef: clientRef, TypeID: typeID,
 		BookedOn:  estapi.Date{Year: 2026, Month: time.November, Day: 20},
 		ServiceOn: estapi.Date{Year: 2026, Month: time.December, Day: 1}}}
-	d := &Deps{Fees: fees, GFEs: gfes, Superbills: sbs, Settings: set, Bookings: b, Clock: func() time.Time { return now }}
+	cov := &coverage{filed: map[string]bool{}}
+	d := &Deps{Fees: fees, GFEs: gfes, Superbills: sbs, Settings: set, Bookings: b, Coverage: cov, Clock: func() time.Time { return now }}
 	mux := http.NewServeMux()
 	d.Mount(mux, testWith)
-	return &rig{mux: mux, set: set}
+	return &rig{mux: mux, set: set, cov: cov}
 }
 
 // testWith stands in for the core's session check: the role and user come
@@ -322,5 +338,43 @@ func TestMountNeedsServices(t *testing.T) {
 	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/estimates/fees", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("mounted without services: %d", rec.Code)
+	}
+}
+
+func TestClaimsCoverage(t *testing.T) {
+	r := newRig(t)
+	r.setUpBilling(t)
+	selfPay := func() string {
+		return r.do(t, authz.RoleFrontDesk, deskID, "GET", "/v1/clients/"+clientRef+"/self-pay", nil).Body.String()
+	}
+	dueCount := func() int {
+		var items []dueJSON
+		_ = json.Unmarshal(r.do(t, authz.RoleFrontDesk, deskID, "GET", "/v1/estimates/due", nil).Body.Bytes(), &items)
+		return len(items)
+	}
+	// Claims will be filed and staff have not said: not self-pay, no estimate due.
+	r.cov.filed[clientRef] = true
+	if b := selfPay(); !strings.Contains(b, `"self_pay":false`) || !strings.Contains(b, `"claims_filed":true`) {
+		t.Fatalf("filed: %s", b)
+	}
+	if n := dueCount(); n != 0 {
+		t.Fatalf("due with claims filed: %d", n)
+	}
+	// What staff save wins over the Claims module's answer.
+	want(t, r.do(t, authz.RoleFrontDesk, deskID, "POST", "/v1/clients/"+clientRef+"/self-pay", selfPayJSON{SelfPay: true}), http.StatusNoContent)
+	if b := selfPay(); !strings.Contains(b, `"self_pay":true`) || strings.Contains(b, "claims_filed") {
+		t.Fatalf("saved: %s", b)
+	}
+	if n := dueCount(); n != 1 {
+		t.Fatalf("due after saving self-pay: %d", n)
+	}
+}
+
+func TestClaimsCoverageRefusedCountsAsSelfPay(t *testing.T) {
+	r := newRig(t)
+	r.cov.refused = true
+	b := r.do(t, authz.RoleFrontDesk, deskID, "GET", "/v1/clients/"+clientRef+"/self-pay", nil).Body.String()
+	if !strings.Contains(b, `"self_pay":true`) {
+		t.Fatalf("refused: %s", b)
 	}
 }

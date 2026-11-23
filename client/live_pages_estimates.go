@@ -38,7 +38,7 @@ func init() {
     <label class="check"><input type="radio" name="self_pay" value="no"{{if not $d.SelfPay}} checked{{end}}> Using insurance</label>
     <button type="submit" class="quiet">Save</button>
   </form>
-  {{if not $d.SelfPaySet}}<p class="hint">Nobody has said yet, so the client counts as self-pay and needs an estimate.</p>{{end}}
+  {{if not $d.SelfPaySet}}{{if $d.SelfPay}}<p class="hint">Nobody has said yet, so the client counts as self-pay and needs an estimate.</p>{{else}}<p class="hint">Nobody has said yet. Claims will be filed for this client, so they count as insured and need no estimate. Choose self-pay if they are not using their insurance for this care.</p>{{end}}{{end}}
 </section>
 <h2>Estimates</h2>
 {{if $d.Estimates}}<table>

@@ -39,6 +39,12 @@ type Bookings interface {
 	Bookings(ctx context.Context, a authz.Actor, from, to time.Time) ([]due.Booking, error)
 }
 
+// Coverage is the Claims module's one answer to this module: whether
+// claims will be filed for a client. Its refusal is an error, never false.
+type Coverage interface {
+	ClaimsWillBeFiled(ctx context.Context, tenantID string, a authz.Actor, clientID string) (bool, error)
+}
+
 // Deps are the services behind the routes. Loc is the clinic's time zone
 // (UTC when nil); Clock defaults to time.Now.
 type Deps struct {
@@ -47,8 +53,11 @@ type Deps struct {
 	Superbills *sbsvc.Service
 	Settings   *settings.Settings
 	Bookings   Bookings
-	Loc        *time.Location
-	Clock      func() time.Time
+	// Coverage, when the build has the Claims module, says whether claims
+	// will be filed for a client; nil means no one files claims here.
+	Coverage Coverage
+	Loc      *time.Location
+	Clock    func() time.Time
 }
 
 // ActorHandler is a handler that runs with the caller's actor.
@@ -335,13 +344,33 @@ func (d *Deps) selfPayGet(w http.ResponseWriter, r *http.Request, a authz.Actor)
 	if !ok {
 		return
 	}
-	v, set, err := d.Fees.GetSelfPay(r.Context(), a, id)
+	v, set, filed, err := d.selfPay(r.Context(), a, id)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	// Unset reads as self-pay, as feesvc.IsSelfPay does.
-	writeJSON(w, http.StatusOK, selfPayJSON{SelfPay: v || !set, Set: set})
+	writeJSON(w, http.StatusOK, selfPayJSON{SelfPay: v, Set: set, ClaimsFiled: filed})
+}
+
+// selfPay says whether a client needs a Good Faith Estimate as self-pay
+// (45 CFR 149.610: uninsured, or insured but not filing a claim). What
+// staff saved wins. Unset, a client the Claims module will file claims for
+// is not self-pay (filed is true); otherwise, or when that answer cannot be
+// had, the client counts as self-pay, so no estimate is missed.
+func (d *Deps) selfPay(ctx context.Context, a authz.Actor, client string) (selfPay, set, filed bool, err error) {
+	v, set, err := d.Fees.GetSelfPay(ctx, a, client)
+	if err != nil {
+		return false, false, false, err
+	}
+	if set {
+		return v, true, false, nil
+	}
+	if d.Coverage != nil {
+		if will, err := d.Coverage.ClaimsWillBeFiled(ctx, a.TenantID, a, client); err == nil && will {
+			return false, false, true, nil
+		}
+	}
+	return true, false, false, nil
 }
 
 func (d *Deps) selfPayPut(w http.ResponseWriter, r *http.Request, a authz.Actor) {
@@ -558,7 +587,7 @@ func (d *Deps) dueList(w http.ResponseWriter, r *http.Request, a authz.Actor) {
 		if _, seen := selfPay[b.ClientRef]; seen {
 			continue
 		}
-		v, err := d.Fees.IsSelfPay(ctx, a.TenantID, a, b.ClientRef)
+		v, _, _, err := d.selfPay(ctx, a, b.ClientRef)
 		if err != nil {
 			selfPay[b.ClientRef] = false
 			continue

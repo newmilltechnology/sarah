@@ -16,14 +16,15 @@ import (
 // values only.
 type estFake struct {
 	*fakeAPI
-	fees     []coreclient.Fee
-	issued   []coreclient.NewEstimate
-	bills    []coreclient.NewSuperbill
-	selfPay  *bool
-	identity *coreclient.BillingIdentity
-	issueErr error
-	page     []byte
-	estCalls []string
+	fees        []coreclient.Fee
+	issued      []coreclient.NewEstimate
+	bills       []coreclient.NewSuperbill
+	selfPay     *bool
+	identity    *coreclient.BillingIdentity
+	issueErr    error
+	page        []byte
+	claimsFiled bool
+	estCalls    []string
 }
 
 const fakeFee = "6c6c6c6c-0000-4000-8000-0000000000f1"
@@ -54,7 +55,8 @@ func (f *estFake) PutClinicianBilling(ctx context.Context, b coreclient.Clinicia
 }
 func (f *estFake) SelfPay(ctx context.Context, clientID string) (bool, bool, error) {
 	if f.selfPay == nil {
-		return false, false, nil
+		// As the server answers: unset is self-pay unless claims will be filed.
+		return !f.claimsFiled, false, nil
 	}
 	return *f.selfPay, true, nil
 }
@@ -243,5 +245,16 @@ func TestMoneyAndCents(t *testing.T) {
 	}
 	if estFriendly(errors.New("x")) != "Cannot reach the server." {
 		t.Error("plain error")
+	}
+}
+
+func TestSelfPayHints(t *testing.T) {
+	h, f := estSignedIn(t, "front_desk")
+	if body := send(h, http.MethodGet, "/estimates/client/"+fakeClient, nil).Body.String(); !strings.Contains(body, "counts as self-pay") {
+		t.Fatal("unset self-pay hint missing")
+	}
+	f.claimsFiled = true
+	if body := send(h, http.MethodGet, "/estimates/client/"+fakeClient, nil).Body.String(); !strings.Contains(body, "Claims will be filed") {
+		t.Fatal("claims hint missing")
 	}
 }

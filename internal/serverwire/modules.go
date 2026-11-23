@@ -233,6 +233,11 @@ func EstimatesModule() module.Module {
 			if err != nil {
 				return err
 			}
+			// Optional: with the Claims module in the build, a client it
+			// will file claims for is not self-pay unless staff say so.
+			if cov, ok := module.Get[claimsvc.Filing](c, ServiceClaimsCoverage); ok {
+				est.Coverage = cov
+			}
 			addRoutes(c, est.Routes())
 			return nil
 		}}

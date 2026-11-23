@@ -267,9 +267,7 @@ func (h *liveHandler) estClientPage(w http.ResponseWriter, r *http.Request, est 
 		h.estFail(w, r, me, err)
 		return
 	}
-	if !v.SelfPaySet {
-		v.SelfPay = true
-	}
+	// Unset, the server answers: self-pay, unless claims will be filed.
 	list, err := est.Estimates(ctx, clientID)
 	if err != nil {
 		h.estFail(w, r, me, err)

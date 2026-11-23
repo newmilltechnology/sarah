@@ -54,6 +54,9 @@ type clinicianJSON struct {
 type selfPayJSON struct {
 	SelfPay bool `json:"self_pay"`
 	Set     bool `json:"set"`
+	// ClaimsFiled is an answer only: unset, and the Claims module will file
+	// claims for the client, so they are not self-pay.
+	ClaimsFiled bool `json:"claims_filed,omitempty"`
 }
 
 type lineJSON struct {
