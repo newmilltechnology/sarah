@@ -48,6 +48,11 @@ func TestAccountsLive(t *testing.T) {
 	if err := s.InsertCharge(ctx, own, ""); err != nil {
 		t.Errorf("customer's own fee: %v", err)
 	}
+	// A retried post with the same id (an invoice issued twice) is a
+	// duplicate, though a one-off fee has no booking or period to match.
+	if err := s.InsertCharge(ctx, own, ""); !errors.Is(err, paysvc.ErrDuplicate) {
+		t.Errorf("same id again err = %v", err)
+	}
 	p := payment(t, e.tenantA, resident, payments.Cash, payments.Succeeded, 50000)
 	p.AccountRef = lease
 	if err := s.InsertPayment(ctx, p, "", ""); err != nil {
