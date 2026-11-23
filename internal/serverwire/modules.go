@@ -32,6 +32,8 @@ import (
 	estmigrations "newmill-platform/internal/modules/estimates/migrations"
 	"newmill-platform/internal/modules/payments"
 	paymigrations "newmill-platform/internal/modules/payments/migrations"
+	"newmill-platform/internal/modules/payments/paysvc"
+	"newmill-platform/internal/modules/payments/paywire"
 	"newmill-platform/internal/modules/portal"
 	portalmigrations "newmill-platform/internal/modules/portal/migrations"
 	"newmill-platform/internal/modules/progressnotes"
@@ -148,9 +150,17 @@ func ProgressNotesModule() module.Module {
 		Migrations: notesmigrations.FS, Settings: progressnotes.Settings}
 }
 
-// PaymentsModule is charges, payments and the ledger.
+// PaymentsModule is charges, payments and the ledger. It publishes its
+// service as paysvc.ServiceName ("payments") for the modules after it.
 func PaymentsModule() module.Module {
-	return module.Module{Name: "payments", Migrations: paymigrations.FS, Settings: payments.Settings}
+	return module.Module{Name: "payments", Migrations: paymigrations.FS, Settings: payments.Settings,
+		Data: func(c *module.Context) error {
+			svc, err := paywire.New(c.Pool, c.Settings)
+			if err != nil {
+				return errors.New("payments service")
+			}
+			return c.Provide(paysvc.ServiceName, svc)
+		}}
 }
 
 // RemindersModule is appointment reminders through the notify gateway.

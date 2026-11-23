@@ -97,3 +97,36 @@ func TestPostChargeChecks(t *testing.T) {
 		t.Errorf("payment from nobody err = %v", err)
 	}
 }
+
+// TestPostChargeKeepsCallerID: an invoice issue that is retried posts its
+// charge once. The caller's id is kept, and a repeat of it adds nothing even
+// when nothing else would mark it a duplicate (a one-off fee with no booking
+// or period).
+func TestPostChargeKeepsCallerID(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	const id = "5c5c5c5c-0000-4000-8000-0000000000c1"
+	fee := payments.Charge{ID: id, TenantID: synthTenant, AccountRef: synthLease, Kind: payments.Fee,
+		Amount: payments.Dollars(2500), Synthetic: true, CreatedAt: synthNow}
+	c, ok, err := f.svc.PostCharge(ctx, fee)
+	if err != nil || !ok || c.ID != id {
+		t.Fatalf("PostCharge = %+v, %v, %v; want the caller's id kept", c, ok, err)
+	}
+	if _, ok, err := f.svc.PostCharge(ctx, fee); ok || err != nil {
+		t.Errorf("retry = %v, %v; want nothing added", ok, err)
+	}
+	other := fee
+	other.ID = ""
+	if _, ok, err := f.svc.PostCharge(ctx, other); !ok || err != nil {
+		t.Errorf("a second fee with a new id = %v, %v; want added", ok, err)
+	}
+	bad := fee
+	bad.ID = "SYNTH-1"
+	if _, _, err := f.svc.PostCharge(ctx, bad); code(err) != phiguard.ErrInvalid {
+		t.Errorf("non-uuid id err = %v", err)
+	}
+	l, err := f.svc.AccountLedger(ctx, admin, synthLease)
+	if err != nil || len(l.Charges) != 2 || l.Balance != payments.Dollars(5000) {
+		t.Fatalf("AccountLedger = %+v, %v; want 2 fees", l, err)
+	}
+}

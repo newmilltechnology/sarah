@@ -14,6 +14,10 @@ import (
 	"newmill-platform/internal/phiguard"
 )
 
+// ServiceName is the name the payments module publishes its *Service under
+// in the module registry, for the modules after it.
+const ServiceName = "payments"
+
 // Audit labels. Ids only: an amount, a token or a processor reference
 // never enters the chain.
 const (
@@ -191,17 +195,21 @@ func (s *Service) RecordOutcome(ctx context.Context, o payments.BookingOutcome) 
 
 // PostCharge adds a charge an industry layer worked out by its own rules
 // (a month's rent, a late fee). It is called by that module's job, not by a
-// person, so it is audited with no actor. The ID is set here. A second
-// charge of the same kind for the same booking, or for the same account (or
-// customer) and period, adds nothing and reports false. A charge refused by
-// validation is ErrInvalid; while payments are off, ErrOff.
+// person, so it is audited with no actor. The caller may set the ID (a
+// uuid) so that a retry posts nothing twice; an empty ID is set here. A
+// second charge with the same ID, or of the same kind for the same booking,
+// or for the same account (or customer) and period, adds nothing and reports
+// false, whatever else it says. A charge refused by validation, or an ID
+// that is not a uuid, is ErrInvalid; while payments are off, ErrOff.
 func (s *Service) PostCharge(ctx context.Context, c payments.Charge) (payments.Charge, bool, error) {
-	if !ids.IsUUID(c.TenantID) {
+	if !ids.IsUUID(c.TenantID) || (c.ID != "" && !ids.IsUUID(c.ID)) {
 		return payments.Charge{}, false, ErrInvalid
 	}
-	var err error
-	if c.ID, err = ids.NewUUID(); err != nil {
-		return payments.Charge{}, false, ErrInternal
+	if c.ID == "" {
+		var err error
+		if c.ID, err = ids.NewUUID(); err != nil {
+			return payments.Charge{}, false, ErrInternal
+		}
 	}
 	if _, err := s.on(ctx, c.TenantID); err != nil {
 		_ = s.record(ctx, c.TenantID, "", ActionChargeCreate, ObjectCharge, c.ID, OutcomeDenied)
