@@ -30,6 +30,8 @@ import (
 	"newmill-platform/internal/modules/clientrecord/notes/notespg"
 	"newmill-platform/internal/modules/estimates"
 	estmigrations "newmill-platform/internal/modules/estimates/migrations"
+	"newmill-platform/internal/modules/messaging"
+	msgmigrations "newmill-platform/internal/modules/messaging/migrations"
 	"newmill-platform/internal/modules/payments"
 	paymigrations "newmill-platform/internal/modules/payments/migrations"
 	"newmill-platform/internal/modules/payments/paysvc"
@@ -318,12 +320,19 @@ func PropertyModule() module.Module {
 		}}
 }
 
+// MessagingModule is secure messaging between staff and customers, a
+// neutral base module (its hooks are in messaging.go).
+func MessagingModule() module.Module {
+	return module.Module{Name: messaging.Name, Requires: []string{"clientrecord", "notifications"}, Migrations: msgmigrations.FS,
+		Settings: messaging.Settings, Data: messagingData, Jobs: messagingJobs}
+}
+
 // The assemblies: which modules a build carries.
 
 // All is every module: the build as it has been until now.
 func All() []module.Module {
 	return []module.Module{ClientRecordModule(), SchedulingModule(), ProgressNotesModule(), PaymentsModule(), NotificationsModule(), RemindersModule(), ClaimsModule(),
-		TelehealthModule(), EstimatesModule(), PortalModule(), PropertyModule()}
+		TelehealthModule(), EstimatesModule(), PortalModule(), PropertyModule(), MessagingModule()}
 }
 
 // Neutral is the core alone, for now; the neutral base modules join it as
