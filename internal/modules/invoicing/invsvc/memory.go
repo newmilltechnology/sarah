@@ -16,8 +16,6 @@ type MemoryStore struct {
 	quotes   map[string]inv.Quote
 	invoices map[string]inv.Invoice
 	counters map[string]int64 // tenant + "/" + series
-	order    map[string]int   // insertion order, for newest first
-	n        int
 }
 
 var _ Store = (*MemoryStore)(nil)
@@ -25,7 +23,7 @@ var _ Store = (*MemoryStore)(nil)
 // NewMemoryStore returns an empty MemoryStore.
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{quotes: map[string]inv.Quote{}, invoices: map[string]inv.Invoice{},
-		counters: map[string]int64{}, order: map[string]int{}}
+		counters: map[string]int64{}}
 }
 
 func copyLines(l []inv.Line) []inv.Line { return append([]inv.Line(nil), l...) }
@@ -35,18 +33,12 @@ func (m *MemoryStore) next(tenantID, series string) int64 {
 	return m.counters[tenantID+"/"+series]
 }
 
-func (m *MemoryStore) seq(id string) {
-	m.n++
-	m.order[id] = m.n
-}
-
 // InsertQuote implements Store.
 func (m *MemoryStore) InsertQuote(ctx context.Context, q inv.Quote) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	q.Lines = copyLines(q.Lines)
 	m.quotes[q.ID] = q
-	m.seq(q.ID)
 	return nil
 }
 
@@ -141,7 +133,6 @@ func (m *MemoryStore) ConvertQuote(ctx context.Context, tenantID, quoteID string
 	}
 	draft.Lines = copyLines(draft.Lines)
 	m.invoices[draft.ID] = draft
-	m.seq(draft.ID)
 	q.InvoiceID = draft.ID
 	m.quotes[quoteID] = q
 	return draft, true, nil
@@ -153,24 +144,43 @@ func matches(h inv.Header, f Filter) bool {
 		(f.Status == "" || h.Status == f.Status)
 }
 
-// page orders ids newest first and cuts the page after the cursor.
-func (m *MemoryStore) page(ids []string, f Filter) []string {
-	sort.Slice(ids, func(i, j int) bool { return m.order[ids[i]] > m.order[ids[j]] })
+// pageKey is what a list sorts on: newest first by created_at, then by id,
+// as the PostgreSQL store's ORDER BY created_at DESC, id DESC.
+type pageKey struct {
+	at time.Time
+	id string
+}
+
+func (k pageKey) before(o pageKey) bool {
+	if !k.at.Equal(o.at) {
+		return k.at.After(o.at)
+	}
+	return k.id > o.id
+}
+
+// page orders keys newest first and cuts the page after the cursor. An
+// unknown cursor gives an empty page, as in the PostgreSQL store.
+func page(keys []pageKey, f Filter) []string {
+	sort.Slice(keys, func(i, j int) bool { return keys[i].before(keys[j]) })
 	if f.Cursor != "" {
-		at, ok := m.order[f.Cursor]
-		if !ok {
-			return nil
-		}
-		cut := ids[:0]
-		for _, id := range ids {
-			if m.order[id] < at {
-				cut = append(cut, id)
+		at := -1
+		for n, k := range keys {
+			if k.id == f.Cursor {
+				at = n
+				break
 			}
 		}
-		ids = cut
+		if at < 0 {
+			return nil
+		}
+		keys = keys[at+1:]
 	}
-	if f.Limit > 0 && len(ids) > f.Limit {
-		ids = ids[:f.Limit]
+	if f.Limit > 0 && len(keys) > f.Limit {
+		keys = keys[:f.Limit]
+	}
+	ids := make([]string, len(keys))
+	for n, k := range keys {
+		ids[n] = k.id
 	}
 	return ids
 }
@@ -179,14 +189,14 @@ func (m *MemoryStore) page(ids []string, f Filter) []string {
 func (m *MemoryStore) ListQuotes(ctx context.Context, tenantID string, f Filter) ([]inv.Quote, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var keys []string
+	var keys []pageKey
 	for id, q := range m.quotes {
-		if q.TenantID == tenantID && matches(q.Header, f) {
-			keys = append(keys, id)
+		if q.TenantID == tenantID && (matches(q.Header, f) || id == f.Cursor) {
+			keys = append(keys, pageKey{q.CreatedAt, id})
 		}
 	}
 	var out []inv.Quote
-	for _, id := range m.page(keys, f) {
+	for _, id := range page(keys, f) {
 		q, _ := m.quote(tenantID, id)
 		out = append(out, q)
 	}
@@ -199,7 +209,6 @@ func (m *MemoryStore) InsertInvoice(ctx context.Context, i inv.Invoice) error {
 	defer m.mu.Unlock()
 	i.Lines = copyLines(i.Lines)
 	m.invoices[i.ID] = i
-	m.seq(i.ID)
 	return nil
 }
 
@@ -317,14 +326,14 @@ func (m *MemoryStore) VoidInvoice(ctx context.Context, tenantID, id, by, reason 
 func (m *MemoryStore) ListInvoices(ctx context.Context, tenantID string, f Filter) ([]inv.Invoice, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var keys []string
+	var keys []pageKey
 	for id, i := range m.invoices {
-		if i.TenantID == tenantID && matches(i.Header, f) {
-			keys = append(keys, id)
+		if i.TenantID == tenantID && (matches(i.Header, f) || id == f.Cursor) {
+			keys = append(keys, pageKey{i.CreatedAt, id})
 		}
 	}
 	var out []inv.Invoice
-	for _, id := range m.page(keys, f) {
+	for _, id := range page(keys, f) {
 		i, _ := m.invoice(tenantID, id)
 		out = append(out, i)
 	}

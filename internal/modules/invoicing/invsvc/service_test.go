@@ -557,6 +557,7 @@ func TestListsPageAndFilter(t *testing.T) {
 	ctx := context.Background()
 	var made []string
 	for n := 0; n < 5; n++ {
+		f.now = f.now.Add(time.Minute)
 		i, _ := f.svc.CreateInvoice(ctx, desk, draft(synthCustomer))
 		made = append(made, i.ID)
 	}
@@ -579,6 +580,51 @@ func TestListsPageAndFilter(t *testing.T) {
 	f.svc.CreateQuote(ctx, desk, draft(synthCustomer))
 	if qs, err := f.svc.ListQuotes(ctx, desk, Filter{}); err != nil || len(qs) != 1 {
 		t.Fatalf("quotes: %v %d", err, len(qs))
+	}
+}
+
+// Rows made in the same instant still list in one fixed order, by id, and
+// paging through them skips and repeats nothing.
+func TestListsSameInstantOrderByID(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	made := map[string]bool{}
+	for n := 0; n < 7; n++ {
+		i, err := f.svc.CreateInvoice(ctx, desk, draft(synthCustomer))
+		if err != nil {
+			t.Fatal(err)
+		}
+		made[i.ID] = true
+	}
+	var got []string
+	cursor := ""
+	for pages := 0; pages < 10; pages++ {
+		page, err := f.svc.ListInvoices(ctx, desk, Filter{CustomerRef: synthCustomer, Limit: 3, Cursor: cursor})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page) == 0 {
+			break
+		}
+		for _, i := range page {
+			got = append(got, i.ID)
+		}
+		cursor = page[len(page)-1].ID
+	}
+	if len(got) != len(made) {
+		t.Fatalf("listed %d of %d", len(got), len(made))
+	}
+	for n := range got {
+		if !made[got[n]] {
+			t.Fatalf("unknown or repeated id %s", got[n])
+		}
+		delete(made, got[n])
+		if n > 0 && got[n] >= got[n-1] {
+			t.Fatalf("not id-descending at %d", n)
+		}
+	}
+	if page, _ := f.svc.ListInvoices(ctx, desk, Filter{Cursor: "00000000-0000-4000-8000-000000000000"}); len(page) != 0 {
+		t.Fatalf("unknown cursor gave %d rows", len(page))
 	}
 }
 

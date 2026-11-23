@@ -234,13 +234,37 @@ func TestQuoteToInvoiceLive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The clock is fixed, so all four invoices share created_at and the
+	// order falls to id. Check the order and that two pages cover all four
+	// once each, not which invoice comes first.
 	page, err := e.svc.ListInvoices(ctx, e.desk, invsvc.Filter{CustomerRef: customer, Limit: 2})
-	if err != nil || len(page) != 2 || len(page[0].Lines) != 2 {
+	if err != nil || len(page) != 2 {
 		t.Fatalf("page 1: %v %d", err, len(page))
 	}
-	rest, _ := e.svc.ListInvoices(ctx, e.desk, invsvc.Filter{CustomerRef: customer, Limit: 10, Cursor: page[1].ID})
-	if len(rest) != 2 {
-		t.Fatalf("page 2: %d", len(rest))
+	rest, err := e.svc.ListInvoices(ctx, e.desk, invsvc.Filter{CustomerRef: customer, Limit: 10, Cursor: page[1].ID})
+	if err != nil || len(rest) != 2 {
+		t.Fatalf("page 2: %v %d", err, len(rest))
+	}
+	all := append(append([]inv.Invoice(nil), page...), rest...)
+	seen := map[string]bool{}
+	for n, got := range all {
+		if n > 0 {
+			prev := all[n-1]
+			if got.CreatedAt.After(prev.CreatedAt) || (got.CreatedAt.Equal(prev.CreatedAt) && got.ID >= prev.ID) {
+				t.Fatalf("order at %d: %s %v after %s %v", n, got.ID, got.CreatedAt, prev.ID, prev.CreatedAt)
+			}
+		}
+		if seen[got.ID] {
+			t.Fatalf("invoice %s listed twice", got.ID)
+		}
+		seen[got.ID] = true
+		one, err := e.svc.GetInvoice(ctx, e.desk, got.ID)
+		if err != nil || len(one.Lines) != len(got.Lines) || one.Total != got.Total {
+			t.Fatalf("listed invoice %s differs from its read: %v", got.ID, err)
+		}
+	}
+	if !seen[i.ID] {
+		t.Fatal("the converted invoice is missing from the pages")
 	}
 	if vs, _ := e.svc.ListInvoices(ctx, e.desk, invsvc.Filter{Status: inv.InvoiceVoid}); len(vs) != 1 {
 		t.Fatalf("void filter: %d", len(vs))
