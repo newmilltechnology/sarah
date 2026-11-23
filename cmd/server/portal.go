@@ -19,14 +19,16 @@ import (
 
 // envPortalAddr turns on the client portal: its own listener, apart from the
 // staff API, so only it would face the internet once a host is chosen. Unset,
-// the portal and its staff routes are off. Until a host is chosen it must be
-// a 127.0.0.1 address, as the staff listener's is.
+// the public pages are off; the portal's staff routes are mounted anyway (by
+// its module's Data hook) and making a link answers 503 portal_off. Until a
+// host is chosen it must be a 127.0.0.1 address, as the staff listener's is.
 const envPortalAddr = "NEWMILL_PORTAL_ADDR"
 
-// portalListener builds the portal when env turns it on: it adds the
-// portal's staff routes to deps and returns the server for its own listener,
-// or nil when the portal is off. wired is the build's module wiring, whose
-// client and scheduling services the portal reuses.
+// portalListener builds the portal's listener when env turns it on: it
+// freezes the link purposes, turns link making on, adds the routes that ride
+// with the listener (telehealth's) to deps and returns the server for its
+// own listener, or nil when the portal is off. wired is the build's module
+// wiring, which built the portal in the portal module's Data hook.
 func portalListener(ctx context.Context, env map[string]string, pool *pgxpool.Pool, wired *serverwire.Wired, deps *server.Deps, fieldKey []byte) (*http.Server, error) {
 	addr := env[envPortalAddr]
 	if addr == "" {

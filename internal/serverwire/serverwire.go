@@ -3,39 +3,25 @@
 package serverwire
 
 import (
-	"context"
 	"errors"
 	"log/slog"
-	"net/http"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/audit/pgstore"
-	"newmill-platform/internal/authz"
 	"newmill-platform/internal/careteam"
-	"newmill-platform/internal/fieldweb"
 	"newmill-platform/internal/identity/keys"
 	"newmill-platform/internal/identity/keys/pgkeys"
 	"newmill-platform/internal/identity/session"
 	"newmill-platform/internal/identity/session/pgsession"
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/module"
-	"newmill-platform/internal/modules/clientrecord/clientpg"
 	"newmill-platform/internal/modules/clientrecord/clientsvc"
 	"newmill-platform/internal/modules/clientrecord/notes"
-	"newmill-platform/internal/modules/portal"
-	"newmill-platform/internal/modules/portal/portalfixtures"
-	"newmill-platform/internal/modules/portal/portalpg"
-	"newmill-platform/internal/modules/portal/portalwire"
-	"newmill-platform/internal/modules/scheduling/availpg"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
-	"newmill-platform/internal/modules/scheduling/schedpg"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
-	"newmill-platform/internal/modules/scheduling/slots"
-	"newmill-platform/internal/modules/videovisits/turnrelay"
-	"newmill-platform/internal/residentweb"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/settings"
 	"newmill-platform/internal/settings/pgsettings"
@@ -150,123 +136,6 @@ func Wire(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger, mods []modul
 		}
 	}
 	return &Wired{Deps: deps, ctx: c, mods: mods}, nil
-}
-
-// Portal builds the portal over pool: its staff routes, for
-// server.Deps.Data.Modules, and the handler of its own public listener.
-// Telehealth's staff routes and video page ride along with it. PortalModule
-// Requires clientrecord and scheduling, so the client, schedule and
-// appointment-type services they published (Provide) are in w's module
-// context, and the portal takes them from there, as later modules do,
-// rather than building its own. deps is the server's dependencies as
-// cmd/server completed them; the portal uses its field key and the build's
-// settings (with its locks). publicBaseURL is that listener's address as
-// people reach it; links carry it. relay, when not nil, is the video
-// visits' TURN relay.
-//
-// The module registry has no hook for a second listener or for the
-// environment that turns it on (NEWMILL_PORTAL_ADDR), so cmd/server still
-// calls this itself when the portal is on, and the portal's staff routes
-// stay off when it is not.
-func (w *Wired) Portal(pool *pgxpool.Pool, deps *server.Deps, publicBaseURL string, relay *turnrelay.Relay, field *fieldweb.Field, resident *residentweb.Portal) ([]server.ModuleRoute, http.Handler, error) {
-	if w == nil || deps == nil || deps.Settings == nil {
-		return nil, nil, errors.New("portal needs the wired modules")
-	}
-	clients, okC := module.Get[*clientsvc.Service](w.ctx, ServiceClients)
-	sched, okS := module.Get[*schedsvc.Service](w.ctx, ServiceSchedule)
-	catalog, okT := module.Get[*catalogpg.Store](w.ctx, ServiceApptTypes)
-	if !okC || !okS || !okT {
-		return nil, nil, errors.New("portal needs the clientrecord and scheduling modules")
-	}
-	locks := deps.Settings.Locks
-	writer := audit.NewWriter(pgstore.New(pool))
-	clientStore, err := clientpg.New(pool)
-	if err != nil {
-		return nil, nil, errors.New("client store")
-	}
-	store, err := portalpg.New(pool, deps.FieldKey)
-	if err != nil {
-		return nil, nil, errors.New("portal store")
-	}
-	hours, err := availpg.New(pool)
-	if err != nil {
-		return nil, nil, errors.New("opening hours")
-	}
-	appts, err := schedpg.New(pool)
-	if err != nil {
-		return nil, nil, errors.New("appointment store")
-	}
-	finder, err := slots.New(hours, appts)
-	if err != nil {
-		return nil, nil, errors.New("slots")
-	}
-	built, err := portalwire.Build(portalwire.Inputs{
-		Store: store, Clients: clients, ClientStore: clientStore, Writer: writer,
-		Settings:      deps.Settings,
-		PublicBaseURL: publicBaseURL,
-		Openings:      portalwire.Openings{Staff: pgusers.New(pool), Catalog: catalog, Slots: finder},
-		Booker:        portalwire.Booker{Schedule: sched},
-	})
-	if err != nil {
-		return nil, nil, errors.New("portal")
-	}
-	teleRoutes, teleSection, err := Telehealth(pool, appts, publicBaseURL, locks, relay)
-	if err != nil {
-		return nil, nil, errors.New("telehealth")
-	}
-	if err := built.Public.Mount(teleSection); err != nil {
-		return nil, nil, errors.New("telehealth page")
-	}
-	routes := make([]server.ModuleRoute, 0, len(built.Routes))
-	for _, r := range built.Routes {
-		routes = append(routes, server.ModuleRoute{Pattern: r.Pattern, Handler: r.Handler})
-	}
-	for _, r := range teleRoutes {
-		routes = append(routes, server.ModuleRoute{Pattern: r.Pattern, Handler: r.Handler})
-	}
-	if field != nil {
-		if err := built.Public.Mount(field.Section()); err != nil {
-			return nil, nil, errors.New("field pages")
-		}
-	}
-	if resident != nil {
-		if err := built.Public.Mount(resident.Section()); err != nil {
-			return nil, nil, errors.New("resident pages")
-		}
-	}
-	return routes, built.Public, nil
-}
-
-// PortalSampleForm puts the synthetic "SYNTH Sample intake" form in the
-// clinic of a, an admin, through the portal's service (audited), once:
-// running it again changes nothing. Clinical layer (plan v2): intake, moves
-// there; wording left as is.
-func PortalSampleForm(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, a authz.Actor) error {
-	registry := settings.NewRegistry()
-	for _, defs := range ModuleSettings() {
-		if err := registry.Register(defs...); err != nil {
-			return errors.New("module settings")
-		}
-	}
-	store, err := portalpg.New(pool, fieldKey)
-	if err != nil {
-		return errors.New("portal store")
-	}
-	clientStore, err := clientpg.New(pool)
-	if err != nil {
-		return errors.New("client store")
-	}
-	svc, err := portal.NewService(portal.Config{
-		Store: store, BirthDates: portalwire.BirthDates{Clients: clientStore}, Gate: portal.RoleGate{},
-		Writer: audit.NewWriter(pgstore.New(pool)), Settings: &settings.Settings{Registry: registry, Store: pgsettings.New(pool)},
-	})
-	if err != nil {
-		return errors.New("portal service")
-	}
-	if _, err := svc.EnsureForm(ctx, a, portalfixtures.SampleForm(a.TenantID, time.Now())); err != nil {
-		return errors.New("sample form")
-	}
-	return nil
 }
 
 // The scheduling catalog gives a system job each clinician's time zone.

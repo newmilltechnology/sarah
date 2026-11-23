@@ -37,11 +37,11 @@ func FS() (fs.FS, error) {
 		claimmigrations.FS,
 		telemigrations.FS,
 		estmigrations.FS,
-		portalmigrations.FS,
 		propmigrations.FS,
 		stmigrations.FS,
 		taskmigrations.FS,
 		msgmigrations.FS,
 		// A new module adds its own line here.
+		portalmigrations.FS,
 	)
 }

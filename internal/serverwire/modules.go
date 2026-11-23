@@ -456,7 +456,7 @@ func All() []module.Module {
 		ClaimsModule(),
 		TelehealthModule(),
 		EstimatesModule(),
-		PortalModule(),
+		PortalModuleWired(),
 		PropertyModule(),
 		StaffTimeModule(),
 		TasksModule(),
