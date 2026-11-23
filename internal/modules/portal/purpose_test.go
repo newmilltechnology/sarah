@@ -23,7 +23,7 @@ func serveNothing(http.ResponseWriter, *http.Request, portal.Opened) {}
 
 func goodPurpose() portal.Purpose {
 	return portal.Purpose{Key: "synth.thing", Label: "SYNTH thing", Verify: portal.VerifyNone, Shows: phiguard.P0,
-		MakeOp: portal.OpMakeLink, CheckRef: okRef, Serve: serveNothing}
+		Authorize: okRef, CheckRef: okRef, Serve: serveNothing}
 }
 
 func TestPurposeRegisterRefusals(t *testing.T) {
@@ -35,7 +35,7 @@ func TestPurposeRegisterRefusals(t *testing.T) {
 		"two dots":            func(p *portal.Purpose) { p.Key = "synth.a.b" },
 		"nil CheckRef":        func(p *portal.Purpose) { p.CheckRef = nil },
 		"nil Serve":           func(p *portal.Purpose) { p.Serve = nil },
-		"no MakeOp":           func(p *portal.Purpose) { p.MakeOp = "" },
+		"nil Authorize":       func(p *portal.Purpose) { p.Authorize = nil },
 		"lifetime over max":   func(p *portal.Purpose) { p.MaxLifetime = portal.MaxLinkLifetime + time.Second },
 		"lifetime below zero": func(p *portal.Purpose) { p.MaxLifetime = -time.Second },
 		"unknown verifier":    func(p *portal.Purpose) { p.Verify = "sms" },
@@ -128,9 +128,20 @@ func TestMakeLinkFor(t *testing.T) {
 		t.Fatalf("CheckRef failure: %v", err)
 	}
 	other := p
-	other.MakeOp = "synth.op_nobody_has"
+	other.Authorize = func(context.Context, authz.Actor, string, string) error { return portal.ErrForbidden }
 	if _, _, err := e.svc.MakeLinkFor(ctx, e.staff, other, e.client, "", 0); err != portal.ErrForbidden {
-		t.Fatalf("op the gate refuses: %v", err)
+		t.Fatalf("Authorize refusal: %v", err)
+	}
+	// The portal's baseline comes before any Authorize: no MFA, disabled or
+	// no user id is refused even by a purpose that allows everyone.
+	for name, a := range map[string]authz.Actor{
+		"no MFA":   {TenantID: e.tenant, UserID: e.staff.UserID, Role: e.staff.Role},
+		"disabled": {TenantID: e.tenant, UserID: e.staff.UserID, Role: e.staff.Role, MFAVerified: true, Disabled: true},
+		"no user":  {TenantID: e.tenant, Role: e.staff.Role, MFAVerified: true},
+	} {
+		if _, _, err := e.svc.MakeLinkFor(ctx, a, p, e.client, "", 0); err != portal.ErrForbidden {
+			t.Errorf("baseline %s: %v", name, err)
+		}
 	}
 	// Intake's CheckRef: a form of another clinic is refused.
 	if _, _, err := e.svc.MakeLink(ctx, e.staff, e.client, e.otherFm.ID, 0); err != portal.ErrBadRequest {
@@ -217,9 +228,10 @@ func TestCompleteConcurrentOneUse(t *testing.T) {
 	}
 }
 
-// TestRevokeUsesPurposeOp: revoking asks the gate the link's purpose's
-// MakeOp; a purpose the build does not know cannot be revoked.
-func TestRevokeUsesPurposeOp(t *testing.T) {
+// TestRevokeUsesPurposeAuthorize: revoking asks the link's purpose's
+// Authorize (intake's asks the gate OpMakeLink); a purpose the build does
+// not know cannot be revoked.
+func TestRevokeUsesPurposeAuthorize(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	_, l := e.link()
@@ -237,7 +249,8 @@ func TestRevokeUsesPurposeOp(t *testing.T) {
 	if err := e.svc.RevokeLink(ctx, e.staff, other.ID); err != portal.ErrForbidden {
 		t.Fatalf("revoke of an unregistered purpose: %v", err)
 	}
-	list, err := e.svc.LinksFor(ctx, e.staff, e.client, "synth.thing", portal.OpMakeLink)
+	p := goodPurpose()
+	list, err := e.svc.LinksFor(ctx, e.staff, e.client, &p)
 	if err != nil || len(list) != 1 || list[0].Purpose != "synth.thing" {
 		t.Fatalf("LinksFor: %v", err)
 	}

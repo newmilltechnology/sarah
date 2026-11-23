@@ -21,21 +21,37 @@ import (
 func (s *Service) intakeBase() Purpose {
 	return Purpose{
 		Key: PurposeIntake, Label: "Intake form", Verify: VerifyBirthDate, Shows: phiguard.P2,
-		MaxLifetime: MaxLinkLifetime, MakeOp: OpMakeLink, CheckRef: s.checkIntakeRef,
+		MaxLifetime: MaxLinkLifetime, Authorize: s.authorizeIntake, CheckRef: s.checkIntakeRef,
 	}
 }
 
 // IntakePurpose is the intake purpose, portal.intake, with serve as its
 // pages and policy as what they may do: a client confirms their date of
 // birth (portal.birthdate_check) and fills in the clinic's form the link
-// names. It shows P2. Its CheckRef wants the link's ref to be a form of the
-// staff member's clinic; that the client is visible to them is the gate's
-// OpMakeLink rule.
+// names. It shows P2. Its Authorize is the staff gate's OpMakeLink rule
+// (admin and front desk, the client visible to them); its CheckRef wants the
+// link's ref to be a form of the staff member's clinic.
 // Clinical layer (plan v2): intake, moves there; wording left as is.
 func (s *Service) IntakePurpose(serve func(http.ResponseWriter, *http.Request, Opened), policy portalweb.Policy) Purpose {
 	p := s.intakeBase()
 	p.Serve, p.Policy = serve, policy
 	return p
+}
+
+// authorizeIntake is intake's Authorize: the gate's OpMakeLink rule for the
+// client. No gate refuses.
+func (s *Service) authorizeIntake(ctx context.Context, a authz.Actor, subjectID, _ string) error {
+	if s.gate == nil {
+		return ErrForbidden
+	}
+	ok, err := s.gate.Allow(ctx, a, OpMakeLink, subjectID)
+	switch {
+	case err != nil:
+		return ErrInternal
+	case !ok:
+		return ErrForbidden
+	}
+	return nil
 }
 
 // checkIntakeRef is intake's CheckRef: the ref is a form of the actor's
@@ -55,16 +71,47 @@ func (s *Service) checkIntakeRef(ctx context.Context, a authz.Actor, subjectID, 
 	}
 }
 
-// makeOpFor is the staff operation that guards links of purpose key: the
-// registered purpose's MakeOp, or intake's when no registry is given.
-func (s *Service) makeOpFor(key string) (StaffOp, bool) {
+// purposeFor is the purpose of links with key: the registered one, or
+// intake when no registry is given.
+func (s *Service) purposeFor(key string) (Purpose, bool) {
 	if p, ok := s.purposes.Lookup(key); ok {
-		return p.MakeOp, true
+		return p, true
 	}
 	if key == PurposeIntake && s.purposes == nil {
-		return OpMakeLink, true
+		return s.intakeBase(), true
 	}
-	return "", false
+	return Purpose{}, false
+}
+
+// staffBaseline is what the portal asks of every staff actor on a link
+// route before any purpose decides: not disabled, MFA-verified, uuid tenant
+// and user ids.
+func staffBaseline(a authz.Actor) bool {
+	return !a.Disabled && a.MFAVerified && ids.IsUUID(a.TenantID) && ids.IsUUID(a.UserID)
+}
+
+// authorizeLink runs the portal's baseline, then purpose p's Authorize, and
+// audits a refusal or failure under action. It returns nil when the actor
+// may go on.
+func (s *Service) authorizeLink(ctx context.Context, a authz.Actor, p Purpose, subjectID, refID, action, objectID string) error {
+	if !ids.IsUUID(a.TenantID) {
+		return ErrForbidden
+	}
+	deny := func(outcome string, ret error) error {
+		_ = s.record(ctx, event(a.TenantID, a.UserID, action, ObjectLink, objectID, outcome))
+		return ret
+	}
+	if !staffBaseline(a) || p.Authorize == nil {
+		return deny(OutcomeDenied, ErrForbidden)
+	}
+	switch err := p.Authorize(ctx, a, subjectID, refID); err {
+	case nil:
+		return nil
+	case ErrForbidden, ErrMissing, ErrBadRequest:
+		return deny(OutcomeDenied, err)
+	default:
+		return deny(OutcomeError, ErrInternal)
+	}
 }
 
 // MakeLink makes a single-use intake link for clientID to the clinic's form
@@ -78,20 +125,20 @@ func (s *Service) MakeLink(ctx context.Context, a authz.Actor, clientID, formID 
 // MakeLinkFor makes a single-use link of purpose p for subjectID about
 // refID ("" for none) and returns its token, once, with the link. The token
 // is never stored or shown again; a lost token means a new link. Only an
-// actor the gate allows p.MakeOp for the subject makes one, and only for a
-// subject and ref p.CheckRef accepts. A lifetime of zero is the clinic's
-// setting (portal.link_lifetime_days), cut to p's MaxLifetime; a lifetime
-// given may not exceed it. The link copies p's verifier.
+// actor who passes the portal's baseline and p.Authorize makes one, and only
+// for a subject and ref p.CheckRef accepts. A lifetime of zero is the
+// clinic's setting (portal.link_lifetime_days), cut to p's MaxLifetime; a
+// lifetime given may not exceed it. The link copies p's verifier.
 func (s *Service) MakeLinkFor(ctx context.Context, a authz.Actor, p Purpose, subjectID, refID string, lifetime time.Duration) (string, Link, error) {
 	linkID, err := ids.NewUUID()
 	if err != nil {
 		return "", Link{}, ErrInternal
 	}
-	if !ValidPurposeKey(p.Key) || p.MakeOp == "" || p.CheckRef == nil {
+	if !ValidPurposeKey(p.Key) || p.Authorize == nil || p.CheckRef == nil {
 		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditLinkMade, ObjectLink, linkID, OutcomeDenied))
 		return "", Link{}, ErrBadRequest
 	}
-	if err := s.gateStaff(ctx, a, p.MakeOp, subjectID, AuditLinkMade, ObjectLink, linkID); err != nil {
+	if err := s.authorizeLink(ctx, a, p, subjectID, refID, AuditLinkMade, linkID); err != nil {
 		return "", Link{}, err
 	}
 	deny := func(outcome string, ret error) (string, Link, error) {
@@ -379,8 +426,10 @@ func (s *Service) SubmitOn(ctx context.Context, l Link, answers Answers, complet
 	}
 }
 
-// RevokeLink revokes the clinic's link linkID. Only an actor the gate allows
-// the link's purpose's MakeOp for its subject revokes it.
+// RevokeLink revokes the clinic's link linkID. Only an actor who passes the
+// portal's baseline and the link's purpose's Authorize for its subject and
+// ref revokes it; a link whose purpose this build does not register cannot
+// be revoked.
 func (s *Service) RevokeLink(ctx context.Context, a authz.Actor, linkID string) error {
 	if !ids.IsUUID(a.TenantID) {
 		return ErrForbidden
@@ -393,12 +442,12 @@ func (s *Service) RevokeLink(ctx context.Context, a authz.Actor, linkID string) 
 	if err != nil {
 		return ErrInternal
 	}
-	op, ok := s.makeOpFor(l.Purpose)
+	p, ok := s.purposeFor(l.Purpose)
 	if !ok {
 		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditLinkRevoked, ObjectLink, l.ID, OutcomeDenied))
 		return ErrForbidden
 	}
-	if err := s.gateStaff(ctx, a, op, l.SubjectID, AuditLinkRevoked, ObjectLink, l.ID); err != nil {
+	if err := s.authorizeLink(ctx, a, p, l.SubjectID, l.RefID, AuditLinkRevoked, l.ID); err != nil {
 		return err
 	}
 	if err := s.record(ctx, event(a.TenantID, a.UserID, AuditLinkRevoked, ObjectLink, l.ID, OutcomeAllowed)); err != nil {
@@ -440,21 +489,31 @@ type LinkStatus struct {
 // first, to an actor the gate allows OpRevokeLink for that client. The list
 // is audited.
 func (s *Service) Links(ctx context.Context, a authz.Actor, clientID string) ([]LinkStatus, error) {
-	return s.LinksFor(ctx, a, clientID, "", OpRevokeLink)
+	return s.LinksFor(ctx, a, clientID, nil)
 }
 
-// LinksFor lists the clinic's links for subjectID, oldest first, of
-// purpose only (every purpose when empty), status only, to an actor the
-// gate allows op for that subject. The list is audited.
-func (s *Service) LinksFor(ctx context.Context, a authz.Actor, subjectID, purpose string, op StaffOp) ([]LinkStatus, error) {
+// LinksFor lists the clinic's links for subjectID, oldest first, status
+// only. With p nil it lists every purpose, to an actor the gate allows
+// OpRevokeLink for that subject; with p, only p's links, to an actor who
+// passes the portal's baseline and p.Authorize (refID ""). The list is
+// audited.
+func (s *Service) LinksFor(ctx context.Context, a authz.Actor, subjectID string, p *Purpose) ([]LinkStatus, error) {
 	if !ids.IsUUID(a.TenantID) {
 		return nil, ErrForbidden
 	}
-	if !ids.IsUUID(subjectID) || (purpose != "" && !ValidPurposeKey(purpose)) || op == "" {
+	if !ids.IsUUID(subjectID) || (p != nil && !ValidPurposeKey(p.Key)) {
 		return nil, ErrBadRequest
 	}
-	if err := s.gateStaff(ctx, a, op, subjectID, AuditLinkList, ObjectLink, ""); err != nil {
-		return nil, err
+	purpose := ""
+	if p == nil {
+		if err := s.gateStaff(ctx, a, OpRevokeLink, subjectID, AuditLinkList, ObjectLink, ""); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := s.authorizeLink(ctx, a, *p, subjectID, "", AuditLinkList, ""); err != nil {
+			return nil, err
+		}
+		purpose = p.Key
 	}
 	links, err := s.store.LinksForSubject(ctx, a.TenantID, subjectID)
 	if err != nil {

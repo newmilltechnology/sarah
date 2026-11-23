@@ -65,9 +65,9 @@ func registerNotice(t *testing.T, ps *portal.Purposes, seen *noticeSeen, writeEr
 	t.Helper()
 	err := ps.Register(portal.Purpose{
 		Key: "synth.notice", Label: "SYNTH notice", Verify: portal.VerifyNone, Shows: phiguard.P0,
-		MakeOp:   portal.OpMakeLink,
-		CheckRef: func(context.Context, authz.Actor, string, string) error { return nil },
-		Policy:   portalweb.Policy{ScriptSelf: true},
+		Authorize: func(context.Context, authz.Actor, string, string) error { return nil },
+		CheckRef:  func(context.Context, authz.Actor, string, string) error { return nil },
+		Policy:    portalweb.Policy{ScriptSelf: true},
 		Serve: func(w http.ResponseWriter, r *http.Request, o portal.Opened) {
 			seen.session = o.Session
 			if r.Method == http.MethodPost {

@@ -309,7 +309,8 @@ type purposeLinkJSON struct {
 }
 
 // purposeLinkMake makes a link of any registered purpose, gated by the
-// purpose's MakeOp and its CheckRef. A purpose this build does not register
+// portal's baseline, the purpose's Authorize and its CheckRef. A purpose this
+// build does not register
 // is 400.
 func (a *api) purposeLinkMake(w http.ResponseWriter, r *http.Request, actor authz.Actor) {
 	var in purposeLinkBody
@@ -356,23 +357,23 @@ type subjectLinkJSON struct {
 }
 
 // subjectLinksList lists a subject's links, status only, of one purpose
-// (?purpose=, gated by its MakeOp) or of every purpose (gated as the
+// (?purpose=, gated by its Authorize) or of every purpose (gated as the
 // intake list always was, OpRevokeLink).
 func (a *api) subjectLinksList(w http.ResponseWriter, r *http.Request, actor authz.Actor) {
 	subjectID, ok := pathID(w, r)
 	if !ok {
 		return
 	}
-	key, op := r.URL.Query().Get("purpose"), portal.OpRevokeLink
-	if key != "" {
+	var purpose *portal.Purpose
+	if key := r.URL.Query().Get("purpose"); key != "" {
 		p, ok := a.purposes.Lookup(key)
 		if !ok {
 			writeError(w, http.StatusBadRequest, phiguard.ErrInvalid)
 			return
 		}
-		op = p.MakeOp
+		purpose = &p
 	}
-	list, err := a.svc.LinksFor(r.Context(), actor, subjectID, key, op)
+	list, err := a.svc.LinksFor(r.Context(), actor, subjectID, purpose)
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -543,13 +544,16 @@ func (a *api) linksList(w http.ResponseWriter, r *http.Request, actor authz.Acto
 		return
 	}
 	// The client's intake links, gated as they always were.
-	list, err := a.svc.LinksFor(r.Context(), actor, clientID, portal.PurposeIntake, portal.OpRevokeLink)
+	list, err := a.svc.LinksFor(r.Context(), actor, clientID, nil)
 	if err != nil {
 		writeServiceError(w, err)
 		return
 	}
 	out := make([]linkStatusJSON, 0, len(list))
 	for _, l := range list {
+		if l.Purpose != portal.PurposeIntake {
+			continue
+		}
 		out = append(out, linkStatusJSON{LinkID: l.ID, ClientID: l.SubjectID, FormID: l.RefID, CreatedAt: l.CreatedAt,
 			ExpiresAt: l.ExpiresAt, State: openState(l.State)})
 	}

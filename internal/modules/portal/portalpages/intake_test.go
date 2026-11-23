@@ -57,7 +57,7 @@ func newHarness(t *testing.T) *harness {
 	}
 	h := &harness{t: t, store: store, prefix: IntakePrefix, set: &settings.Settings{Registry: reg, Store: settings.NewMemoryStore()},
 		tenant: portalfixtures.NewID(), client: portalfixtures.NewID(), birth: time.Date(1988, 7, 3, 0, 0, 0, 0, time.UTC)}
-	h.staff = authz.Actor{TenantID: h.tenant, UserID: portalfixtures.NewID(), Role: authz.RoleAdmin}
+	h.staff = authz.Actor{TenantID: h.tenant, UserID: portalfixtures.NewID(), Role: authz.RoleAdmin, MFAVerified: true}
 	h.setting(portal.SettingEnabled, "true")
 	h.svc, err = portal.NewService(portal.Config{Store: store, BirthDates: portalfixtures.BirthDates{h.client: h.birth},
 		Gate: allowGate{}, Writer: audit.NewWriter(audit.NewMemoryStore()), Settings: h.set})

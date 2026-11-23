@@ -46,13 +46,17 @@ type Purpose struct {
 	// MaxLifetime is the longest a link of this purpose may live; zero is
 	// MaxLinkLifetime, the most any link may.
 	MaxLifetime time.Duration
-	// MakeOp is the staff operation the portal's gate is asked about, for
-	// the link's subject, before a link is made, listed or revoked.
-	MakeOp StaffOp
-	// CheckRef checks the subject and ref of a new link as the staff member
-	// making it, inside their tenant. It returns nil, or ErrBadRequest,
-	// ErrMissing or ErrForbidden; any other error refuses the link as
-	// internal.
+	// Authorize is the purpose's own decision on who may make, list (with
+	// this purpose) and revoke its links for subjectID: roles, visibility,
+	// care team, whatever its module holds. refID is "" when listing. The
+	// portal asks it only after its own baseline (an actor not disabled,
+	// MFA-verified, with uuid tenant and user ids). It returns nil to allow,
+	// or ErrForbidden, ErrMissing or ErrBadRequest to refuse; any other
+	// error refuses as internal.
+	Authorize func(ctx context.Context, a authz.Actor, subjectID, refID string) error
+	// CheckRef checks that the ref of a new link exists in the staff
+	// member's tenant (and that subject and ref go together), after
+	// Authorize allowed. Same returns as Authorize.
 	CheckRef func(ctx context.Context, a authz.Actor, subjectID, refID string) error
 	// Policy is what the purpose's pages may do in the browser. Its rate,
 	// when set, is counted per purpose on top of the link pages' own.
@@ -99,7 +103,7 @@ type Purposes struct {
 func NewPurposes() *Purposes { return &Purposes{byKey: map[string]Purpose{}} }
 
 // Register adds p. It refuses a malformed key, a key already registered, a
-// nil CheckRef or Serve, an empty MakeOp, a lifetime below zero or above
+// nil Authorize, CheckRef or Serve, a lifetime below zero or above
 // MaxLinkLifetime, an unknown verifier, a purpose that shows P1 or above
 // with VerifyNone, and anything once the registry is frozen.
 func (ps *Purposes) Register(p Purpose) error {
@@ -107,7 +111,7 @@ func (ps *Purposes) Register(p Purpose) error {
 		return ErrPurposeInvalid
 	}
 	switch {
-	case !ValidPurposeKey(p.Key), p.CheckRef == nil, p.Serve == nil, p.MakeOp == "",
+	case !ValidPurposeKey(p.Key), p.Authorize == nil, p.CheckRef == nil, p.Serve == nil,
 		p.MaxLifetime < 0, p.MaxLifetime > MaxLinkLifetime, !ValidVerify(p.Verify),
 		p.Shows < phiguard.P0 || p.Shows > phiguard.P3,
 		p.Shows >= phiguard.P1 && p.Verify == VerifyNone:

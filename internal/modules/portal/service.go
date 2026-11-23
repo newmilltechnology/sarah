@@ -94,7 +94,7 @@ type Config struct {
 	// confirmation.
 	Booker Booker
 	// Purposes is the build's link purposes, for revoking a link by its
-	// purpose's MakeOp; nil knows intake only.
+	// purpose; nil knows intake only.
 	Purposes *Purposes
 }
 

@@ -3,9 +3,15 @@ package portalwire
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/modules/portal"
@@ -22,7 +28,7 @@ func (w *world) makePurposeLink(a authz.Actor, body map[string]any) (int, map[st
 }
 
 // TestGenericLinksByRole: POST /v1/portal/links for intake is gated as the
-// intake route always was (the purpose's MakeOp: admin and front desk, the
+// intake route always was (intake's Authorize: admin and front desk, the
 // client visible), answers the generic shape with a /portal/l/ path, and
 // the subject's list shows it, status only.
 func TestGenericLinksByRole(t *testing.T) {
@@ -90,7 +96,7 @@ func TestGenericLinkRefusals(t *testing.T) {
 	}
 }
 
-// TestRevokeByPurposeOp: revoking goes by the link's purpose's MakeOp.
+// TestRevokeByPurposeOp: revoking goes by the link's purpose's Authorize.
 func TestRevokeByPurposeOp(t *testing.T) {
 	w := newWorld(t)
 	_, out := w.makePurposeLink(w.desk, map[string]any{"purpose": portal.PurposeIntake, "subject_id": w.client, "ref_id": w.formID})
@@ -121,7 +127,7 @@ func TestLinksWhileListenerOff(t *testing.T) {
 	if code != 201 || !strings.HasPrefix(out["url"].(string), "https://127.0.0.1:8555/portal/intake/") {
 		t.Fatalf("make once on: %d %v", code, out)
 	}
-	if links, _ := w.built.Service.LinksFor(context.Background(), w.desk, w.client, "", portal.OpRevokeLink); len(links) != 1 {
+	if links, _ := w.built.Service.LinksFor(context.Background(), w.desk, w.client, nil); len(links) != 1 {
 		t.Fatal("link not stored")
 	}
 }
@@ -131,10 +137,139 @@ func TestLinksWhileListenerOff(t *testing.T) {
 func TestBuildRegistersIntake(t *testing.T) {
 	w := newWorld(t)
 	p, ok := w.built.Purposes.Lookup(portal.PurposeIntake)
-	if !ok || p.Verify != portal.VerifyBirthDate || p.Shows != phiguard.P2 || p.MakeOp != portal.OpMakeLink {
+	if !ok || p.Verify != portal.VerifyBirthDate || p.Shows != phiguard.P2 || p.Authorize == nil || p.CheckRef == nil {
 		t.Fatal("intake purpose")
 	}
 	if w.built.Purposes.Frozen() {
 		t.Fatal("frozen by Build")
+	}
+}
+
+// synthRole is a role no core rule knows: only the test purpose's
+// Authorize gives it anything.
+const synthRole authz.Role = "synth_courier"
+
+// registerCourier registers synth.courier, a P0 purpose with no verifier
+// whose Authorize allows synthRole alone and whose page completes the link.
+func registerCourier(t *testing.T, w *world) {
+	t.Helper()
+	err := w.built.Purposes.Register(portal.Purpose{
+		Key: "synth.courier", Label: "SYNTH courier", Verify: portal.VerifyNone, Shows: phiguard.P0,
+		Authorize: func(_ context.Context, a authz.Actor, subjectID, _ string) error {
+			if a.Role != synthRole {
+				return portal.ErrForbidden
+			}
+			return nil
+		},
+		CheckRef: func(context.Context, authz.Actor, string, string) error { return nil },
+		Serve: func(rw http.ResponseWriter, r *http.Request, o portal.Opened) {
+			if r.Method == http.MethodPost {
+				if err := o.Complete(r.Context(), func(pgx.Tx) error { return nil }); err != nil {
+					http.Error(rw, "SYNTH not done", http.StatusConflict)
+					return
+				}
+				_, _ = rw.Write([]byte("SYNTH delivered"))
+				return
+			}
+			_, _ = rw.Write([]byte("SYNTH courier page"))
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestPurposeAuthorizeEndToEnd: a purpose whose Authorize allows only a
+// made-up role: that role makes, lists and revokes its links over the
+// staff API and a link opens and completes on the public pages; every core
+// role, admin included, is refused with 403.
+func TestPurposeAuthorizeEndToEnd(t *testing.T) {
+	w := newWorld(t)
+	registerCourier(t, w)
+	w.built.Purposes.Freeze()
+	courier := authz.Actor{TenantID: w.tenant, UserID: portalfixtures.NewID(), Role: synthRole, MFAVerified: true}
+	body := map[string]any{"purpose": "synth.courier", "subject_id": w.client}
+
+	for name, a := range map[string]authz.Actor{"admin": w.admin, "front desk": w.desk, "clinician": w.onTeam} {
+		if code, _ := w.makePurposeLink(a, body); code != http.StatusForbidden {
+			t.Errorf("%s makes a courier link: %d", name, code)
+		}
+	}
+	noMFA := courier
+	noMFA.MFAVerified = false
+	if code, _ := w.makePurposeLink(noMFA, body); code != http.StatusForbidden {
+		t.Fatalf("courier without MFA: %d", code)
+	}
+	code, out := w.makePurposeLink(courier, body)
+	if code != http.StatusCreated {
+		t.Fatalf("courier makes a link: %d", code)
+	}
+	listPath := "/v1/portal/subjects/" + w.client + "/links?purpose=synth.courier"
+	status(t, w.call(courier, http.MethodGet, listPath, nil), 200, "courier lists")
+	status(t, w.call(w.admin, http.MethodGet, listPath, nil), 403, "admin lists courier links")
+
+	// The link opens on the public pages with no verifier and completes once.
+	srv := httptest.NewTLSServer(w.built.Public)
+	t.Cleanup(srv.Close)
+	jar, _ := cookiejar.New(nil)
+	c := *srv.Client()
+	c.Jar = jar
+	page := srv.URL + out["path"].(string)
+	res, err := c.Get(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || string(got) != "SYNTH courier page" {
+		t.Fatalf("courier page: %d", res.StatusCode)
+	}
+	u, _ := url.Parse(srv.URL + "/portal/")
+	csrf := ""
+	for _, ck := range jar.Cookies(u) {
+		if ck.Name == "portal_csrf" {
+			csrf = ck.Value
+		}
+	}
+	res, err = c.PostForm(page, url.Values{"csrf": {csrf}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ = io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || string(got) != "SYNTH delivered" {
+		t.Fatalf("courier complete: %d", res.StatusCode)
+	}
+
+	// Revoke: the admin is refused, the courier may.
+	_, out2 := w.makePurposeLink(courier, body)
+	id, _ := out2["link_id"].(string)
+	status(t, w.call(w.admin, http.MethodPost, "/v1/portal/links/"+id+"/revoke", nil), 403, "admin revokes a courier link")
+	status(t, w.call(courier, http.MethodPost, "/v1/portal/links/"+id+"/revoke", nil), 204, "courier revokes")
+	rec := w.call(courier, http.MethodGet, listPath, nil)
+	if !strings.Contains(rec.Body.String(), `"state":"used"`) || !strings.Contains(rec.Body.String(), `"state":"revoked"`) {
+		t.Fatalf("courier list: %s", rec.Body.String())
+	}
+}
+
+// TestRefusingAuthorizeIs403: an Authorize that refuses everyone gives 403
+// on make, list and revoke, and no link is made.
+func TestRefusingAuthorizeIs403(t *testing.T) {
+	w := newWorld(t)
+	err := w.built.Purposes.Register(portal.Purpose{
+		Key: "synth.never", Label: "SYNTH never", Verify: portal.VerifyNone, Shows: phiguard.P0,
+		Authorize: func(context.Context, authz.Actor, string, string) error { return portal.ErrForbidden },
+		CheckRef:  func(context.Context, authz.Actor, string, string) error { return nil },
+		Serve:     func(http.ResponseWriter, *http.Request, portal.Opened) {},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := w.makePurposeLink(w.admin, map[string]any{"purpose": "synth.never", "subject_id": w.client}); code != http.StatusForbidden {
+		t.Fatalf("make: %d", code)
+	}
+	status(t, w.call(w.admin, http.MethodGet, "/v1/portal/subjects/"+w.client+"/links?purpose=synth.never", nil), 403, "list")
+	if links, _ := w.built.Service.LinksFor(context.Background(), w.admin, w.client, nil); len(links) != 0 {
+		t.Fatal("a refused link was made")
 	}
 }
