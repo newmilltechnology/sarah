@@ -237,38 +237,38 @@ func (c *Client) SelfPay(ctx context.Context, clientID string) (selfPay, set boo
 		SelfPay bool `json:"self_pay"`
 		Set     bool `json:"set"`
 	}
-	err = c.estCall(ctx, http.MethodGet, "/v1/clients/"+url.PathEscape(clientID)+"/self-pay", nil, &out)
+	err = c.estCall(ctx, http.MethodGet, "/v1/customers/"+url.PathEscape(clientID)+"/self-pay", nil, &out)
 	return out.SelfPay, out.Set, err
 }
 
 // SetSelfPay records whether a client pays for themself.
 func (c *Client) SetSelfPay(ctx context.Context, clientID string, selfPay bool) error {
-	return c.estCall(ctx, http.MethodPost, "/v1/clients/"+url.PathEscape(clientID)+"/self-pay",
+	return c.estCall(ctx, http.MethodPost, "/v1/customers/"+url.PathEscape(clientID)+"/self-pay",
 		map[string]bool{"self_pay": selfPay}, nil)
 }
 
 // Estimates lists a client's estimates, newest first.
 func (c *Client) Estimates(ctx context.Context, clientID string) ([]Estimate, error) {
 	var out []Estimate
-	return out, c.estCall(ctx, http.MethodGet, "/v1/clients/"+url.PathEscape(clientID)+"/estimates", nil, &out)
+	return out, c.estCall(ctx, http.MethodGet, "/v1/customers/"+url.PathEscape(clientID)+"/estimates", nil, &out)
 }
 
 // IssueEstimate issues an estimate for a client.
 func (c *Client) IssueEstimate(ctx context.Context, clientID string, in NewEstimate) (Estimate, error) {
 	var out Estimate
-	return out, c.estCall(ctx, http.MethodPost, "/v1/clients/"+url.PathEscape(clientID)+"/estimates", in, &out)
+	return out, c.estCall(ctx, http.MethodPost, "/v1/customers/"+url.PathEscape(clientID)+"/estimates", in, &out)
 }
 
 // Superbills lists a client's superbills, newest first.
 func (c *Client) Superbills(ctx context.Context, clientID string) ([]Superbill, error) {
 	var out []Superbill
-	return out, c.estCall(ctx, http.MethodGet, "/v1/clients/"+url.PathEscape(clientID)+"/superbills", nil, &out)
+	return out, c.estCall(ctx, http.MethodGet, "/v1/customers/"+url.PathEscape(clientID)+"/superbills", nil, &out)
 }
 
 // IssueSuperbill issues a superbill for a client.
 func (c *Client) IssueSuperbill(ctx context.Context, clientID string, in NewSuperbill) (Superbill, error) {
 	var out Superbill
-	return out, c.estCall(ctx, http.MethodPost, "/v1/clients/"+url.PathEscape(clientID)+"/superbills", in, &out)
+	return out, c.estCall(ctx, http.MethodPost, "/v1/customers/"+url.PathEscape(clientID)+"/superbills", in, &out)
 }
 
 // EstimatesDue lists the self-pay bookings that still need an estimate.

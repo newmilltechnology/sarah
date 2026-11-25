@@ -227,8 +227,8 @@ func TestIssueGFEAndPage(t *testing.T) {
 	r := newRig(t)
 	r.setUpBilling(t)
 	// Off the care team.
-	want(t, r.do(t, authz.RoleClinician, clinOffID, "POST", "/v1/clients/"+clientRef+"/estimates", gfeBody()), http.StatusForbidden)
-	rec := r.do(t, authz.RoleClinician, clinOnID, "POST", "/v1/clients/"+clientRef+"/estimates", gfeBody())
+	want(t, r.do(t, authz.RoleClinician, clinOffID, "POST", "/v1/customers/"+clientRef+"/estimates", gfeBody()), http.StatusForbidden)
+	rec := r.do(t, authz.RoleClinician, clinOnID, "POST", "/v1/customers/"+clientRef+"/estimates", gfeBody())
 	want(t, rec, http.StatusCreated)
 	var g gfeJSON
 	if err := json.Unmarshal(rec.Body.Bytes(), &g); err != nil || g.ID == "" || g.Status != "issued" || g.TotalCents != 17_000 {
@@ -243,7 +243,7 @@ func TestIssueGFEAndPage(t *testing.T) {
 	if csp := rec.Header().Get("Content-Security-Policy"); !strings.HasPrefix(csp, "default-src 'none'") {
 		t.Fatalf("csp %q", csp)
 	}
-	rec = r.do(t, authz.RoleAdmin, adminID, "GET", "/v1/clients/"+clientRef+"/estimates", nil)
+	rec = r.do(t, authz.RoleAdmin, adminID, "GET", "/v1/customers/"+clientRef+"/estimates", nil)
 	want(t, rec, http.StatusOK)
 	var list []gfeJSON
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || len(list) != 1 {
@@ -255,7 +255,7 @@ func TestIssueGFEAndPage(t *testing.T) {
 
 func TestIssueGFEReasons(t *testing.T) {
 	r := newRig(t)
-	rec := r.do(t, authz.RoleAdmin, adminID, "POST", "/v1/clients/"+clientRef+"/estimates", gfeBody())
+	rec := r.do(t, authz.RoleAdmin, adminID, "POST", "/v1/customers/"+clientRef+"/estimates", gfeBody())
 	want(t, rec, http.StatusBadRequest)
 	if !strings.Contains(rec.Body.String(), "clinician_billing_missing") {
 		t.Fatalf("reason: %s", rec.Body.String())
@@ -263,14 +263,14 @@ func TestIssueGFEReasons(t *testing.T) {
 	r.setUpBilling(t)
 	b := gfeBody()
 	b.Delivery = "pigeon"
-	rec = r.do(t, authz.RoleAdmin, adminID, "POST", "/v1/clients/"+clientRef+"/estimates", b)
+	rec = r.do(t, authz.RoleAdmin, adminID, "POST", "/v1/customers/"+clientRef+"/estimates", b)
 	want(t, rec, http.StatusBadRequest)
 	if !strings.Contains(rec.Body.String(), `"delivery"`) {
 		t.Fatalf("reason: %s", rec.Body.String())
 	}
 	b = gfeBody()
 	b.Lines[0].DateOfService = "12/01/2026"
-	want(t, r.do(t, authz.RoleAdmin, adminID, "POST", "/v1/clients/"+clientRef+"/estimates", b), http.StatusBadRequest)
+	want(t, r.do(t, authz.RoleAdmin, adminID, "POST", "/v1/customers/"+clientRef+"/estimates", b), http.StatusBadRequest)
 }
 
 func TestSuperbill(t *testing.T) {
@@ -280,8 +280,8 @@ func TestSuperbill(t *testing.T) {
 		Lines: []lineJSON{{RenderingClinicianID: clinOnID, AppointmentRef: apptID, DateOfService: "2026-11-03",
 			Code: "90837", Label: "SYNTH Individual therapy", Units: 1, ChargeCents: 17_000, PlaceOfService: "11",
 			DiagPointers: []int{1}, PaidCents: 17_000}}}
-	want(t, r.do(t, authz.RoleFrontDesk, deskID, "POST", "/v1/clients/"+clientRef+"/superbills", body), http.StatusForbidden)
-	rec := r.do(t, authz.RoleClinician, clinOnID, "POST", "/v1/clients/"+clientRef+"/superbills", body)
+	want(t, r.do(t, authz.RoleFrontDesk, deskID, "POST", "/v1/customers/"+clientRef+"/superbills", body), http.StatusForbidden)
+	rec := r.do(t, authz.RoleClinician, clinOnID, "POST", "/v1/customers/"+clientRef+"/superbills", body)
 	want(t, rec, http.StatusCreated)
 	var sb sbJSON
 	if err := json.Unmarshal(rec.Body.Bytes(), &sb); err != nil || sb.ID == "" || sb.TotalPaidCents != 17_000 {
@@ -295,7 +295,7 @@ func TestSuperbill(t *testing.T) {
 func TestSelfPayAndDue(t *testing.T) {
 	r := newRig(t)
 	r.setUpBilling(t)
-	rec := r.do(t, authz.RoleFrontDesk, deskID, "GET", "/v1/clients/"+clientRef+"/self-pay", nil)
+	rec := r.do(t, authz.RoleFrontDesk, deskID, "GET", "/v1/customers/"+clientRef+"/self-pay", nil)
 	want(t, rec, http.StatusOK)
 	if !strings.Contains(rec.Body.String(), `"self_pay":true`) || !strings.Contains(rec.Body.String(), `"set":false`) {
 		t.Fatalf("unset self-pay: %s", rec.Body.String())
@@ -307,14 +307,14 @@ func TestSelfPayAndDue(t *testing.T) {
 		t.Fatalf("due %s %v", rec.Body.String(), err)
 	}
 	// An estimate covering the date clears it.
-	want(t, r.do(t, authz.RoleAdmin, adminID, "POST", "/v1/clients/"+clientRef+"/estimates", gfeBody()), http.StatusCreated)
+	want(t, r.do(t, authz.RoleAdmin, adminID, "POST", "/v1/customers/"+clientRef+"/estimates", gfeBody()), http.StatusCreated)
 	rec = r.do(t, authz.RoleFrontDesk, deskID, "GET", "/v1/estimates/due", nil)
 	if strings.TrimSpace(rec.Body.String()) != "[]" {
 		t.Fatalf("still due: %s", rec.Body.String())
 	}
 	// Insured clients need none.
-	want(t, r.do(t, authz.RoleFrontDesk, deskID, "POST", "/v1/clients/"+clientRef+"/self-pay", selfPayJSON{SelfPay: false}), http.StatusNoContent)
-	rec = r.do(t, authz.RoleFrontDesk, deskID, "GET", "/v1/clients/"+clientRef+"/self-pay", nil)
+	want(t, r.do(t, authz.RoleFrontDesk, deskID, "POST", "/v1/customers/"+clientRef+"/self-pay", selfPayJSON{SelfPay: false}), http.StatusNoContent)
+	rec = r.do(t, authz.RoleFrontDesk, deskID, "GET", "/v1/customers/"+clientRef+"/self-pay", nil)
 	if !strings.Contains(rec.Body.String(), `"self_pay":false`) {
 		t.Fatalf("self-pay: %s", rec.Body.String())
 	}
@@ -345,7 +345,7 @@ func TestClaimsCoverage(t *testing.T) {
 	r := newRig(t)
 	r.setUpBilling(t)
 	selfPay := func() string {
-		return r.do(t, authz.RoleFrontDesk, deskID, "GET", "/v1/clients/"+clientRef+"/self-pay", nil).Body.String()
+		return r.do(t, authz.RoleFrontDesk, deskID, "GET", "/v1/customers/"+clientRef+"/self-pay", nil).Body.String()
 	}
 	dueCount := func() int {
 		var items []dueJSON
@@ -361,7 +361,7 @@ func TestClaimsCoverage(t *testing.T) {
 		t.Fatalf("due with claims filed: %d", n)
 	}
 	// What staff save wins over the Claims module's answer.
-	want(t, r.do(t, authz.RoleFrontDesk, deskID, "POST", "/v1/clients/"+clientRef+"/self-pay", selfPayJSON{SelfPay: true}), http.StatusNoContent)
+	want(t, r.do(t, authz.RoleFrontDesk, deskID, "POST", "/v1/customers/"+clientRef+"/self-pay", selfPayJSON{SelfPay: true}), http.StatusNoContent)
 	if b := selfPay(); !strings.Contains(b, `"self_pay":true`) || strings.Contains(b, "claims_filed") {
 		t.Fatalf("saved: %s", b)
 	}
@@ -373,7 +373,7 @@ func TestClaimsCoverage(t *testing.T) {
 func TestClaimsCoverageRefusedCountsAsSelfPay(t *testing.T) {
 	r := newRig(t)
 	r.cov.refused = true
-	b := r.do(t, authz.RoleFrontDesk, deskID, "GET", "/v1/clients/"+clientRef+"/self-pay", nil).Body.String()
+	b := r.do(t, authz.RoleFrontDesk, deskID, "GET", "/v1/customers/"+clientRef+"/self-pay", nil).Body.String()
 	if !strings.Contains(b, `"self_pay":true`) {
 		t.Fatalf("refused: %s", b)
 	}

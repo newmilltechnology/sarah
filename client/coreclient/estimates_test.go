@@ -20,7 +20,7 @@ func estimatesServer(token string) http.Handler {
 			return
 		}
 		switch r.Method + " " + r.URL.Path {
-		case "POST /v1/clients/c1/estimates":
+		case "POST /v1/customers/c1/estimates":
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = w.Write([]byte(`{"error":"invalid","reason":"delivery"}`))
 		case "GET /v1/estimates/due":
