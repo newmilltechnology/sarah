@@ -106,7 +106,7 @@ var livePages = map[string]string{
 <table>
   <thead><tr><th>Name</th><th>Date of birth</th><th>Status</th></tr></thead>
   <tbody>
-  {{range .Data.Clients}}<tr><td class="name"><a href="/clients/{{.ID}}">{{.FullName}}</a></td><td>{{.DateOfBirth}}</td><td><span class="pill {{.Status}}">{{.Status}}</span></td></tr>
+  {{range .Data.Clients}}<tr><td class="name"><a href="/clients/{{.ID}}">{{.FullName}}</a></td><td>{{.DateOfBirth}}</td><td><span class="pill {{.Status}}">{{statusLabel .Status}}</span></td></tr>
   {{else}}<tr><td colspan="3" class="empty">No clients you may see.</td></tr>{{end}}
   </tbody>
 </table>{{end}}`,
@@ -122,7 +122,7 @@ var livePages = map[string]string{
 	"chart": `{{define "content"}}{{$c := .Data.Client}}{{$d := .Data}}
 <div class="crumbs"><a href="/">Clients</a> / {{$c.LegalName}}</div>
 <header class="client-head">
-  <h1>{{$c.LegalName}}<span class="pill {{$c.Status}}">{{$c.Status}}</span></h1>
+  <h1>{{$c.LegalName}}<span class="pill {{$c.Status}}">{{statusLabel $c.Status}}</span></h1>
   <p class="facts">{{if $c.PreferredName}}Goes by {{$c.PreferredName}}{{end}}{{if $c.Pronouns}} · {{$c.Pronouns}}{{end}}{{if $c.DateOfBirth}} · born {{$c.DateOfBirth}}{{end}}{{if $c.Phone}} · {{$c.Phone}}{{end}}</p>
 </header>
 <div class="chart">
@@ -181,7 +181,7 @@ var livePages = map[string]string{
     {{if $d.IsAdmin}}<section class="panel">
       <h2>Status</h2>
       <form class="stack" method="post" action="/clients/{{$c.ID}}/status">
-        <select name="status">{{range $s := statuses}}<option value="{{$s}}"{{if eq $s $c.Status}} selected{{end}}>{{$s}}</option>{{end}}</select>
+        <select name="status">{{range $s := statuses}}<option value="{{$s}}"{{if eq $s $c.Status}} selected{{end}}>{{statusLabel $s}}</option>{{end}}</select>
         <button type="submit">Set status</button>
       </form>
     </section>{{end}}

@@ -89,7 +89,7 @@ func TestManifestEvents(t *testing.T) {
 	want := []string{
 		"customer.created",
 		"customer.updated",
-		custapi.EventCustomerDischarged,
+		custapi.EventCustomerInactivated,
 		custapi.EventCustomerArchived,
 		custapi.EventCustomerReactivated,
 	}

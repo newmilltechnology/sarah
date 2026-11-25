@@ -70,3 +70,17 @@ func TestAssemblies(t *testing.T) {
 func testJobs(deps server.Deps) []server.Job {
 	return (&Wired{ctx: &module.Context{}, mods: All()}).Jobs(deps)
 }
+
+// A build carrying both industry layers is refused; one layer, or none, is
+// not. (All still carries both: see CheckLayers.)
+func TestCheckLayers(t *testing.T) {
+	clinical, property := module.Module{Name: "clinical"}, module.Module{Name: "property"}
+	if err := CheckLayers([]module.Module{CustomersModule(), clinical, property}); err != ErrLayersClash {
+		t.Errorf("both layers = %v, want ErrLayersClash", err)
+	}
+	for _, mods := range [][]module.Module{{clinical}, {property}, nil} {
+		if err := CheckLayers(mods); err != nil {
+			t.Errorf("CheckLayers(%v) = %v", mods, err)
+		}
+	}
+}

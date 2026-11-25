@@ -111,17 +111,11 @@ func (s *Service) ListSummaries(ctx context.Context, tenantID string, actor auth
 	for _, c := range clients {
 		obj := authz.Object{TenantID: tenantID, Type: auditObjectType, ID: c.ID, ClientRef: c.ID}
 		d := policy.Decide(actor, authz.ActionRead, obj, phiguard.P1)
-		onTeam := policy.CareTeam != nil && policy.CareTeam.OnCareTeam(tenantID, actor.UserID, c.ID)
-		if !d.Allowed || !custperm.Allowed(actor.Role, onTeam, custperm.GroupContact, custperm.ActionRead) {
+		if !d.Allowed || !s.reg.Allowed(actor, tenantID, c.ID, custperm.GroupContact, custperm.ActionRead) {
 			continue
 		}
 
-		name := c.LegalName
-		if c.PreferredName != "" {
-			name = c.PreferredName
-		}
-		summary := custapi.Summary{ID: c.ID, DisplayName: name, Status: c.Status,
-			LegalName: c.LegalName, PreferredName: c.PreferredName, DateOfBirth: c.DateOfBirth}
+		summary := s.summary(c)
 
 		if err := s.listAudit(ctx, tenantID, actor.UserID, c.ID, outcomeAllowed); err != nil {
 			return nil, err

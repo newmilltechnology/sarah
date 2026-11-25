@@ -50,6 +50,26 @@ type Service struct {
 	writer   *audit.Writer
 	clock    func() time.Time
 	rules    RuleSource
+	clients  Customers
+}
+
+// Customers confirms a customer id before a note is written: since 18003
+// client_notes holds no foreign key to the customers module's table, so the
+// check is the customers module's own (custapi.Reader.Exists), as the actor.
+type Customers interface {
+	Exists(ctx context.Context, tenantID string, actor authz.Actor, customerID string) error
+}
+
+// WithCustomers sets the customer check every write runs and returns s. The
+// server always sets it; a Service without it writes no note at all.
+func (s *Service) WithCustomers(c Customers) *Service {
+	s.clients = c
+	return s
+}
+
+// customerKnown reports whether clientID is a customer the actor may see.
+func (s *Service) customerKnown(ctx context.Context, a authz.Actor, clientID string) bool {
+	return s.clients != nil && s.clients.Exists(ctx, a.TenantID, a, clientID) == nil
 }
 
 // NewService returns a Service; every argument is required.
@@ -116,6 +136,10 @@ func (s *Service) Write(ctx context.Context, a authz.Actor, clientID, kind, amen
 		return Note{}, ErrInternal
 	}
 	if !rules.allows(FormatFree) || rules.RequireAppointment {
+		_ = s.record(ctx, a, AuditWrite, ObjectNote, noteID, OutcomeDenied)
+		return Note{}, ErrBadNote
+	}
+	if !s.customerKnown(ctx, a, clientID) {
 		_ = s.record(ctx, a, AuditWrite, ObjectNote, noteID, OutcomeDenied)
 		return Note{}, ErrBadNote
 	}

@@ -180,6 +180,7 @@ span.pill.attended {
 }
 
 span.pill.discharged,
+span.pill.inactive,
 span.pill.cancelled,
 span.pill.late_cancelled,
 span.pill.no_show {

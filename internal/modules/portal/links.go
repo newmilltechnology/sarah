@@ -290,16 +290,16 @@ func (s *Service) verifyBirthDate(ctx context.Context, l Link, birthDate, now ti
 		}
 		return l, nil
 	}
-	onFile, err := s.births.BirthDate(ctx, tenantID, l.SubjectID)
+	match, err := s.births.VerifyBirthDate(ctx, tenantID, l.SubjectID, birthDate)
+	if errors.Is(err, ErrNoBirthDate) {
+		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, linkObject(l), l.ID, ReasonNoBirthDate))
+		return Link{}, ErrLinkRefused
+	}
 	if err != nil {
 		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, linkObject(l), l.ID, OutcomeError))
 		return Link{}, ErrInternal
 	}
-	if onFile.IsZero() {
-		_ = s.record(ctx, event(tenantID, "", AuditLinkCheck, linkObject(l), l.ID, ReasonNoBirthDate))
-		return Link{}, ErrLinkRefused
-	}
-	if !birthDate.IsZero() && sameDate(birthDate, onFile) {
+	if match {
 		if err := s.record(ctx, event(tenantID, "", AuditLinkCheck, linkObject(l), l.ID, ReasonOK)); err != nil {
 			return Link{}, err
 		}

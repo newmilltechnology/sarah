@@ -195,7 +195,7 @@ func TestStatusCards(t *testing.T) {
 		switch r.Status {
 		case "active":
 			active++
-		case "discharged":
+		case "inactive":
 			discharged++
 		case "archived":
 			archived++

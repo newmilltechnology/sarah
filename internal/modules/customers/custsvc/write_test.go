@@ -76,6 +76,7 @@ func writeNewTestService(t *testing.T) (*Service, *MemoryStore, *audit.MemorySto
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
+	withTestLayer(t, svc, fakePolicies{careTeam: ct})
 	return svc, store, auditStore
 }
 
@@ -615,10 +616,10 @@ func TestWriteStatusAdminAllowedMoves(t *testing.T) {
 		from customers.Status
 		to   customers.Status
 	}{
-		{"active_to_discharged", customers.StatusActive, customers.StatusDischarged},
+		{"active_to_inactive", customers.StatusActive, customers.StatusInactive},
 		{"active_to_archived", customers.StatusActive, customers.StatusArchived},
-		{"discharged_to_active", customers.StatusDischarged, customers.StatusActive},
-		{"discharged_to_archived", customers.StatusDischarged, customers.StatusArchived},
+		{"inactive_to_active", customers.StatusInactive, customers.StatusActive},
+		{"inactive_to_archived", customers.StatusInactive, customers.StatusArchived},
 		{"archived_to_active", customers.StatusArchived, customers.StatusActive},
 	}
 	for _, mv := range moves {
@@ -677,7 +678,7 @@ func TestWriteStatusAdminRefusesInvalidTransition(t *testing.T) {
 		to   customers.Status
 	}{
 		{"active_to_active", customers.StatusActive, customers.StatusActive},
-		{"archived_to_discharged", customers.StatusArchived, customers.StatusDischarged},
+		{"archived_to_inactive", customers.StatusArchived, customers.StatusInactive},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -728,7 +729,7 @@ func TestWriteStatusForbiddenRoles(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			svc, store, auditStore := writeNewTestService(t)
-			err := svc.SetStatus(ctx, writeTenant, writeActor(tc.role, tc.user), writeClientID, customers.StatusDischarged)
+			err := svc.SetStatus(ctx, writeTenant, writeActor(tc.role, tc.user), writeClientID, customers.StatusInactive)
 			if err != nil {
 				if code := phiguard.ClientOf(err).Code; code != phiguard.ErrForbidden {
 					t.Fatalf("client code = %q, want forbidden", code)
@@ -797,7 +798,7 @@ func TestWriteStatusStaleFromConflict(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 
-	err = svc.SetStatus(ctx, writeTenant, writeActor(authz.RoleAdmin, writeAdminUser), writeClientID, customers.StatusDischarged)
+	err = svc.SetStatus(ctx, writeTenant, writeActor(authz.RoleAdmin, writeAdminUser), writeClientID, customers.StatusInactive)
 	if !errors.Is(err, ErrConflict) {
 		t.Fatalf("SetStatus err = %v, want ErrConflict", err)
 	}
@@ -869,7 +870,7 @@ func TestWriteCrossTenantAnswersAndAudit(t *testing.T) {
 			return "", svc.UpdateDetails(ctx, writeOtherTenant, a, writeClient())
 		}},
 		{"status", "customers.status", writeClientID, func(svc *Service) (string, error) {
-			return "", svc.SetStatus(ctx, writeOtherTenant, a, writeClientID, customers.StatusDischarged)
+			return "", svc.SetStatus(ctx, writeOtherTenant, a, writeClientID, customers.StatusInactive)
 		}},
 	}
 	for _, tc := range cases {
@@ -925,7 +926,7 @@ func TestWriteNoTenantAnswersNoAudit(t *testing.T) {
 			return "", svc.UpdateDetails(ctx, writeTenant, ghost, writeClient())
 		}},
 		{"status", func(svc *Service) (string, error) {
-			return "", svc.SetStatus(ctx, writeTenant, ghost, writeClientID, customers.StatusDischarged)
+			return "", svc.SetStatus(ctx, writeTenant, ghost, writeClientID, customers.StatusInactive)
 		}},
 	}
 	for _, tc := range cases {
@@ -967,7 +968,7 @@ func TestWriteStoreWithoutWriteStoreInternal(t *testing.T) {
 			return "", svc.UpdateDetails(ctx, writeTenant, writeActor(authz.RoleAdmin, writeAdminUser), writeClient())
 		}},
 		{"status", "customers.status", writeClientID, func(svc *Service) (string, error) {
-			return "", svc.SetStatus(ctx, writeTenant, writeActor(authz.RoleAdmin, writeAdminUser), writeClientID, customers.StatusDischarged)
+			return "", svc.SetStatus(ctx, writeTenant, writeActor(authz.RoleAdmin, writeAdminUser), writeClientID, customers.StatusInactive)
 		}},
 	}
 	for _, tc := range cases {
@@ -1060,7 +1061,7 @@ func TestWriteFailingStoreInternal(t *testing.T) {
 			return "", svc.UpdateDetails(ctx, writeTenant, writeActor(authz.RoleAdmin, writeAdminUser), writeClient())
 		}},
 		{"status", "customers.status", writeClientID, &writeFailingStore{c: writeClient(), statusErr: errors.New("SYNTH status down")}, func(svc *Service) (string, error) {
-			return "", svc.SetStatus(ctx, writeTenant, writeActor(authz.RoleAdmin, writeAdminUser), writeClientID, customers.StatusDischarged)
+			return "", svc.SetStatus(ctx, writeTenant, writeActor(authz.RoleAdmin, writeAdminUser), writeClientID, customers.StatusInactive)
 		}},
 	}
 	for _, tc := range cases {
@@ -1121,7 +1122,7 @@ func TestWriteFailingAuditInternal(t *testing.T) {
 			return svc.UpdateDetails(ctx, writeTenant, writeActor(authz.RoleAdmin, writeAdminUser), writeClient())
 		}},
 		{"status_admin", authz.RoleAdmin, writeAdminUser, func(svc *Service) error {
-			return svc.SetStatus(ctx, writeTenant, writeActor(authz.RoleAdmin, writeAdminUser), writeClientID, customers.StatusDischarged)
+			return svc.SetStatus(ctx, writeTenant, writeActor(authz.RoleAdmin, writeAdminUser), writeClientID, customers.StatusInactive)
 		}},
 		{"create_clinician_denied", authz.RoleClinician, writeClinOnUser, func(svc *Service) error {
 			_, err := svc.CreateCustomer(ctx, writeTenant, writeActor(authz.RoleClinician, writeClinOnUser), writeClientInput())
@@ -1189,7 +1190,7 @@ func TestWriteAuditCarriesNoPHI(t *testing.T) {
 	}
 	statusValues := []string{
 		string(custapi.StatusActive),
-		string(custapi.StatusDischarged),
+		string(custapi.StatusInactive),
 		string(custapi.StatusArchived),
 	}
 	for _, e := range events {
@@ -1240,7 +1241,7 @@ func TestWriteMemoryStoreSetStatusStaleFrom(t *testing.T) {
 	if err := m.Insert(ctx, writeClient()); err != nil {
 		t.Fatalf("Insert: %v", err)
 	}
-	ok, err := m.SetStatus(ctx, writeTenant, writeClientID, customers.StatusDischarged, customers.StatusActive, time.Now().UTC())
+	ok, err := m.SetStatus(ctx, writeTenant, writeClientID, customers.StatusInactive, customers.StatusActive, time.Now().UTC())
 	if err != nil {
 		t.Fatalf("SetStatus: %v", err)
 	}

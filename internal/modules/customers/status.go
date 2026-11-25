@@ -16,10 +16,10 @@ var ErrInvalidTransition = errors.New("customers: invalid status transition")
 // refused, so a new status added upstream is refused until it is listed.
 var transitions = map[custapi.Status]map[custapi.Status]bool{
 	custapi.StatusActive: {
-		custapi.StatusDischarged: true,
-		custapi.StatusArchived:   true,
+		custapi.StatusInactive: true,
+		custapi.StatusArchived: true,
 	},
-	custapi.StatusDischarged: {
+	custapi.StatusInactive: {
 		custapi.StatusActive:   true,
 		custapi.StatusArchived: true,
 	},
@@ -34,7 +34,7 @@ var transitions = map[custapi.Status]map[custapi.Status]bool{
 // outside this package.
 func validStatus(s Status) bool {
 	switch s {
-	case custapi.StatusActive, custapi.StatusDischarged, custapi.StatusArchived:
+	case custapi.StatusActive, custapi.StatusInactive, custapi.StatusArchived:
 		return true
 	default:
 		return false
@@ -44,9 +44,9 @@ func validStatus(s Status) bool {
 // Transition returns nil when a move from one customer status to another is
 // allowed and ErrInvalidTransition when it is not. The allowed moves are:
 //
-//	active     -> discharged, archived
-//	discharged -> active (reactivate), archived
-//	archived   -> active (reactivate)
+//	active   -> inactive, archived
+//	inactive -> active (reactivate), archived
+//	archived -> active (reactivate)
 //
 // Every other pair is refused, including a status moving to itself and any pair
 // holding an unknown or empty status.

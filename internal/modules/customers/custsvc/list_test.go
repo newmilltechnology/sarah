@@ -61,7 +61,7 @@ func listClient(id, legal, preferred, email, phone string, status custapi.Status
 func listClients() []customers.Customer {
 	return []customers.Customer{
 		listClient(listAveryID, listAveryLegal, listAveryPreferred, listAveryEmail, listAveryPhone, custapi.StatusActive),
-		listClient(listBriarID, listBriarLegal, "", listBriarEmail, listBriarPhone, custapi.StatusDischarged),
+		listClient(listBriarID, listBriarLegal, "", listBriarEmail, listBriarPhone, custapi.StatusInactive),
 		listClient(listCorinID, listCorinLegal, listCorinPreferred, listCorinEmail, listCorinPhone, custapi.StatusArchived),
 	}
 }
@@ -179,7 +179,7 @@ func listNewService(t *testing.T, store Store, policies Policies, auditStore aud
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	return svc
+	return withTestLayer(t, svc, policies)
 }
 
 func listActor(role authz.Role, userID string) authz.Actor {
@@ -242,7 +242,7 @@ func TestListAdminSeesEveryClientSorted(t *testing.T) {
 	}
 	want := []custapi.Summary{
 		{ID: listAveryID, DisplayName: listAveryPreferred, Status: custapi.StatusActive, LegalName: listAveryLegal, PreferredName: listAveryPreferred},
-		{ID: listBriarID, DisplayName: listBriarLegal, Status: custapi.StatusDischarged, LegalName: listBriarLegal},
+		{ID: listBriarID, DisplayName: listBriarLegal, Status: custapi.StatusInactive, LegalName: listBriarLegal},
 		{ID: listCorinID, DisplayName: listCorinPreferred, Status: custapi.StatusArchived, LegalName: listCorinLegal, PreferredName: listCorinPreferred},
 	}
 	if len(got) != len(want) {
@@ -662,7 +662,7 @@ func TestListSummaryMutationDoesNotChangeStore(t *testing.T) {
 
 	got[0].ID = "SYNTH-tampered-id"
 	got[0].DisplayName = "SYNTH-tampered"
-	got[0].Status = custapi.StatusDischarged
+	got[0].Status = custapi.StatusInactive
 
 	stored, err := store.List(ctx, listTenant)
 	if err != nil {

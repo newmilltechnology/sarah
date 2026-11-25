@@ -103,6 +103,7 @@ func newTestService(t *testing.T) (*Service, *MemoryStore, *audit.MemoryStore) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
+	withTestLayer(t, svc, fakePolicies{careTeam: ct})
 	return svc, store, auditStore
 }
 
@@ -381,7 +382,7 @@ func TestAuditCarriesNoPHI(t *testing.T) {
 	_, _ = svc.GetSummary(ctx, tenant, actor(authz.RoleAdmin, adminUser), clientAID)
 	_, _ = svc.GetSummary(ctx, tenant, actor(authz.RoleClinician, clinOffUser), clientAID)
 	_, _ = svc.Channels(ctx, tenant, actor(authz.RoleFrontDesk, frontDeskUser), clientAID)
-	_, _ = svc.IsOnCareTeam(ctx, tenant, actor(authz.RoleAdmin, adminUser), clinLinked, clientAID)
+	_ = svc.Exists(ctx, tenant, actor(authz.RoleAdmin, adminUser), clientAID)
 
 	events, err := auditStore.All(ctx, tenant)
 	if err != nil {
@@ -435,34 +436,18 @@ func TestAuditWriteFailureFailsClosed(t *testing.T) {
 	}
 }
 
-func TestIsOnCareTeam(t *testing.T) {
+func TestExists(t *testing.T) {
 	svc, _, _ := newTestService(t)
 	ctx := context.Background()
-	admin := actor(authz.RoleAdmin, adminUser)
-
-	on, err := svc.IsOnCareTeam(ctx, tenant, admin, clinLinked, clientAID)
-	if err != nil {
-		t.Fatalf("IsOnCareTeam linked: %v", err)
+	if err := svc.Exists(ctx, tenant, actor(authz.RoleAdmin, adminUser), clientAID); err != nil {
+		t.Fatalf("Exists(admin): %v", err)
 	}
-	if !on {
-		t.Error("IsOnCareTeam(linked) = false, want true")
+	if err := svc.Exists(ctx, tenant, actor(authz.RoleAdmin, adminUser), missingID); !errors.Is(err, custapi.ErrNotFound) {
+		t.Errorf("Exists(missing) = %v, want ErrNotFound", err)
 	}
-	off, err := svc.IsOnCareTeam(ctx, tenant, admin, clinUnrelated, clientAID)
-	if err != nil {
-		t.Fatalf("IsOnCareTeam unrelated: %v", err)
-	}
-	if off {
-		t.Error("IsOnCareTeam(unrelated) = true, want false")
-	}
-}
-
-func TestIsOnCareTeamDeniedActor(t *testing.T) {
-	svc, _, _ := newTestService(t)
-	ctx := context.Background()
-	// The actor may not see the client, so the care-team answer is refused.
-	_, err := svc.IsOnCareTeam(ctx, tenant, actor(authz.RoleClinician, clinOffUser), clinLinked, clientAID)
-	if !errors.Is(err, custapi.ErrNotFound) {
-		t.Fatalf("IsOnCareTeam denied actor err = %v, want ErrNotFound", err)
+	// A customer the actor may not see is not found, the same as a missing one.
+	if err := svc.Exists(ctx, tenant, actor(authz.RoleClinician, clinOffUser), clientAID); !errors.Is(err, custapi.ErrNotFound) {
+		t.Errorf("Exists(denied) = %v, want ErrNotFound", err)
 	}
 }
 
@@ -812,9 +797,8 @@ func TestEmptyTenantIDAuditsActorChain(t *testing.T) {
 			_, err := svc.Channels(ctx, "", a, clientAID)
 			return err
 		}},
-		{"is_on_care_team", func(svc *Service) error {
-			_, err := svc.IsOnCareTeam(ctx, "", a, clinLinked, clientAID)
-			return err
+		{"exists", func(svc *Service) error {
+			return svc.Exists(ctx, "", a, clientAID)
 		}},
 	}
 	for _, tc := range cases {
@@ -956,7 +940,7 @@ func TestNoEventCarriesEmptyTenantID(t *testing.T) {
 	_, _ = svc.GetSummary(ctx, "", none, clientAID)
 	_, _ = svc.GetSummary(ctx, otherTenant, a, clientAID)
 	_, _ = svc.Channels(ctx, "", a, clientAID)
-	_, _ = svc.IsOnCareTeam(ctx, otherTenant, a, clinLinked, clientAID)
+	_ = svc.Exists(ctx, otherTenant, a, clientAID)
 
 	events := spy.written()
 	if len(events) != 3 {

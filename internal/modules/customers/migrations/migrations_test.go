@@ -37,7 +37,8 @@ var (
 // only be a data value, and this module's files carry no data.
 var allowedLiterals = map[string]bool{
 	"active":        true,
-	"discharged":    true,
+	"discharged":    true, // 1001, and 1006 which moves it to inactive
+	"inactive":      true,
 	"archived":      true,
 	"app.tenant_id": true,
 	"session":       true,
@@ -146,14 +147,18 @@ func TestEveryUpFileHasDownFile(t *testing.T) {
 	}
 }
 
+// wantVersions are this module's versions. 1004 and 1005 moved to the
+// clinical layer (18001, 18002) and are never reused, so a database that
+// applied them under the old numbers is not skipped past 1006 and 1007.
+var wantVersions = []int64{1001, 1002, 1003, 1006, 1007}
+
 func TestNumberingIsContiguousFrom1001(t *testing.T) {
-	migs := loadMigrations(t)
-	for i, mig := range migs {
-		want := minVersion + int64(i)
-		if mig.Version != want {
-			t.Errorf("migration %d has version %d, want contiguous numbering %d, %d, ... from %d",
-				i, mig.Version, want, want+1, minVersion)
-		}
+	var got []int64
+	for _, mig := range loadMigrations(t) {
+		got = append(got, mig.Version)
+	}
+	if !slices.Equal(got, wantVersions) {
+		t.Errorf("versions = %v, want %v (1004 and 1005 retired)", got, wantVersions)
 	}
 }
 
@@ -301,7 +306,7 @@ func TestMergesWithCoreMigrations(t *testing.T) {
 	for _, mig := range loadMigrations(t) {
 		own = append(own, mig.Version)
 	}
-	if wantOwn := []int64{minVersion, minVersion + 1, minVersion + 2}; !slices.Equal(own, wantOwn) {
+	if wantOwn := wantVersions; !slices.Equal(own, wantOwn) {
 		t.Fatalf("this module's versions = %v, want %v", own, wantOwn)
 	}
 

@@ -120,7 +120,8 @@ func channelsFromFlags(allowEmail, allowSMS bool) []custapi.Channel {
 const (
 	clientSelectSQL = `SELECT id::text, tenant_id::text, legal_name, preferred_name, pronouns,
 		date_of_birth, phone, email, address_line1, address_line2, city, region, postal_code,
-		status, archived_at, synthetic, created_at, updated_at
+		status, archived_at, synthetic, created_at, updated_at,
+		given_name, middle_name, family_name, suffix, erased_at
 		FROM clients
 		WHERE id = $1 AND tenant_id = $2`
 
@@ -137,8 +138,8 @@ const (
 	insertClientSQL = `INSERT INTO clients
 		(id, tenant_id, legal_name, preferred_name, pronouns, date_of_birth, phone, email,
 		 address_line1, address_line2, city, region, postal_code, status, archived_at,
-		 synthetic, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, true, $16, $17)`
+		 synthetic, created_at, updated_at, given_name, middle_name, family_name, suffix)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, true, $16, $17, $18, $19, $20, $21)`
 
 	insertPrefsSQL = `INSERT INTO client_contact_prefs
 		(client_id, tenant_id, allow_email, allow_sms, allow_voicemail, synthetic)
@@ -150,7 +151,8 @@ const (
 
 	listClientsSQL = `SELECT id::text, tenant_id::text, legal_name, preferred_name, pronouns,
 		date_of_birth, phone, email, address_line1, address_line2, city, region, postal_code,
-		status, archived_at, synthetic, created_at, updated_at
+		status, archived_at, synthetic, created_at, updated_at,
+		given_name, middle_name, family_name, suffix, erased_at
 		FROM clients
 		WHERE tenant_id = $1
 		ORDER BY legal_name, id`
@@ -167,7 +169,8 @@ const (
 	updateClientSQL = `UPDATE clients
 		SET legal_name = $3, preferred_name = $4, pronouns = $5, date_of_birth = $6,
 			phone = $7, email = $8, address_line1 = $9, address_line2 = $10,
-			city = $11, region = $12, postal_code = $13, updated_at = $14
+			city = $11, region = $12, postal_code = $13, updated_at = $14,
+			given_name = $15, middle_name = $16, family_name = $17, suffix = $18
 		WHERE id = $1 AND tenant_id = $2 AND status <> 'archived'`
 
 	updatePrefsSQL = `UPDATE client_contact_prefs
@@ -186,7 +189,7 @@ const (
 
 	updateStatusSQL = `UPDATE clients
 		SET status = $4, archived_at = $5, updated_at = $6
-		WHERE id = $1 AND tenant_id = $2 AND status = $3`
+		WHERE id = $1 AND tenant_id = $2 AND status = $3 AND erased_at IS NULL`
 )
 
 // Get implements custsvc.Store. It returns the customer row and whether it was
@@ -226,11 +229,17 @@ func (s *Store) Get(ctx context.Context, tenantID, customerID string) (customers
 			synthetic  bool
 			createdAt  time.Time
 			updatedAt  time.Time
+			given      *string
+			middle     *string
+			family     *string
+			suffix     *string
+			erasedAt   *time.Time
 		)
 		err := tx.QueryRow(ctx, clientSelectSQL, id, tenant).Scan(
 			&idText, &tenantText, &legalName, &preferred, &pronouns, &dob,
 			&phone, &email, &address1, &address2, &city, &region, &postal,
 			&status, &archivedAt, &synthetic, &createdAt, &updatedAt,
+			&given, &middle, &family, &suffix, &erasedAt,
 		)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
@@ -257,6 +266,11 @@ func (s *Store) Get(ctx context.Context, tenantID, customerID string) (customers
 			CreatedAt:     createdAt,
 			UpdatedAt:     updatedAt,
 			ArchivedAt:    archivedAt,
+			ErasedAt:      erasedAt,
+			GivenName:     textFromNull(given),
+			MiddleName:    textFromNull(middle),
+			FamilyName:    textFromNull(family),
+			Suffix:        textFromNull(suffix),
 			Synthetic:     synthetic,
 		}
 
@@ -339,6 +353,7 @@ func (s *Store) Insert(ctx context.Context, c customers.Customer) error {
 			nilIfEmpty(c.AddressLine1), nilIfEmpty(c.AddressLine2),
 			nilIfEmpty(c.City), nilIfEmpty(c.Region), nilIfEmpty(c.PostalCode),
 			string(c.Status), archivedArg, c.CreatedAt, c.UpdatedAt,
+			nilIfEmpty(c.GivenName), nilIfEmpty(c.MiddleName), nilIfEmpty(c.FamilyName), nilIfEmpty(c.Suffix),
 		); err != nil {
 			return dbError("insert client record", err)
 		}
@@ -406,11 +421,17 @@ func (s *Store) List(ctx context.Context, tenantID string) ([]customers.Customer
 				synthetic  bool
 				createdAt  time.Time
 				updatedAt  time.Time
+				given      *string
+				middle     *string
+				family     *string
+				suffix     *string
+				erasedAt   *time.Time
 			)
 			if err := rows.Scan(
 				&idText, &tenantText, &legalName, &preferred, &pronouns, &dob,
 				&phone, &email, &address1, &address2, &city, &region, &postal,
 				&status, &archivedAt, &synthetic, &createdAt, &updatedAt,
+				&given, &middle, &family, &suffix, &erasedAt,
 			); err != nil {
 				return dbError("read client record", err)
 			}
@@ -432,6 +453,11 @@ func (s *Store) List(ctx context.Context, tenantID string) ([]customers.Customer
 				CreatedAt:     createdAt,
 				UpdatedAt:     updatedAt,
 				ArchivedAt:    archivedAt,
+				ErasedAt:      erasedAt,
+				GivenName:     textFromNull(given),
+				MiddleName:    textFromNull(middle),
+				FamilyName:    textFromNull(family),
+				Suffix:        textFromNull(suffix),
 				Synthetic:     synthetic,
 			})
 		}
@@ -543,6 +569,7 @@ func (s *Store) UpdateDetails(ctx context.Context, c customers.Customer) (bool, 
 			nilIfEmpty(c.AddressLine1), nilIfEmpty(c.AddressLine2),
 			nilIfEmpty(c.City), nilIfEmpty(c.Region), nilIfEmpty(c.PostalCode),
 			c.UpdatedAt,
+			nilIfEmpty(c.GivenName), nilIfEmpty(c.MiddleName), nilIfEmpty(c.FamilyName), nilIfEmpty(c.Suffix),
 		)
 		if err != nil {
 			return dbError("update client record", err)
@@ -696,4 +723,63 @@ func timeFromNull(t *time.Time) time.Time {
 		return time.Time{}
 	}
 	return *t
+}
+
+const (
+	eraseClientSQL = `UPDATE clients
+		SET legal_name = '', preferred_name = NULL, pronouns = NULL,
+			given_name = NULL, middle_name = NULL, family_name = NULL, suffix = NULL,
+			date_of_birth = NULL, phone = NULL, email = NULL,
+			address_line1 = NULL, address_line2 = NULL, city = NULL, region = NULL, postal_code = NULL,
+			status = 'archived', archived_at = COALESCE(archived_at, $3), erased_at = $3, updated_at = $3
+		WHERE id = $1 AND tenant_id = $2 AND erased_at IS NULL`
+
+	erasePrefsSQL = `UPDATE client_contact_prefs
+		SET allow_email = false, allow_sms = false, allow_voicemail = false, updated_at = $3
+		WHERE client_id = $1 AND tenant_id = $2`
+
+	eraseContactsSQL = `UPDATE client_emergency_contacts
+		SET name = NULL, relationship = NULL, phone = NULL, updated_at = $3
+		WHERE client_id = $1 AND tenant_id = $2`
+)
+
+var _ custsvc.EraseStore = (*Store)(nil)
+
+// Erase implements custsvc.EraseStore. In one tenant transaction it blanks
+// every personal field of the customer row (legal_name, which is NOT NULL,
+// to the empty string; the rest to NULL), sets the status archived, keeps an
+// existing archived_at, and sets erased_at and updated_at to at; then sets
+// every consent flag false and blanks every emergency contact. Rows are
+// changed, never deleted. It reports false when no unerased customer matched.
+func (s *Store) Erase(ctx context.Context, tenantID, customerID string, at time.Time) (bool, error) {
+	id, ok := uuidBytes(customerID)
+	if !ok {
+		return false, nil
+	}
+	tenant, ok := uuidBytes(tenantID)
+	if !ok {
+		return false, nil
+	}
+	erased := false
+	err := tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, eraseClientSQL, id, tenant, at.UTC())
+		if err != nil {
+			return dbError("erase client record", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, erasePrefsSQL, id, tenant, at.UTC()); err != nil {
+			return dbError("erase contact prefs", err)
+		}
+		if _, err := tx.Exec(ctx, eraseContactsSQL, id, tenant, at.UTC()); err != nil {
+			return dbError("erase emergency contacts", err)
+		}
+		erased = true
+		return nil
+	})
+	if err != nil {
+		return false, finalError("erase client record", err)
+	}
+	return erased, nil
 }

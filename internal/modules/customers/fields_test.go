@@ -15,6 +15,10 @@ var wantFieldNames = []string{
 	"customers.id",
 	"customers.tenant_id",
 	"customers.legal_name",
+	"customers.given_name",
+	"customers.middle_name",
+	"customers.family_name",
+	"customers.suffix",
 	"customers.preferred_name",
 	"customers.pronouns",
 	"customers.date_of_birth",
@@ -34,6 +38,7 @@ var wantFieldNames = []string{
 	"customers.created_at",
 	"customers.updated_at",
 	"customers.archived_at",
+	"customers.erased_at",
 	"customers.synthetic",
 }
 
@@ -46,6 +51,7 @@ var wantP0Names = []string{
 	"customers.created_at",
 	"customers.updated_at",
 	"customers.archived_at",
+	"customers.erased_at",
 	"customers.synthetic",
 }
 

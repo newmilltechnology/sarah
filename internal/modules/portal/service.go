@@ -42,13 +42,18 @@ const (
 	auditSource = "portal"
 )
 
-// BirthDates gives the date of birth on file for a client, so this package
-// never reaches into the Client Record module. A client with no date on
-// file returns the zero time and no error.
+// BirthDates checks a date of birth against the one on file for a client,
+// by year, month and day, so this package never reaches into the customers
+// module and never sees the date on file. A client with no date on file (or
+// none at all) is ErrNoBirthDate.
 // Clinical layer (plan v2): intake, moves there; wording left as is.
 type BirthDates interface {
-	BirthDate(ctx context.Context, tenantID, clientID string) (time.Time, error)
+	VerifyBirthDate(ctx context.Context, tenantID, clientID string, birthDate time.Time) (bool, error)
 }
+
+// ErrNoBirthDate is what BirthDates returns when there is no date of birth
+// on file to check against.
+var ErrNoBirthDate = errors.New("portal: no date of birth on file")
 
 // StaffOp is something staff do in the portal.
 type StaffOp string

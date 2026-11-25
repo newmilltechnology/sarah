@@ -67,7 +67,7 @@ func Manifest() ModuleManifest {
 	m.Events = append(m.Events,
 		eventCustomerCreated,
 		eventCustomerUpdated,
-		custapi.EventCustomerDischarged,
+		custapi.EventCustomerInactivated,
 		custapi.EventCustomerArchived,
 		custapi.EventCustomerReactivated,
 	)

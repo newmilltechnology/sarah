@@ -98,7 +98,7 @@ func (s staffDirectory) DisplayName(ctx context.Context, tenantID, userID string
 type estClients struct{ svc *custsvc.Service }
 
 func (c estClients) NameAndDOB(ctx context.Context, a authz.Actor, ref string) (string, estapi.Date, error) {
-	cl, err := c.svc.GetCustomer(ctx, a.TenantID, a, ref)
+	cl, err := c.svc.GetDetails(ctx, a.TenantID, a, ref)
 	if err != nil {
 		return "", estapi.Date{}, err
 	}
@@ -107,13 +107,13 @@ func (c estClients) NameAndDOB(ctx context.Context, a authz.Actor, ref string) (
 }
 
 func (c estClients) NameDOBAddress(ctx context.Context, a authz.Actor, ref string) (string, estapi.Date, string, error) {
-	cl, err := c.svc.GetCustomer(ctx, a.TenantID, a, ref)
+	cl, err := c.svc.GetDetails(ctx, a.TenantID, a, ref)
 	if err != nil {
 		return "", estapi.Date{}, "", err
 	}
 	y, m, d := cl.DateOfBirth.Date()
-	return cl.LegalName, estapi.Date{Year: y, Month: m, Day: d}, clientAddress(cl.AddressLine1, cl.AddressLine2,
-		cl.City, cl.Region, cl.PostalCode), nil
+	return cl.LegalName, estapi.Date{Year: y, Month: m, Day: d}, clientAddress(cl.Address.Line1, cl.Address.Line2,
+		cl.Address.City, cl.Address.Region, cl.Address.PostalCode), nil
 }
 
 // clientAddress joins the address parts into one line, skipping blanks.

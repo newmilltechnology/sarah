@@ -11,6 +11,9 @@
 // core's authz.Actor. A customer that does not exist and a customer the actor may
 // not see return the same error, ErrNotFound, so a caller cannot tell the two
 // apart.
+//
+// Care-team membership is not here: it belongs to the clinical layer
+// (clinicalapi), since a build without that layer has no care team.
 package custapi
 
 import (
@@ -27,8 +30,10 @@ type Status string
 const (
 	// StatusActive means the customer is currently active.
 	StatusActive Status = "active"
-	// StatusDischarged means the customer is no longer active and may return.
-	StatusDischarged Status = "discharged"
+	// StatusInactive means the customer is no longer active and may return.
+	// A layer gives it its own label (Words.InactiveLabel), such as
+	// "Discharged" in a clinic.
+	StatusInactive Status = "inactive"
 	// StatusArchived means the record is closed and read-only.
 	StatusArchived Status = "archived"
 )
@@ -48,7 +53,8 @@ const (
 // Summary is what a caller sees of a customer without loading the record.
 //
 // DisplayName is personal data of class P1: never log it and never put it in an error.
-// ID is a uuid string.
+// ID is a uuid string. For an erased record DisplayName is Words.Former and
+// the other names and the date of birth are empty.
 type Summary struct {
 	ID          string
 	DisplayName string
@@ -71,8 +77,9 @@ type Reader interface {
 	GetSummary(ctx context.Context, tenantID string, actor authz.Actor, customerID string) (Summary, error)
 	// Channels returns the channels customerID accepts reminders on.
 	Channels(ctx context.Context, tenantID string, actor authz.Actor, customerID string) ([]Channel, error)
-	// IsOnCareTeam reports whether clinicianID is on the care team of customerID.
-	IsOnCareTeam(ctx context.Context, tenantID string, actor authz.Actor, clinicianID, customerID string) (bool, error)
+	// Exists runs the same check as GetSummary and returns nil, or
+	// ErrNotFound for a customer that is missing or the actor may not see.
+	Exists(ctx context.Context, tenantID string, actor authz.Actor, customerID string) error
 }
 
 // Lister is the list side of the Customers module. Other modules and the
@@ -86,7 +93,79 @@ type Lister interface {
 	ListSummaries(ctx context.Context, tenantID string, actor authz.Actor) ([]Summary, error)
 }
 
+// Address is a customer's postal address. P1 personal data.
+type Address struct {
+	Line1, Line2, City, Region, PostalCode string
+}
+
+// Details is the identifying detail of a customer a document or a claim must
+// carry: the legal name, its parts, the date of birth and the address. P1
+// personal data: never log it and never put it in an error.
+type Details struct {
+	LegalName, GivenName, MiddleName, FamilyName, Suffix string
+	DateOfBirth                                          time.Time // date only
+	Address                                              Address
+}
+
+// DetailReader reads a customer's Details, as the actor, with the same
+// permission as the whole record (the contact group's read). A missing
+// customer and one the actor may not see both return ErrNotFound.
+type DetailReader interface {
+	GetDetails(ctx context.Context, tenantID string, actor authz.Actor, customerID string) (Details, error)
+}
+
+// JobDetailReader reads a customer's Details for a system job that has no
+// staff actor (the claims build), audited with the job's Source. Anything not
+// there is ErrNotFound.
+type JobDetailReader interface {
+	GetDetailsForJob(ctx context.Context, job authz.SystemJob, tenantID, customerID string) (Details, error)
+}
+
+// Contacts gives a system job the address of an active customer on a
+// channel the customer agreed to be reminded on. Anything else is
+// ErrNotFound.
+type Contacts interface {
+	ContactAddress(ctx context.Context, job authz.SystemJob, tenantID, customerID string, ch Channel) (string, error)
+}
+
+// Notices gives a system job the address for a notice of a purpose a layer
+// registered: email whatever the reminder consent, SMS only with it, active
+// customers only. Anything else is ErrNotFound.
+type Notices interface {
+	NoticeAddress(ctx context.Context, job authz.SystemJob, tenantID, customerID string, ch Channel, purpose string) (string, error)
+}
+
+// Directory finds a customer by a contact address and says whether one may
+// be served. Find matches an active, not erased customer by email (channel
+// "email", either case) or phone (channel "sms") and returns its id. Active
+// is status active, not erased, and every registered Eligibility true.
+type Directory interface {
+	Find(ctx context.Context, tenantID, channel, address string) (string, bool, error)
+	Active(ctx context.Context, tenantID, customerID string) (bool, error)
+}
+
+// Eligibility is a layer's own rule on whether a customer may be served:
+// true allows, false or an error refuses.
+type Eligibility func(ctx context.Context, tenantID, customerID string) (bool, error)
+
+// Eraser erases a customer's personal data for good, for a system job. It
+// returns ErrEraseNotAllowed when a layer of the build forbids erasing.
+type Eraser interface {
+	Erase(ctx context.Context, job authz.SystemJob, tenantID, customerID string) error
+}
+
+// Words are what a layer calls a customer: One and Many ("client",
+// "clients"), Former for the display name of an erased record ("Former
+// client"), and InactiveLabel for StatusInactive ("Discharged").
+type Words struct {
+	One, Many, Former, InactiveLabel string
+}
+
 // ErrNotFound means the customer does not exist or must not be revealed to this
 // actor. Its phiguard error code is the not-found code and its text carries
 // no id and no name.
 var ErrNotFound error = &phiguard.ClientError{Code: phiguard.ErrNotFound}
+
+// ErrEraseNotAllowed means a layer of the build forbids erasing customers.
+// Its code is the forbidden code and its text names no customer.
+var ErrEraseNotAllowed error = &phiguard.ClientError{Code: phiguard.ErrForbidden}

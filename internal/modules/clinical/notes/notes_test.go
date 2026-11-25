@@ -50,6 +50,7 @@ func newSvc(t *testing.T) (*Service, *MemoryStore, *audit.MemoryStore) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	svc.WithCustomers(knownCustomers{})
 	return svc, store, log
 }
 
@@ -183,6 +184,7 @@ func TestNothingSavedOrShownWithoutItsRecord(t *testing.T) {
 	ctx := context.Background()
 	store := NewMemoryStore()
 	svc, _ := NewService(store, policies{}, audit.NewWriter(failingAudit{}), func() time.Time { return synthDay })
+	svc.WithCustomers(knownCustomers{})
 	clin := actor(synthClinician, authz.RoleClinician)
 	if _, err := svc.Write(ctx, clin, synthClient, KindSession, "", synthDay, "SYNTH"); !errors.Is(err, ErrInternal) {
 		t.Fatalf("Write with audit down = %v; want ErrInternal", err)

@@ -36,8 +36,8 @@ type Status = custapi.Status
 const (
 	// StatusActive means the customer is currently active.
 	StatusActive = custapi.StatusActive
-	// StatusDischarged means the customer is no longer active and may return.
-	StatusDischarged = custapi.StatusDischarged
+	// StatusInactive means the customer is no longer active and may return.
+	StatusInactive = custapi.StatusInactive
 	// StatusArchived means the record is closed and read-only. It is kept,
 	// never deleted, and may be reactivated.
 	StatusArchived = custapi.StatusArchived
@@ -78,6 +78,10 @@ type Customer struct {
 	ID               string // uuid
 	TenantID         string // uuid
 	LegalName        string
+	GivenName        string
+	MiddleName       string
+	FamilyName       string
+	Suffix           string
 	PreferredName    string
 	Pronouns         string
 	DateOfBirth      time.Time // date only
@@ -94,5 +98,6 @@ type Customer struct {
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 	ArchivedAt       *time.Time // nil until the record is archived
+	ErasedAt         *time.Time // nil unless the record was erased (custsvc Erase)
 	Synthetic        bool
 }

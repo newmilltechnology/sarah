@@ -23,6 +23,10 @@ var customerFields = []fieldSpec{
 	{name: "id", class: phiguard.P0},
 	{name: "tenant_id", class: phiguard.P0},
 	{name: "legal_name", class: phiguard.P1},
+	{name: "given_name", class: phiguard.P1},
+	{name: "middle_name", class: phiguard.P1},
+	{name: "family_name", class: phiguard.P1},
+	{name: "suffix", class: phiguard.P1},
 	{name: "preferred_name", class: phiguard.P1},
 	{name: "pronouns", class: phiguard.P1},
 	{name: "date_of_birth", class: phiguard.P1},
@@ -42,6 +46,7 @@ var customerFields = []fieldSpec{
 	{name: "created_at", class: phiguard.P0},
 	{name: "updated_at", class: phiguard.P0},
 	{name: "archived_at", class: phiguard.P0},
+	{name: "erased_at", class: phiguard.P0},
 	{name: "synthetic", class: phiguard.P0},
 }
 

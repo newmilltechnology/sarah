@@ -89,6 +89,10 @@ func (s *Service) begin(ctx context.Context, a authz.Actor, action, objectID, cl
 		}
 		return nil, Rules{}, ErrForbidden
 	}
+	if !s.customerKnown(ctx, a, clientID) {
+		_ = s.record(ctx, a, action, ObjectNote, objectID, OutcomeDenied)
+		return nil, Rules{}, ErrBadNote
+	}
 	rules, err := s.rulesFor(ctx, a.TenantID)
 	if err != nil {
 		_ = s.record(ctx, a, action, ObjectNote, objectID, OutcomeError)

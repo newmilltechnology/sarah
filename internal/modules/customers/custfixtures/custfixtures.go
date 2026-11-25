@@ -106,7 +106,7 @@ var streetWords = []string{
 }
 
 // statuses cycles through these in order for consecutive records.
-var statuses = []string{"active", "discharged", "archived"}
+var statuses = []string{"active", "inactive", "archived"}
 
 // Record is one invented customer record. A plain struct on purpose: this
 // package holds no database code and imports no other module packages.

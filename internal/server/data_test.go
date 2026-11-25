@@ -15,6 +15,7 @@ import (
 	"newmill-platform/internal/careteam"
 	"newmill-platform/internal/identity/session"
 	"newmill-platform/internal/modules/clinical/clinicalhttp"
+	"newmill-platform/internal/modules/clinical/clinicallayer"
 	"newmill-platform/internal/modules/clinical/notes"
 	"newmill-platform/internal/modules/customers/custhttp"
 	"newmill-platform/internal/modules/customers/custsvc"
@@ -73,10 +74,18 @@ func newDataFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The clinical layer over the customers base, as serverwire registers it.
+	if err := clinicallayer.Register(clients.Registry(), func(tenantID, userID, customerID string) bool {
+		p, err := pol.Policy(context.Background(), tenantID)
+		return err == nil && p.CareTeam != nil && p.CareTeam.OnCareTeam(tenantID, userID, customerID)
+	}); err != nil {
+		t.Fatal(err)
+	}
 	ns, err := notes.NewService(notes.NewMemoryStore(), pol, writer, f.clock.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
+	ns.WithCustomers(clients)
 	cts, err := careteam.NewService(team, writer, "server")
 	if err != nil {
 		t.Fatal(err)
