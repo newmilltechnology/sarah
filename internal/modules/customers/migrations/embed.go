@@ -1,4 +1,4 @@
-// Package migrations holds the Client Record module's numbered SQL migrations
+// Package migrations holds the Customers module's numbered SQL migrations
 // for PostgreSQL, embedded in FS for internal/migrate to read.
 //
 // These files run after the core's: this module owns versions 1001-1999

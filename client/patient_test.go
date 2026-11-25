@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"newmill-platform/internal/modules/customers/clientfixtures"
+	"newmill-platform/internal/modules/customers/custfixtures"
 )
 
-func patientBody(t *testing.T, recs []clientfixtures.Record, method, path string) *httptest.ResponseRecorder {
+func patientBody(t *testing.T, recs []custfixtures.Record, method, path string) *httptest.ResponseRecorder {
 	t.Helper()
 	return serve(newHandler(recs), method, path)
 }
@@ -25,7 +25,7 @@ func h1Content(body string) string {
 }
 
 func TestPatientPage(t *testing.T) {
-	recs := clientfixtures.Generate(1, 8, "SYNTH-tenant-preview")
+	recs := custfixtures.Generate(1, 8, "SYNTH-tenant-preview")
 	r := recs[0]
 	display := r.PreferredName
 	if display == "" {
@@ -83,7 +83,7 @@ func TestPatientPage(t *testing.T) {
 }
 
 func TestPatientNav(t *testing.T) {
-	recs := clientfixtures.Generate(2, 8, "SYNTH-tenant-preview")
+	recs := custfixtures.Generate(2, 8, "SYNTH-tenant-preview")
 	body := patientBody(t, recs, http.MethodGet, "/clients/"+recs[0].ID).Body.String()
 	if !strings.Contains(body, `<a class="nav on" href="/">Clients</a>`) {
 		t.Fatal("patient page does not mark Clients as current")
@@ -97,7 +97,7 @@ func TestPatientNav(t *testing.T) {
 }
 
 func TestPatientBranding(t *testing.T) {
-	recs := clientfixtures.Generate(3, 8, "SYNTH-tenant-preview")
+	recs := custfixtures.Generate(3, 8, "SYNTH-tenant-preview")
 	body := patientBody(t, recs, http.MethodGet, "/clients/"+recs[0].ID).Body.String()
 	if n := strings.Count(body, bedstoneTitle); n != 1 {
 		t.Fatalf("title appears %d times, want exactly 1", n)
@@ -105,13 +105,13 @@ func TestPatientBranding(t *testing.T) {
 	if n := strings.Count(body, productLine); n != 1 {
 		t.Fatalf("product line appears %d times, want exactly 1", n)
 	}
-	if n := strings.Count(body, clientfixtures.HeaderLine); n != 1 {
+	if n := strings.Count(body, custfixtures.HeaderLine); n != 1 {
 		t.Fatalf("banner appears %d times, want exactly 1", n)
 	}
 }
 
 func TestPatientNotFound(t *testing.T) {
-	recs := clientfixtures.Generate(4, 8, "SYNTH-tenant-preview")
+	recs := custfixtures.Generate(4, 8, "SYNTH-tenant-preview")
 	h := newHandler(recs)
 	for _, path := range []string{
 		"/clients/11111111-1111-4111-8111-111111111111",
@@ -126,7 +126,7 @@ func TestPatientNotFound(t *testing.T) {
 }
 
 func TestPatientMethodNotAllowed(t *testing.T) {
-	recs := clientfixtures.Generate(5, 8, "SYNTH-tenant-preview")
+	recs := custfixtures.Generate(5, 8, "SYNTH-tenant-preview")
 	rec := serve(newHandler(recs), http.MethodPost, "/clients/"+recs[0].ID)
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST /clients/%s status = %d, want 405", recs[0].ID, rec.Code)
@@ -134,7 +134,7 @@ func TestPatientMethodNotAllowed(t *testing.T) {
 }
 
 func TestPatientSecurityHeaders(t *testing.T) {
-	recs := clientfixtures.Generate(6, 8, "SYNTH-tenant-preview")
+	recs := custfixtures.Generate(6, 8, "SYNTH-tenant-preview")
 	h := newHandler(recs)
 	for _, tc := range []struct {
 		method string
@@ -162,7 +162,7 @@ func TestPatientSecurityHeaders(t *testing.T) {
 }
 
 func TestPatientHeadNoBody(t *testing.T) {
-	recs := clientfixtures.Generate(7, 8, "SYNTH-tenant-preview")
+	recs := custfixtures.Generate(7, 8, "SYNTH-tenant-preview")
 	rec := serve(newHandler(recs), http.MethodHead, "/clients/"+recs[0].ID)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("HEAD status = %d, want 200", rec.Code)
@@ -176,7 +176,7 @@ func TestPatientHeadNoBody(t *testing.T) {
 }
 
 func TestPatientEscapedName(t *testing.T) {
-	recs := []clientfixtures.Record{{
+	recs := []custfixtures.Record{{
 		ID:            "11111111-1111-4111-8111-111111111111",
 		TenantID:      "SYNTH-tenant-preview",
 		LegalName:     "SYNTH-<b> &amp; Co",
@@ -198,7 +198,7 @@ func TestPatientEscapedName(t *testing.T) {
 }
 
 func TestPatientNoStyleOrScript(t *testing.T) {
-	recs := clientfixtures.Generate(8, 8, "SYNTH-tenant-preview")
+	recs := custfixtures.Generate(8, 8, "SYNTH-tenant-preview")
 	body := patientBody(t, recs, http.MethodGet, "/clients/"+recs[0].ID).Body.String()
 	for _, bad := range []string{"<script", "style=", "<style"} {
 		if strings.Contains(body, bad) {
@@ -219,7 +219,7 @@ func TestPatientNoStyleOrScript(t *testing.T) {
 }
 
 func TestClientsPageLinksNames(t *testing.T) {
-	recs := clientfixtures.Generate(9, 12, "SYNTH-tenant-preview")
+	recs := custfixtures.Generate(9, 12, "SYNTH-tenant-preview")
 	body := serve(newHandler(recs), http.MethodGet, "/").Body.String()
 	for _, r := range recs {
 		want := `<td class="name"><a href="/clients/` + r.ID + `">` + r.LegalName + `</a></td>`

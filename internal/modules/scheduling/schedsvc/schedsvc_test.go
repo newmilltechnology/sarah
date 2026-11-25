@@ -10,21 +10,21 @@ import (
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
-	"newmill-platform/internal/modules/customers/clientapi"
-	"newmill-platform/internal/modules/customers/clientapi/clientapitest"
+	"newmill-platform/internal/modules/customers/custapi"
+	"newmill-platform/internal/modules/customers/custapi/custapitest"
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/phiguard"
 	"newmill-platform/internal/switches"
 )
 
-// Synthetic fixtures. The client ids are the clientapitest seed's fake uuids;
+// Synthetic fixtures. The client ids are the custapitest seed's fake uuids;
 // every appointment carries Synthetic true and uses fake uuid strings.
 const (
-	tenantID     = clientapitest.SeedTenantID
+	tenantID     = custapitest.SeedTenantID
 	otherTenant  = "0b7e1c9a-9d2f-4c6e-8a3b-5f0d1e2c3a41"
-	activeClient = clientapitest.SeedClientAveryID
-	discharged   = clientapitest.SeedClientBriarID
-	archived     = clientapitest.SeedClientCorinID
+	activeClient = custapitest.SeedClientAveryID
+	discharged   = custapitest.SeedClientBriarID
+	archived     = custapitest.SeedClientCorinID
 	hiddenClient = "5a6b7c8d-1e2f-4a3b-9c8d-7e6f5a4b3c04"
 
 	adminUser     = "11111111-1111-4111-8111-111111111111"
@@ -102,16 +102,16 @@ type fixture struct {
 	svc        *Service
 	store      *MemoryStore
 	auditStore *audit.MemoryStore
-	reader     *clientapitest.Fake
+	reader     *custapitest.Fake
 }
 
 func newFixture(t *testing.T, now time.Time) fixture {
 	t.Helper()
-	fake := clientapitest.NewFake()
+	fake := custapitest.NewFake()
 	if err := fake.Seed(); err != nil {
 		t.Fatalf("Seed: %v", err)
 	}
-	if err := fake.AddClient(tenantID, hiddenClient, hiddenName, clientapi.StatusActive); err != nil {
+	if err := fake.AddClient(tenantID, hiddenClient, hiddenName, custapi.StatusActive); err != nil {
 		t.Fatalf("AddClient hidden: %v", err)
 	}
 
@@ -185,7 +185,7 @@ func TestNewRejectsMissingDependencies(t *testing.T) {
 	store := NewMemoryStore()
 	pol := fakePolicies{careTeam: fakeCareTeam{links: map[[3]string]bool{}}}
 	writer := audit.NewWriter(audit.NewMemoryStore())
-	reader := clientapitest.NewFake()
+	reader := custapitest.NewFake()
 	clock := func() time.Time { return base }
 
 	cases := []struct {
@@ -873,7 +873,7 @@ func TestAuditCarriesNoPHI(t *testing.T) {
 
 func TestAuditWriteFailureStoresNothing(t *testing.T) {
 	ctx := context.Background()
-	fake := clientapitest.NewFake()
+	fake := custapitest.NewFake()
 	if err := fake.Seed(); err != nil {
 		t.Fatalf("Seed: %v", err)
 	}

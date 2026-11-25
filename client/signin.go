@@ -10,7 +10,7 @@ import (
 
 	"newmill-platform/assets"
 	"newmill-platform/client/coreclient"
-	"newmill-platform/internal/modules/customers/clientfixtures"
+	"newmill-platform/internal/modules/customers/custfixtures"
 )
 
 type authenticator interface {
@@ -31,7 +31,7 @@ const (
 )
 
 type signedHandler struct {
-	recs       []clientfixtures.Record
+	recs       []custfixtures.Record
 	auth       authenticator
 	page       *pageHandler
 	schedule   *scheduleHandler
@@ -101,7 +101,7 @@ type codeData struct {
 	Error string
 }
 
-func newSignedHandler(recs []clientfixtures.Record, auth authenticator) http.Handler {
+func newSignedHandler(recs []custfixtures.Record, auth authenticator) http.Handler {
 	active, discharged, archived := statusCounts(recs)
 	return &signedHandler{
 		recs: recs,

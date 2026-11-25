@@ -13,7 +13,7 @@ import (
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/authz/pgpolicy"
 	"newmill-platform/internal/identity/users"
-	"newmill-platform/internal/modules/customers/clientsvc"
+	"newmill-platform/internal/modules/customers/custsvc"
 	"newmill-platform/internal/modules/estimates/due"
 	"newmill-platform/internal/modules/estimates/estapi"
 	"newmill-platform/internal/modules/estimates/esthttp"
@@ -29,11 +29,11 @@ import (
 )
 
 // Estimates builds the Good Faith Estimate and superbill routes over pool.
-// It reads clients through clientsvc (with the caller's own permission
+// It reads clients through custsvc (with the caller's own permission
 // check), staff names through users.Lister and bookings through schedsvc;
 // it reads no other module's tables. Dates are the clinic's: the server
 // runs at the clinic, so its local zone is the clinic's (loc).
-func Estimates(pool *pgxpool.Pool, clients *clientsvc.Service, sched *schedsvc.Service, set *settings.Settings,
+func Estimates(pool *pgxpool.Pool, clients *custsvc.Service, sched *schedsvc.Service, set *settings.Settings,
 	staff users.Lister, loc *time.Location) (*esthttp.Deps, error) {
 	if pool == nil || clients == nil || set == nil || staff == nil {
 		return nil, errors.New("estimates: missing a dependency")
@@ -95,10 +95,10 @@ func (s staffDirectory) DisplayName(ctx context.Context, tenantID, userID string
 
 // estClients reads the client details a document must carry, through the
 // client record's own permission check with the caller's actor.
-type estClients struct{ svc *clientsvc.Service }
+type estClients struct{ svc *custsvc.Service }
 
 func (c estClients) NameAndDOB(ctx context.Context, a authz.Actor, ref string) (string, estapi.Date, error) {
-	cl, err := c.svc.GetClient(ctx, a.TenantID, a, ref)
+	cl, err := c.svc.GetCustomer(ctx, a.TenantID, a, ref)
 	if err != nil {
 		return "", estapi.Date{}, err
 	}
@@ -107,7 +107,7 @@ func (c estClients) NameAndDOB(ctx context.Context, a authz.Actor, ref string) (
 }
 
 func (c estClients) NameDOBAddress(ctx context.Context, a authz.Actor, ref string) (string, estapi.Date, string, error) {
-	cl, err := c.svc.GetClient(ctx, a.TenantID, a, ref)
+	cl, err := c.svc.GetCustomer(ctx, a.TenantID, a, ref)
 	if err != nil {
 		return "", estapi.Date{}, "", err
 	}

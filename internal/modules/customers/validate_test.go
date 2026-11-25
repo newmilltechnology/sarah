@@ -1,4 +1,4 @@
-package clientrecord
+package customers
 
 import (
 	"errors"
@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"newmill-platform/internal/modules/customers/clientapi"
+	"newmill-platform/internal/modules/customers/custapi"
 )
 
 const (
@@ -17,9 +17,9 @@ const (
 // validClient returns a record that passes Validate. Every invented value it
 // holds starts with SYNTH, per the Synthetic-Data Rule v1, and the record
 // carries Synthetic = true.
-func validClient() Client {
+func validClient() Customer {
 	archivedAt := time.Date(2026, time.November, 2, 0, 0, 0, 0, time.UTC)
-	return Client{
+	return Customer{
 		ID:            synthID,
 		TenantID:      synthTenantID,
 		LegalName:     "Amara SYNTH-Alder",
@@ -34,7 +34,7 @@ func validClient() Client {
 		Region:        "SYNTH",
 		PostalCode:    "00000",
 		ContactPrefs: ContactPrefs{
-			Channels:       []clientapi.Channel{clientapi.ChannelEmail, clientapi.ChannelSMS},
+			Channels:       []custapi.Channel{custapi.ChannelEmail, custapi.ChannelSMS},
 			AllowVoicemail: true,
 		},
 		EmergencyContact: EmergencyContact{
@@ -87,13 +87,13 @@ func TestValidateUUIDFields(t *testing.T) {
 	for _, s := range invalid {
 		c := validClient()
 		c.ID = s
-		if err := Validate(c); !errors.Is(err, ErrInvalidClient) {
-			t.Errorf("Validate with field id %q = %v, want ErrInvalidClient", s, err)
+		if err := Validate(c); !errors.Is(err, ErrInvalidCustomer) {
+			t.Errorf("Validate with field id %q = %v, want ErrInvalidCustomer", s, err)
 		}
 		c = validClient()
 		c.TenantID = s
-		if err := Validate(c); !errors.Is(err, ErrInvalidClient) {
-			t.Errorf("Validate with field tenant_id %q = %v, want ErrInvalidClient", s, err)
+		if err := Validate(c); !errors.Is(err, ErrInvalidCustomer) {
+			t.Errorf("Validate with field tenant_id %q = %v, want ErrInvalidCustomer", s, err)
 		}
 	}
 	for _, s := range valid {
@@ -110,8 +110,8 @@ func TestValidateRefusesEmptyLegalName(t *testing.T) {
 	c := validClient()
 	c.LegalName = ""
 	err := Validate(c)
-	if !errors.Is(err, ErrInvalidClient) {
-		t.Fatalf("Validate with an empty legal_name = %v, want ErrInvalidClient", err)
+	if !errors.Is(err, ErrInvalidCustomer) {
+		t.Fatalf("Validate with an empty legal_name = %v, want ErrInvalidCustomer", err)
 	}
 	if !strings.Contains(err.Error(), "legal_name") {
 		t.Errorf("Validate with an empty legal_name = %q, want it to name field legal_name", err.Error())
@@ -132,8 +132,8 @@ func TestValidateEmail(t *testing.T) {
 		c := validClient()
 		c.Email = e
 		err := Validate(c)
-		if !errors.Is(err, ErrInvalidClient) {
-			t.Errorf("Validate with email set to %q = %v, want ErrInvalidClient", e, err)
+		if !errors.Is(err, ErrInvalidCustomer) {
+			t.Errorf("Validate with email set to %q = %v, want ErrInvalidCustomer", e, err)
 			continue
 		}
 		if !strings.Contains(err.Error(), "email") {
@@ -149,8 +149,8 @@ func TestValidateRefusesSyntheticFalse(t *testing.T) {
 	c := validClient()
 	c.Synthetic = false
 	err := Validate(c)
-	if !errors.Is(err, ErrInvalidClient) {
-		t.Fatalf("Validate with synthetic false = %v, want ErrInvalidClient", err)
+	if !errors.Is(err, ErrInvalidCustomer) {
+		t.Fatalf("Validate with synthetic false = %v, want ErrInvalidCustomer", err)
 	}
 	if !strings.Contains(err.Error(), "synthetic") {
 		t.Errorf("Validate with synthetic false = %q, want it to name field synthetic", err.Error())
@@ -166,20 +166,20 @@ func TestValidateErrorsCarryNoValues(t *testing.T) {
 	cases := []struct {
 		name  string
 		value string
-		bad   func(c *Client)
+		bad   func(c *Customer)
 	}{
-		{"id", badID, func(c *Client) { c.ID = badID }},
-		{"tenant_id", badID, func(c *Client) { c.TenantID = badID }},
-		{"legal_name", "SYNTH-EMPTY", func(c *Client) { c.LegalName = "" }},
-		{"email", badEmail, func(c *Client) { c.Email = badEmail }},
-		{"synthetic", "SYNTH-FALSE", func(c *Client) { c.Synthetic = false }},
+		{"id", badID, func(c *Customer) { c.ID = badID }},
+		{"tenant_id", badID, func(c *Customer) { c.TenantID = badID }},
+		{"legal_name", "SYNTH-EMPTY", func(c *Customer) { c.LegalName = "" }},
+		{"email", badEmail, func(c *Customer) { c.Email = badEmail }},
+		{"synthetic", "SYNTH-FALSE", func(c *Customer) { c.Synthetic = false }},
 	}
 	for _, tc := range cases {
 		c := validClient()
 		tc.bad(&c)
 		err := Validate(c)
-		if !errors.Is(err, ErrInvalidClient) {
-			t.Errorf("%s: Validate = %v, want ErrInvalidClient", tc.name, err)
+		if !errors.Is(err, ErrInvalidCustomer) {
+			t.Errorf("%s: Validate = %v, want ErrInvalidCustomer", tc.name, err)
 			continue
 		}
 		msg := err.Error()

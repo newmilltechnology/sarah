@@ -9,23 +9,6 @@ import (
 // module's own build-tagged file when the builds are split (plan v2 step 7).
 func init() {
 	registerWindow(windowModule{
-		Name: "clientrecord", Home: true, Show: notPropertyBuild,
-		Nav:   []navLink{{Key: "clients", Label: "Clients", Href: "/"}},
-		Match: prefixMatch("/clients"),
-		Serve: func(h *liveHandler, w http.ResponseWriter, r *http.Request) {
-			switch path := r.URL.Path; {
-			case path == "/":
-				h.clientsPage(w, r)
-			case path == "/clients/new":
-				h.newClient(w, r)
-			case strings.HasPrefix(path, "/clients/"):
-				h.clientRoutes(w, r, strings.TrimPrefix(path, "/clients/"))
-			default:
-				writePlain(w, http.StatusNotFound, "not found\n")
-			}
-		},
-	})
-	registerWindow(windowModule{
 		Name: "scheduling", Show: notPropertyBuild,
 		Nav: []navLink{{Key: "schedule", Label: "Schedule", Href: "/schedule"}},
 		Match: func(path string) bool {

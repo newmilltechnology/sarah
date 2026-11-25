@@ -23,7 +23,7 @@ import (
 	"newmill-platform/internal/identity/users"
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/migrate"
-	"newmill-platform/internal/modules/customers/clienthttp"
+	"newmill-platform/internal/modules/customers/custhttp"
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/server"
@@ -136,25 +136,25 @@ func TestDataWalkOverPostgres(t *testing.T) {
 		return v.ID
 	}
 
-	clientID := idOf(must(http.StatusCreated, http.MethodPost, "/v1/clients", adminTok,
-		clienthttp.ClientJSON{LegalName: "SYNTH Walk Client", DateOfBirth: "1988-01-15", ReminderChannels: []string{"sms"}}))
-	var c clienthttp.ClientJSON
-	_ = json.Unmarshal(must(http.StatusOK, http.MethodGet, "/v1/clients/"+clientID, adminTok, nil), &c)
+	clientID := idOf(must(http.StatusCreated, http.MethodPost, "/v1/customers", adminTok,
+		custhttp.CustomerJSON{LegalName: "SYNTH Walk Client", DateOfBirth: "1988-01-15", ReminderChannels: []string{"sms"}}))
+	var c custhttp.CustomerJSON
+	_ = json.Unmarshal(must(http.StatusOK, http.MethodGet, "/v1/customers/"+clientID, adminTok, nil), &c)
 	c.Pronouns = "SYNTH they"
-	must(http.StatusNoContent, http.MethodPost, "/v1/clients/"+clientID, adminTok, c)
-	must(http.StatusNotFound, http.MethodGet, "/v1/clients/"+clientID, clinTok, nil)
+	must(http.StatusNoContent, http.MethodPost, "/v1/customers/"+clientID, adminTok, c)
+	must(http.StatusNotFound, http.MethodGet, "/v1/customers/"+clientID, clinTok, nil)
 
-	must(http.StatusCreated, http.MethodPost, "/v1/clients/"+clientID+"/care-team", adminTok, map[string]string{"clinician_id": clin.id})
+	must(http.StatusCreated, http.MethodPost, "/v1/customers/"+clientID+"/care-team", adminTok, map[string]string{"clinician_id": clin.id})
 	if out := must(http.StatusOK, http.MethodGet, "/v1/care-team/pending", adminTok, nil); strings.TrimSpace(string(out)) != "[]" {
 		t.Fatalf("pending after the relay = %s", out)
 	}
-	must(http.StatusOK, http.MethodGet, "/v1/clients/"+clientID, clinTok, nil)
+	must(http.StatusOK, http.MethodGet, "/v1/customers/"+clientID, clinTok, nil)
 
-	noteID := idOf(must(http.StatusCreated, http.MethodPost, "/v1/clients/"+clientID+"/notes", clinTok,
+	noteID := idOf(must(http.StatusCreated, http.MethodPost, "/v1/customers/"+clientID+"/notes", clinTok,
 		map[string]string{"kind": "session", "session_date": "2026-11-07", "body": "SYNTH walk note"}))
-	must(http.StatusCreated, http.MethodPost, "/v1/clients/"+clientID+"/notes", clinTok,
+	must(http.StatusCreated, http.MethodPost, "/v1/customers/"+clientID+"/notes", clinTok,
 		map[string]string{"kind": "addendum", "amends_note_id": noteID, "session_date": "2026-11-07", "body": "SYNTH walk addendum"})
-	if out := must(http.StatusOK, http.MethodGet, "/v1/clients/"+clientID+"/notes", clinTok, nil); !strings.Contains(string(out), "SYNTH walk addendum") {
+	if out := must(http.StatusOK, http.MethodGet, "/v1/customers/"+clientID+"/notes", clinTok, nil); !strings.Contains(string(out), "SYNTH walk addendum") {
 		t.Fatalf("notes = %s", out)
 	}
 
@@ -225,7 +225,7 @@ func TestDataWalkOverPostgres(t *testing.T) {
 	}
 	var clientWrites int
 	for a := range seen {
-		if strings.HasPrefix(a, "client_record.") && a != "client_record.read" && a != "client_record.list" {
+		if strings.HasPrefix(a, "customers.") && a != "customers.read" && a != "customers.list" {
 			clientWrites++
 		}
 	}

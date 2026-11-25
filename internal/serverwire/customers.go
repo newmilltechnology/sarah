@@ -7,9 +7,9 @@ import (
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/authz/pgpolicy"
 	"newmill-platform/internal/module"
-	"newmill-platform/internal/modules/customers/clienthttp"
-	"newmill-platform/internal/modules/customers/clientpg"
-	"newmill-platform/internal/modules/customers/clientsvc"
+	"newmill-platform/internal/modules/customers/custhttp"
+	"newmill-platform/internal/modules/customers/custpg"
+	"newmill-platform/internal/modules/customers/custsvc"
 	customersmigrations "newmill-platform/internal/modules/customers/migrations"
 )
 
@@ -19,18 +19,18 @@ func CustomersModule() module.Module {
 	return module.Module{Name: "customers", Migrations: customersmigrations.FS, Data: func(c *module.Context) error {
 		writer := audit.NewWriter(pgstore.New(c.Pool))
 		policies := pgpolicy.New(c.Pool)
-		store, err := clientpg.New(c.Pool)
+		store, err := custpg.New(c.Pool)
 		if err != nil {
 			return errors.New("client store")
 		}
-		clients, err := clientsvc.New(store, policies, writer)
+		clients, err := custsvc.New(store, policies, writer)
 		if err != nil {
 			return errors.New("client service")
 		}
-		if err := c.Provide(ServiceClients, clients); err != nil {
+		if err := c.Provide(ServiceCustomers, clients); err != nil {
 			return errors.New("customers services")
 		}
-		addRoutes(c, clienthttp.Routes(clienthttp.Deps{Clients: clients}))
+		addRoutes(c, custhttp.Routes(custhttp.Deps{Customers: clients}))
 		return nil
 	}}
 }

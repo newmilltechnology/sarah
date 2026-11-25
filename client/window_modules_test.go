@@ -18,6 +18,9 @@ func navKeys(me coreclient.Me) []string {
 // The nav comes from the registered modules; a property build does not
 // show the clinic modules.
 func TestWindowNavFromModules(t *testing.T) {
+	if m := windowModules[0]; m.Name != "customers" || !m.Home {
+		t.Fatalf("first window module = %q, home %v", m.Name, m.Home)
+	}
 	clinic := navKeys(coreclient.Me{Build: "clinic"})
 	if len(clinic) == 0 || clinic[0] != "clients" {
 		t.Fatalf("clinic nav = %v", clinic)
@@ -32,7 +35,7 @@ func TestWindowNavFromModules(t *testing.T) {
 			t.Error("a module registered twice was accepted")
 		}
 	}()
-	registerWindow(windowModule{Name: "clientrecord", Match: prefixMatch("/x"), Serve: windowModules[0].Serve})
+	registerWindow(windowModule{Name: "customers", Match: prefixMatch("/x"), Serve: windowModules[0].Serve})
 }
 
 func TestPrefixMatch(t *testing.T) {

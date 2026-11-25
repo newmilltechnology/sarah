@@ -1,4 +1,4 @@
-package clientrecord
+package customers
 
 import (
 	"go/ast"
@@ -56,8 +56,8 @@ func TestNoExportedDeleteIdentifier(t *testing.T) {
 	if checked == 0 {
 		t.Fatal("only test files in this package directory")
 	}
-	if _, err := os.Stat("clientrecord.go"); err != nil {
-		t.Errorf("clientrecord.go is missing: %v", err)
+	if _, err := os.Stat("customers.go"); err != nil {
+		t.Errorf("customers.go is missing: %v", err)
 	}
 }
 

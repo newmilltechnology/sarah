@@ -3,7 +3,7 @@
 // It reads and writes appointments through a Store, checks every action against
 // the core's authorization layer (internal/authz) and the scheduling rules
 // (internal/modules/scheduling/access), checks the client through the Client
-// Record module's published boundary (internal/modules/clientrecord/clientapi),
+// Record module's published boundary (internal/modules/customers/custapi),
 // checks time conflicts with internal/modules/scheduling/availability, and
 // writes exactly one audit event per call to the core's chain
 // (internal/audit). Access is denied by default: an action is allowed only when
@@ -12,7 +12,7 @@
 //
 // There is no database and no network here. A Store abstracts storage, a
 // Policies source supplies each tenant's switches and care-team source, a
-// clientapi.Reader supplies client summaries, and a clock supplies the current
+// custapi.Reader supplies client summaries, and a clock supplies the current
 // time for cancellation and update stamps. Synthetic data only: the test
 // MemoryStore refuses any appointment that does not carry Synthetic true.
 //
@@ -39,7 +39,7 @@ import (
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
-	"newmill-platform/internal/modules/customers/clientapi"
+	"newmill-platform/internal/modules/customers/custapi"
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/access"
 	"newmill-platform/internal/modules/scheduling/availability"
@@ -75,7 +75,7 @@ const (
 
 var (
 	// ErrMissingDependency means New was given a nil Store, Policies, Writer,
-	// clientapi.Reader or clock.
+	// custapi.Reader or clock.
 	ErrMissingDependency = errors.New("schedsvc: missing dependency")
 
 	// ErrNotSynthetic means an appointment without Synthetic true was offered
@@ -84,8 +84,8 @@ var (
 
 	// ErrNotFound is used for a missing appointment and for every refusal by
 	// the core decision, the scheduling rules or the client reader. It is the
-	// clientapi package's own not-found value, so both cases share one value.
-	ErrNotFound = clientapi.ErrNotFound
+	// custapi package's own not-found value, so both cases share one value.
+	ErrNotFound = custapi.ErrNotFound
 
 	// ErrConflict is a double-booking. It is a distinct value from ErrInvalid
 	// even though both carry phiguard's invalid code.
@@ -239,7 +239,7 @@ type Service struct {
 	store    Store
 	policies Policies
 	writer   *audit.Writer
-	reader   clientapi.Reader
+	reader   custapi.Reader
 	clock    func() time.Time
 	layer    *schedapi.Layer
 }
@@ -253,7 +253,7 @@ var _ schedapi.Appointments = (*Service)(nil)
 // New returns a Service over store, policies, writer, reader and clock. Every
 // one must be set; New returns ErrMissingDependency wrapped with the name of
 // the missing field when one is nil.
-func New(store Store, policies Policies, writer *audit.Writer, reader clientapi.Reader, clock func() time.Time) (*Service, error) {
+func New(store Store, policies Policies, writer *audit.Writer, reader custapi.Reader, clock func() time.Time) (*Service, error) {
 	if store == nil {
 		return nil, fmt.Errorf("schedsvc: New: %w: store", ErrMissingDependency)
 	}
@@ -445,14 +445,14 @@ func (s *Service) Book(ctx context.Context, actor authz.Actor, appt scheduling.A
 		return scheduling.Appointment{}, s.refused(ctx, actor, appt.ID, auditActionBook, outcomeDenied, ErrNotFound)
 	}
 
-	summary, err := s.reader.GetClientSummary(ctx, actor.TenantID, actor, appt.CustomerRef)
+	summary, err := s.reader.GetSummary(ctx, actor.TenantID, actor, appt.CustomerRef)
 	if err != nil {
-		if errors.Is(err, clientapi.ErrNotFound) {
+		if errors.Is(err, custapi.ErrNotFound) {
 			return scheduling.Appointment{}, s.refused(ctx, actor, appt.ID, auditActionBook, outcomeNotFound, ErrNotFound)
 		}
 		return scheduling.Appointment{}, s.internalFailure(ctx, actor, appt.ID, auditActionBook)
 	}
-	if summary.Status != clientapi.StatusActive {
+	if summary.Status != custapi.StatusActive {
 		return scheduling.Appointment{}, s.refused(ctx, actor, appt.ID, auditActionBook, outcomeDenied, ErrNotFound)
 	}
 

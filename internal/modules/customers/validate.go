@@ -1,4 +1,4 @@
-package clientrecord
+package customers
 
 import (
 	"errors"
@@ -6,10 +6,10 @@ import (
 	"strings"
 )
 
-// ErrInvalidClient is the error every Validate failure reports; test for it with
+// ErrInvalidCustomer is the error every Validate failure reports; test for it with
 // errors.Is. A validation error names the offending field and never its value,
-// so it is safe to log and safe to return to a client.
-var ErrInvalidClient = errors.New("clientrecord: invalid client record")
+// so it is safe to log and safe to return to a caller.
+var ErrInvalidCustomer = errors.New("customers: invalid client record")
 
 // uuidSegments are the hex group lengths of the canonical 8-4-4-4-12 uuid form.
 var uuidSegments = [...]int{8, 4, 4, 4, 12}
@@ -56,12 +56,12 @@ func isUUID(s string) bool {
 }
 
 // fieldErr names the bad field and why it is bad. It never takes the field's
-// value, so no value can ride into a log or a client error.
+// value, so no value can ride into a log or a caller-facing error.
 func fieldErr(field, why string) error {
-	return fmt.Errorf("%w: field %s: %s", ErrInvalidClient, field, why)
+	return fmt.Errorf("%w: field %s: %s", ErrInvalidCustomer, field, why)
 }
 
-// Validate reports whether the client record is well formed, or an error naming
+// Validate reports whether the customer record is well formed, or an error naming
 // the first bad field and why. The error never carries a field value: a rejected
 // email or name is never repeated back.
 //
@@ -74,7 +74,7 @@ func fieldErr(field, why string) error {
 // and an amendment path, and when real records are admitted this check is
 // replaced by the review that amendment requires; until then, no record with
 // synthetic false is accepted.
-func Validate(c Client) error {
+func Validate(c Customer) error {
 	if !isUUID(c.ID) {
 		return fieldErr("id", "must be a uuid")
 	}

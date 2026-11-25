@@ -13,7 +13,7 @@ import (
 )
 
 // The version range this module owns, per internal/migrate's documented
-// allocation: core 0001-0999, clientrecord 1001-1999, scheduling 2001-2999.
+// allocation: core 0001-0999, customers 1001-1999, scheduling 2001-2999.
 const (
 	minVersion = int64(1001)
 	maxVersion = int64(1999)

@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"newmill-platform/assets"
-	"newmill-platform/internal/modules/customers/clientfixtures"
+	"newmill-platform/internal/modules/customers/custfixtures"
 )
 
 const wantPolicy = "default-src 'none'; img-src 'self'; style-src 'self'"
@@ -55,7 +55,7 @@ func tableRows(body string) []string {
 }
 
 func TestIndexPage(t *testing.T) {
-	recs := clientfixtures.Generate(1, 25, "SYNTH-tenant-preview")
+	recs := custfixtures.Generate(1, 25, "SYNTH-tenant-preview")
 	h := newHandler(recs)
 	rec := serve(h, http.MethodGet, "/")
 
@@ -63,8 +63,8 @@ func TestIndexPage(t *testing.T) {
 		t.Fatalf("GET / status = %d, want 200", rec.Code)
 	}
 	body := rec.Body.String()
-	if strings.Count(body, clientfixtures.HeaderLine) != 1 {
-		t.Fatalf("HeaderLine appears %d times, want exactly 1", strings.Count(body, clientfixtures.HeaderLine))
+	if strings.Count(body, custfixtures.HeaderLine) != 1 {
+		t.Fatalf("HeaderLine appears %d times, want exactly 1", strings.Count(body, custfixtures.HeaderLine))
 	}
 	if n := tbodyRows(body); n != 25 {
 		t.Fatalf("table body rows = %d, want 25", n)
@@ -189,7 +189,7 @@ func TestLockupReverseSVG(t *testing.T) {
 }
 
 func TestStatusCards(t *testing.T) {
-	recs := clientfixtures.Generate(1, 25, "SYNTH-tenant-preview")
+	recs := custfixtures.Generate(1, 25, "SYNTH-tenant-preview")
 	active, discharged, archived := 0, 0, 0
 	for _, r := range recs {
 		switch r.Status {
@@ -214,7 +214,7 @@ func TestStatusCards(t *testing.T) {
 }
 
 func TestTablePills(t *testing.T) {
-	recs := clientfixtures.Generate(2, 12, "SYNTH-tenant-preview")
+	recs := custfixtures.Generate(2, 12, "SYNTH-tenant-preview")
 	body := serve(newHandler(recs), http.MethodGet, "/").Body.String()
 	rows := tableRows(body)
 	if len(rows) != len(recs) {
@@ -232,7 +232,7 @@ func TestTablePills(t *testing.T) {
 }
 
 func TestGivenNameOnce(t *testing.T) {
-	recs := clientfixtures.Generate(3, 12, "SYNTH-tenant-preview")
+	recs := custfixtures.Generate(3, 12, "SYNTH-tenant-preview")
 	body := serve(newHandler(recs), http.MethodGet, "/").Body.String()
 	rows := tableRows(body)
 	if len(rows) != len(recs) {
@@ -286,7 +286,7 @@ func TestSecurityHeaders(t *testing.T) {
 }
 
 func TestEscapedName(t *testing.T) {
-	recs := []clientfixtures.Record{{
+	recs := []custfixtures.Record{{
 		PreferredName: "SYNTH-P",
 		LegalName:     "SYNTH-<b>",
 		Status:        "active",

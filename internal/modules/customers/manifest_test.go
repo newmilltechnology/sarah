@@ -1,17 +1,17 @@
-package clientrecord
+package customers
 
 import (
 	"reflect"
 	"testing"
 
-	"newmill-platform/internal/modules/customers/clientapi"
+	"newmill-platform/internal/modules/customers/custapi"
 	"newmill-platform/internal/phiguard"
 )
 
 func TestManifestIdentity(t *testing.T) {
 	m := Manifest()
-	if m.Name != "client_record" {
-		t.Errorf("Manifest().Name = %q, want %q", m.Name, "client_record")
+	if m.Name != "customers" {
+		t.Errorf("Manifest().Name = %q, want %q", m.Name, "customers")
 	}
 	if m.Version != "0.1.0" {
 		t.Errorf("Manifest().Version = %q, want %q", m.Version, "0.1.0")
@@ -28,7 +28,7 @@ func TestManifestFieldsMatchClientStructFields(t *testing.T) {
 		names = append(names, f.Name)
 	}
 	if want := clientStructFieldNames(); !reflect.DeepEqual(names, want) {
-		t.Errorf("Manifest() fields = %q, want every exported field of Client, %q", names, want)
+		t.Errorf("Manifest() fields = %q, want every exported field of Customer, %q", names, want)
 	}
 }
 
@@ -87,11 +87,11 @@ func TestManifestP1FieldsAreExactlyTheNonP0List(t *testing.T) {
 
 func TestManifestEvents(t *testing.T) {
 	want := []string{
-		"client.created",
-		"client.updated",
-		clientapi.EventClientDischarged,
-		clientapi.EventClientArchived,
-		clientapi.EventClientReactivated,
+		"customer.created",
+		"customer.updated",
+		custapi.EventCustomerDischarged,
+		custapi.EventCustomerArchived,
+		custapi.EventCustomerReactivated,
 	}
 	got := Manifest().Events
 	if !reflect.DeepEqual(got, want) {

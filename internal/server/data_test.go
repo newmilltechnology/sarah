@@ -14,9 +14,10 @@ import (
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/careteam"
 	"newmill-platform/internal/identity/session"
+	"newmill-platform/internal/modules/clinical/clinicalhttp"
 	"newmill-platform/internal/modules/clinical/notes"
-	"newmill-platform/internal/modules/customers/clienthttp"
-	"newmill-platform/internal/modules/customers/clientsvc"
+	"newmill-platform/internal/modules/customers/custhttp"
+	"newmill-platform/internal/modules/customers/custsvc"
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/schedhttp"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
@@ -68,7 +69,7 @@ func newDataFixture(t *testing.T) *fixture {
 	writer := audit.NewWriter(log)
 	team := careteam.NewMemoryStoreWithChain(log)
 	pol := dataPolicies{tenants: f.tenants, team: team}
-	clients, err := clientsvc.New(clientsvc.NewMemoryStore(), pol, writer)
+	clients, err := custsvc.New(custsvc.NewMemoryStore(), pol, writer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,8 +89,9 @@ func newDataFixture(t *testing.T) *fixture {
 	// as module routes, as serverwire mounts them.
 	relay := audit.NewRelay(team)
 	var routes []ModuleRoute
-	for _, r := range append(clienthttp.Routes(clienthttp.Deps{Clients: clients, Notes: ns, CareTeam: cts,
-		Kick: func(tenantID string) { _, _ = relay.Run(context.Background(), tenantID) }}),
+	for _, r := range append(append(custhttp.Routes(custhttp.Deps{Customers: clients}),
+		clinicalhttp.Routes(clinicalhttp.Deps{Notes: ns, CareTeam: cts,
+			Kick: func(tenantID string) { _, _ = relay.Run(context.Background(), tenantID) }})...),
 		schedhttp.Routes(schedhttp.Deps{Schedule: sched, Types: types{synthTypeID}, Clock: f.clock.Now})...) {
 		routes = append(routes, ModuleRoute{Pattern: r.Pattern, Handler: r.Handler, MaxBody: r.MaxBody})
 	}
@@ -139,32 +141,32 @@ func TestDataRoutesEndToEnd(t *testing.T) {
 	}
 
 	// The admin creates a client and reads it back.
-	rec = call(t, f, http.MethodPost, "/v1/clients", admin, clienthttp.ClientJSON{LegalName: "SYNTH Alder", PreferredName: "SYNTH Al",
+	rec = call(t, f, http.MethodPost, "/v1/customers", admin, custhttp.CustomerJSON{LegalName: "SYNTH Alder", PreferredName: "SYNTH Al",
 		DateOfBirth: "1990-04-02", Email: "synth.alder@example.invalid", ReminderChannels: []string{"email"}})
 	assertStatus(t, rec, http.StatusCreated)
 	clientID := idOf(t, rec)
-	rec = call(t, f, http.MethodGet, "/v1/clients/"+clientID, admin, nil)
+	rec = call(t, f, http.MethodGet, "/v1/customers/"+clientID, admin, nil)
 	assertStatus(t, rec, http.StatusOK)
-	var got clienthttp.ClientJSON
+	var got custhttp.CustomerJSON
 	_ = json.Unmarshal(rec.Body.Bytes(), &got)
 	if got.LegalName != "SYNTH Alder" || got.DateOfBirth != "1990-04-02" || !got.Synthetic || got.Status != "active" {
 		t.Fatalf("client = %+v", got)
 	}
 	got.City = "SYNTH City"
-	assertStatus(t, call(t, f, http.MethodPost, "/v1/clients/"+clientID, admin, got), http.StatusNoContent)
-	rec = call(t, f, http.MethodGet, "/v1/clients", admin, nil)
+	assertStatus(t, call(t, f, http.MethodPost, "/v1/customers/"+clientID, admin, got), http.StatusNoContent)
+	rec = call(t, f, http.MethodGet, "/v1/customers", admin, nil)
 	assertStatus(t, rec, http.StatusOK)
 	if !strings.Contains(rec.Body.String(), clientID) {
 		t.Fatalf("client list = %s", rec.Body.String())
 	}
 
 	// Off the care team, the clinician sees nothing and may write no note.
-	assertStatus(t, call(t, f, http.MethodGet, "/v1/clients/"+clientID, clin, nil), http.StatusNotFound)
+	assertStatus(t, call(t, f, http.MethodGet, "/v1/customers/"+clientID, clin, nil), http.StatusNotFound)
 	note := map[string]string{"kind": "session", "session_date": "2026-11-19", "body": "SYNTH note body"}
-	assertStatus(t, call(t, f, http.MethodPost, "/v1/clients/"+clientID+"/notes", clin, note), http.StatusForbidden)
+	assertStatus(t, call(t, f, http.MethodPost, "/v1/customers/"+clientID+"/notes", clin, note), http.StatusForbidden)
 
 	// The admin puts the clinician on the team; the relay activates it.
-	rec = call(t, f, http.MethodPost, "/v1/clients/"+clientID+"/care-team", admin, map[string]string{"clinician_id": userID})
+	rec = call(t, f, http.MethodPost, "/v1/customers/"+clientID+"/care-team", admin, map[string]string{"clinician_id": userID})
 	assertStatus(t, rec, http.StatusCreated)
 	memberID := idOf(t, rec)
 	rec = call(t, f, http.MethodGet, "/v1/care-team/pending", admin, nil)
@@ -174,10 +176,10 @@ func TestDataRoutesEndToEnd(t *testing.T) {
 	}
 
 	// Now the clinician reads the chart and writes a note; the admin reads it.
-	assertStatus(t, call(t, f, http.MethodGet, "/v1/clients/"+clientID, clin, nil), http.StatusOK)
-	rec = call(t, f, http.MethodPost, "/v1/clients/"+clientID+"/notes", clin, note)
+	assertStatus(t, call(t, f, http.MethodGet, "/v1/customers/"+clientID, clin, nil), http.StatusOK)
+	rec = call(t, f, http.MethodPost, "/v1/customers/"+clientID+"/notes", clin, note)
 	assertStatus(t, rec, http.StatusCreated)
-	rec = call(t, f, http.MethodGet, "/v1/clients/"+clientID+"/notes", admin, nil)
+	rec = call(t, f, http.MethodGet, "/v1/customers/"+clientID+"/notes", admin, nil)
 	assertStatus(t, rec, http.StatusOK)
 	if !strings.Contains(rec.Body.String(), "SYNTH note body") {
 		t.Fatalf("notes = %s", rec.Body.String())
@@ -206,11 +208,11 @@ func TestDataRoutesEndToEnd(t *testing.T) {
 
 	// Ending the membership takes the clinician off at once.
 	assertStatus(t, call(t, f, http.MethodPost, "/v1/care-team/end", admin, map[string]string{"member_id": memberID}), http.StatusNoContent)
-	assertStatus(t, call(t, f, http.MethodGet, "/v1/clients/"+clientID, clin, nil), http.StatusNotFound)
+	assertStatus(t, call(t, f, http.MethodGet, "/v1/customers/"+clientID, clin, nil), http.StatusNotFound)
 
 	// Every change landed in the audit chain, which verifies.
 	events := auditOf(t, f)
-	for _, want := range []string{"client_record.create", "client_record.update", "care_team.add", "care_team.end",
+	for _, want := range []string{"customers.create", "customers.update", "care_team.add", "care_team.end",
 		"client_note.write", "scheduling.appointment.book", "scheduling.appointment.move", "scheduling.appointment.cancel"} {
 		found := false
 		for _, e := range events {
@@ -230,16 +232,16 @@ func TestDataRoutesEndToEnd(t *testing.T) {
 func TestDataRoutesNeedAVerifiedSession(t *testing.T) {
 	f := newDataFixture(t)
 	pre := tokenFrom(login(f, email, f.password, tenantID))
-	for _, path := range []string{"/v1/clients", "/v1/staff", "/v1/care-team/pending", "/v1/appointment-types"} {
+	for _, path := range []string{"/v1/customers", "/v1/staff", "/v1/care-team/pending", "/v1/appointment-types"} {
 		assertStatus(t, call(t, f, http.MethodGet, path, pre, nil), http.StatusUnauthorized)
 		assertStatus(t, call(t, f, http.MethodGet, path, "", nil), http.StatusUnauthorized)
 	}
 	admin := loginVerified(t, f, tenantID, adminEmail)
-	assertStatus(t, call(t, f, http.MethodGet, "/v1/clients/SYNTH", admin, nil), http.StatusNotFound)
+	assertStatus(t, call(t, f, http.MethodGet, "/v1/customers/SYNTH", admin, nil), http.StatusNotFound)
 	assertStatus(t, call(t, f, http.MethodGet, "/v1/appointments?from=x&to=y", admin, nil), http.StatusBadRequest)
-	assertStatus(t, call(t, f, http.MethodPost, "/v1/clients", admin, clienthttp.ClientJSON{LegalName: "SYNTH", DateOfBirth: "02/04/1990"}), http.StatusBadRequest)
+	assertStatus(t, call(t, f, http.MethodPost, "/v1/customers", admin, custhttp.CustomerJSON{LegalName: "SYNTH", DateOfBirth: "02/04/1990"}), http.StatusBadRequest)
 	// The clinic routes are not mounted on a server without the services.
 	plain := newFixture(t)
 	tok := loginVerified(t, plain, tenantID, adminEmail)
-	assertStatus(t, call(t, plain, http.MethodGet, "/v1/clients", tok, nil), http.StatusNotFound)
+	assertStatus(t, call(t, plain, http.MethodGet, "/v1/customers", tok, nil), http.StatusNotFound)
 }

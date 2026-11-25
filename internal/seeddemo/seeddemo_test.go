@@ -15,7 +15,7 @@ import (
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/migrate"
-	"newmill-platform/internal/modules/customers/clientfixtures"
+	"newmill-platform/internal/modules/customers/custfixtures"
 	"newmill-platform/internal/serverwire"
 	"newmill-platform/internal/tenancy"
 	"newmill-platform/internal/testdb"
@@ -138,6 +138,6 @@ func TestSeedClinicOverPostgres(t *testing.T) {
 	}
 }
 
-func fixtureRecord() clientfixtures.Record {
-	return clientfixtures.Generate(1, 1, "SYNTH-tenant")[0]
+func fixtureRecord() custfixtures.Record {
+	return custfixtures.Generate(1, 1, "SYNTH-tenant")[0]
 }

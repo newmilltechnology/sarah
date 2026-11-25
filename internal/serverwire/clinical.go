@@ -11,21 +11,20 @@ import (
 	"newmill-platform/internal/careteam"
 	"newmill-platform/internal/careteam/pgcareteam"
 	"newmill-platform/internal/module"
+	"newmill-platform/internal/modules/clinical/clinicalhttp"
 	clinicalmigrations "newmill-platform/internal/modules/clinical/migrations"
 	"newmill-platform/internal/modules/clinical/notes"
 	"newmill-platform/internal/modules/clinical/notes/notespg"
-	"newmill-platform/internal/modules/customers/clienthttp"
-	"newmill-platform/internal/modules/customers/clientsvc"
+	"newmill-platform/internal/modules/customers/custsvc"
 )
 
 // ClinicalModule is the clinical layer over the customer record: notes and
-// the care team, with their routes. The client routes stay with
-// CustomersModule; clienthttp.Routes mounts only the groups whose service
-// is set, so Clients is left unset here.
+// the care team, with their routes (clinicalhttp). The customer routes stay
+// with CustomersModule.
 func ClinicalModule() module.Module {
 	return module.Module{Name: "clinical", Requires: []string{"customers", "scheduling"}, Migrations: clinicalmigrations.FS,
 		Data: func(c *module.Context) error {
-			if _, ok := module.Get[*clientsvc.Service](c, ServiceClients); !ok {
+			if _, ok := module.Get[*custsvc.Service](c, ServiceCustomers); !ok {
 				return errors.New("clinical needs the customer record")
 			}
 			writer := audit.NewWriter(pgstore.New(c.Pool))
@@ -48,7 +47,7 @@ func ClinicalModule() module.Module {
 				}
 			}
 			relay := c.Deps.Relay
-			addRoutes(c, clienthttp.Routes(clienthttp.Deps{Notes: noteSvc, CareTeam: team,
+			addRoutes(c, clinicalhttp.Routes(clinicalhttp.Deps{Notes: noteSvc, CareTeam: team,
 				Kick: func(tenantID string) {
 					if relay != nil {
 						_, _ = relay.Run(context.Background(), tenantID)

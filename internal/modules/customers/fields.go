@@ -1,25 +1,25 @@
-package clientrecord
+package customers
 
 import "newmill-platform/internal/phiguard"
 
-// clientPrefix starts every field name this package registers with phiguard.
-// A field nested in a struct of Client adds the nested name after a dot, so
-// the phone of the emergency contact is "client_record.emergency_contact.phone".
-const clientPrefix = "client_record."
+// customerPrefix starts every field name this package registers with phiguard.
+// A field nested in a struct of Customer adds the nested name after a dot, so
+// the phone of the emergency contact is "customers.emergency_contact.phone".
+const customerPrefix = "customers."
 
-// fieldSpec is one field of Client: its snake_case name under clientPrefix and
-// its sensitivity class. clientFields is the single table behind FieldNames,
+// fieldSpec is one field of Customer: its snake_case name under customerPrefix and
+// its sensitivity class. customerFields is the single table behind FieldNames,
 // RegisterFields and Manifest, so the three cannot drift apart.
 type fieldSpec struct {
 	name  string
 	class phiguard.Class
 }
 
-// clientFields lists every field of Client in declaration order. The bookkeeping
+// customerFields lists every field of Customer in declaration order. The bookkeeping
 // fields a record carries about itself (ids, status, timestamps and the
 // synthetic flag) are P0. Everything that describes the person is P1, the
-// client's own details, contact preferences and emergency contact.
-var clientFields = []fieldSpec{
+// customer's own details, contact preferences and emergency contact.
+var customerFields = []fieldSpec{
 	{name: "id", class: phiguard.P0},
 	{name: "tenant_id", class: phiguard.P0},
 	{name: "legal_name", class: phiguard.P1},
@@ -46,22 +46,22 @@ var clientFields = []fieldSpec{
 }
 
 // FieldNames returns every field name RegisterFields registers and every field
-// Manifest reports, each one prefixed with "client_record.", in the declaration
-// order of Client. The caller gets a fresh slice and may modify it freely.
+// Manifest reports, each one prefixed with "customers.", in the declaration
+// order of Customer. The caller gets a fresh slice and may modify it freely.
 func FieldNames() []string {
-	names := make([]string, 0, len(clientFields))
-	for _, f := range clientFields {
-		names = append(names, clientPrefix+f.name)
+	names := make([]string, 0, len(customerFields))
+	for _, f := range customerFields {
+		names = append(names, customerPrefix+f.name)
 	}
 	return names
 }
 
-// RegisterFields records the sensitivity class of every field of Client with
+// RegisterFields records the sensitivity class of every field of Customer with
 // phiguard: the ids, status, timestamps and synthetic flag as P0, and every
 // field that describes the person as P1. It is idempotent and safe to call
 // more than once. FieldNames lists the names it registers.
 func RegisterFields() {
-	for _, f := range clientFields {
-		phiguard.Register(clientPrefix+f.name, f.class)
+	for _, f := range customerFields {
+		phiguard.Register(customerPrefix+f.name, f.class)
 	}
 }

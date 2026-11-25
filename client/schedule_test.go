@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"newmill-platform/internal/modules/customers/clientfixtures"
+	"newmill-platform/internal/modules/customers/custfixtures"
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/schedfixtures"
 )
 
-func activeIDs(recs []clientfixtures.Record) []string {
+func activeIDs(recs []custfixtures.Record) []string {
 	ids := make([]string, 0, len(recs))
 	for _, r := range recs {
 		if r.Status == "active" {
@@ -22,12 +22,12 @@ func activeIDs(recs []clientfixtures.Record) []string {
 	return ids
 }
 
-func previewAppointments(recs []clientfixtures.Record) []scheduling.Appointment {
+func previewAppointments(recs []custfixtures.Record) []scheduling.Appointment {
 	return schedfixtures.Day(1, "SYNTH-tenant-preview", previewClinicianID, previewDay, activeIDs(recs))
 }
 
 func TestSchedulePage(t *testing.T) {
-	recs := clientfixtures.Generate(1, 25, "SYNTH-tenant-preview")
+	recs := custfixtures.Generate(1, 25, "SYNTH-tenant-preview")
 	rec := serve(newHandler(recs), http.MethodGet, "/schedule")
 
 	if rec.Code != http.StatusOK {
@@ -65,7 +65,7 @@ func TestSchedulePage(t *testing.T) {
 }
 
 func TestScheduleNav(t *testing.T) {
-	recs := clientfixtures.Generate(1, 25, "SYNTH-tenant-preview")
+	recs := custfixtures.Generate(1, 25, "SYNTH-tenant-preview")
 	h := newHandler(recs)
 
 	schedule := serve(h, http.MethodGet, "/schedule").Body.String()
@@ -95,7 +95,7 @@ func TestScheduleNav(t *testing.T) {
 }
 
 func TestScheduleRows(t *testing.T) {
-	recs := clientfixtures.Generate(1, 25, "SYNTH-tenant-preview")
+	recs := custfixtures.Generate(1, 25, "SYNTH-tenant-preview")
 	appointments := previewAppointments(recs)
 	body := serve(newHandler(recs), http.MethodGet, "/schedule").Body.String()
 	rows := tableRows(body)
@@ -117,7 +117,7 @@ func TestScheduleRows(t *testing.T) {
 }
 
 func TestScheduleStatusText(t *testing.T) {
-	recs := clientfixtures.Generate(1, 25, "SYNTH-tenant-preview")
+	recs := custfixtures.Generate(1, 25, "SYNTH-tenant-preview")
 	appointments := previewAppointments(recs)
 	late := 0
 	for _, a := range appointments {
@@ -139,7 +139,7 @@ func TestScheduleStatusText(t *testing.T) {
 }
 
 func TestScheduleCards(t *testing.T) {
-	recs := clientfixtures.Generate(1, 25, "SYNTH-tenant-preview")
+	recs := custfixtures.Generate(1, 25, "SYNTH-tenant-preview")
 	appointments := previewAppointments(recs)
 	bookedConfirmed, attended, cancelledNoShow := 0, 0, 0
 	for _, a := range appointments {
@@ -166,7 +166,7 @@ func TestScheduleCards(t *testing.T) {
 }
 
 func TestScheduleNoClientDetails(t *testing.T) {
-	recs := clientfixtures.Generate(1, 25, "SYNTH-tenant-preview")
+	recs := custfixtures.Generate(1, 25, "SYNTH-tenant-preview")
 	body := serve(newHandler(recs), http.MethodGet, "/schedule").Body.String()
 
 	for _, r := range recs {
@@ -183,7 +183,7 @@ func TestScheduleNoClientDetails(t *testing.T) {
 }
 
 func TestScheduleEscapedClientName(t *testing.T) {
-	recs := []clientfixtures.Record{{
+	recs := []custfixtures.Record{{
 		ID:            "11111111-1111-4111-8111-111111111111",
 		TenantID:      "SYNTH-tenant-preview",
 		LegalName:     "SYNTH-<b>",
@@ -270,7 +270,7 @@ func previewClock(hhmm string) (time.Time, error) {
 }
 
 func TestScheduleOpenSlots(t *testing.T) {
-	recs := clientfixtures.Generate(1, 25, "SYNTH-tenant-preview")
+	recs := custfixtures.Generate(1, 25, "SYNTH-tenant-preview")
 	body := serve(newHandler(recs), http.MethodGet, "/schedule").Body.String()
 
 	if !strings.Contains(body, "<h2>Open slots</h2>") {

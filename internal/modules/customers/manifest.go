@@ -1,29 +1,29 @@
-package clientrecord
+package customers
 
 import (
-	"newmill-platform/internal/modules/customers/clientapi"
+	"newmill-platform/internal/modules/customers/custapi"
 	"newmill-platform/internal/phiguard"
 )
 
 // The identity of this module, as the manifest reports it.
 const (
-	manifestName    = "client_record"
+	manifestName    = "customers"
 	manifestVersion = "0.1.0"
 	manifestOwner   = "New Mill Technology"
 )
 
-// The two event names this package adds to the three clientapi already
-// publishes for the client lifecycle.
+// The two event names this package adds to the three custapi already
+// publishes for the customer lifecycle.
 const (
-	eventClientCreated = "client.created"
-	eventClientUpdated = "client.updated"
+	eventCustomerCreated = "customer.created"
+	eventCustomerUpdated = "customer.updated"
 )
 
 // ManifestField is one field of the module in the manifest: its registered
 // phiguard name and its sensitivity class.
 type ManifestField struct {
 	// Name is the field's full registered name, such as
-	// "client_record.emergency_contact.phone".
+	// "customers.emergency_contact.phone".
 	Name string
 	// Class is the field's sensitivity class as phiguard knows it.
 	Class phiguard.Class
@@ -36,20 +36,20 @@ type ModuleManifest struct {
 	Name    string
 	Version string
 	Owner   string
-	// Fields lists every field of Client with its class, in declaration order.
+	// Fields lists every field of Customer with its class, in declaration order.
 	Fields []ManifestField
 	// Events lists the names of the events this module emits.
 	Events []string
 	// OutsideServices lists the services outside this repository the module
-	// needs. It is empty: the Client Record module needs none beyond the core.
+	// needs. It is empty: the Customers module needs none beyond the core.
 	OutsideServices []string
 }
 
-// Manifest returns the manifest of the Client Record module.
+// Manifest returns the manifest of the Customers module.
 //
 // The fields it reports come from the same table RegisterFields registers with
 // phiguard and FieldNames lists, so the manifest and the registry cannot drift
-// apart. The three lifecycle event names come from clientapi for the same
+// apart. The three lifecycle event names come from custapi for the same
 // reason. The caller gets fresh slices in Fields, Events and OutsideServices and
 // may modify them freely.
 func Manifest() ModuleManifest {
@@ -57,19 +57,19 @@ func Manifest() ModuleManifest {
 		Name:            manifestName,
 		Version:         manifestVersion,
 		Owner:           manifestOwner,
-		Fields:          make([]ManifestField, 0, len(clientFields)),
+		Fields:          make([]ManifestField, 0, len(customerFields)),
 		Events:          make([]string, 0, 5),
 		OutsideServices: []string{},
 	}
-	for _, f := range clientFields {
-		m.Fields = append(m.Fields, ManifestField{Name: clientPrefix + f.name, Class: f.class})
+	for _, f := range customerFields {
+		m.Fields = append(m.Fields, ManifestField{Name: customerPrefix + f.name, Class: f.class})
 	}
 	m.Events = append(m.Events,
-		eventClientCreated,
-		eventClientUpdated,
-		clientapi.EventClientDischarged,
-		clientapi.EventClientArchived,
-		clientapi.EventClientReactivated,
+		eventCustomerCreated,
+		eventCustomerUpdated,
+		custapi.EventCustomerDischarged,
+		custapi.EventCustomerArchived,
+		custapi.EventCustomerReactivated,
 	)
 	return m
 }

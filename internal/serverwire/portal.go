@@ -14,8 +14,8 @@ import (
 	"newmill-platform/internal/fieldweb"
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/module"
-	"newmill-platform/internal/modules/customers/clientpg"
-	"newmill-platform/internal/modules/customers/clientsvc"
+	"newmill-platform/internal/modules/customers/custpg"
+	"newmill-platform/internal/modules/customers/custsvc"
 	"newmill-platform/internal/modules/portal"
 	"newmill-platform/internal/modules/portal/portalapi"
 	"newmill-platform/internal/modules/portal/portalfixtures"
@@ -78,7 +78,7 @@ func PortalModuleWired() module.Module {
 // schedule and appointment-type services clientrecord and scheduling
 // published, as later modules do, rather than building its own.
 func portalData(c *module.Context) error {
-	clients, okC := module.Get[*clientsvc.Service](c, ServiceClients)
+	clients, okC := module.Get[*custsvc.Service](c, ServiceCustomers)
 	sched, okS := module.Get[*schedsvc.Service](c, schedapi.ServiceAppointments)
 	catalog, okT := module.Get[*catalogpg.Store](c, schedapi.ServiceBookableTypes)
 	if !okC || !okS || !okT {
@@ -87,7 +87,7 @@ func portalData(c *module.Context) error {
 	if c.Settings == nil {
 		return errors.New("portal needs settings")
 	}
-	clientStore, err := clientpg.New(c.Pool)
+	clientStore, err := custpg.New(c.Pool)
 	if err != nil {
 		return errors.New("client store")
 	}
@@ -191,7 +191,7 @@ func PortalSampleForm(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, 
 	if err != nil {
 		return errors.New("portal store")
 	}
-	clientStore, err := clientpg.New(pool)
+	clientStore, err := custpg.New(pool)
 	if err != nil {
 		return errors.New("client store")
 	}

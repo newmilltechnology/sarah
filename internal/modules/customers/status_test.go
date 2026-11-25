@@ -1,4 +1,4 @@
-package clientrecord
+package customers
 
 import (
 	"errors"

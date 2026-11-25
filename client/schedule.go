@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"newmill-platform/internal/modules/customers/clientfixtures"
+	"newmill-platform/internal/modules/customers/custfixtures"
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/availability"
 	"newmill-platform/internal/modules/scheduling/schedfixtures"
@@ -109,9 +109,9 @@ type scheduleHandler struct {
 	data scheduleData
 }
 
-func newScheduleHandler(recs []clientfixtures.Record) *scheduleHandler {
+func newScheduleHandler(recs []custfixtures.Record) *scheduleHandler {
 	ids := make([]string, 0, len(recs))
-	byID := make(map[string]clientfixtures.Record, len(recs))
+	byID := make(map[string]custfixtures.Record, len(recs))
 	for _, r := range recs {
 		byID[r.ID] = r
 		if r.Status == "active" {

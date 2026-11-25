@@ -200,56 +200,56 @@ func (c *Client) Staff(ctx context.Context) ([]Staff, error) {
 // Clients lists the clients the user may see.
 func (c *Client) Clients(ctx context.Context) ([]ClientSummary, error) {
 	var out []ClientSummary
-	return out, c.call(ctx, http.MethodGet, "/v1/clients", nil, nil, &out)
+	return out, c.call(ctx, http.MethodGet, "/v1/customers", nil, nil, &out)
 }
 
 // GetClient reads one client's record.
 func (c *Client) GetClient(ctx context.Context, id string) (ClientRecord, error) {
 	var out ClientRecord
-	return out, c.call(ctx, http.MethodGet, "/v1/clients/"+url.PathEscape(id), nil, nil, &out)
+	return out, c.call(ctx, http.MethodGet, "/v1/customers/"+url.PathEscape(id), nil, nil, &out)
 }
 
 // CreateClient creates a client and returns its id.
 func (c *Client) CreateClient(ctx context.Context, rec ClientRecord) (string, error) {
 	rec.ID = ""
 	var out idReply
-	return out.ID, c.call(ctx, http.MethodPost, "/v1/clients", rec, nil, &out)
+	return out.ID, c.call(ctx, http.MethodPost, "/v1/customers", rec, nil, &out)
 }
 
 // UpdateClient saves a client's details.
 func (c *Client) UpdateClient(ctx context.Context, rec ClientRecord) error {
-	return c.call(ctx, http.MethodPost, "/v1/clients/"+url.PathEscape(rec.ID), rec, nil, nil)
+	return c.call(ctx, http.MethodPost, "/v1/customers/"+url.PathEscape(rec.ID), rec, nil, nil)
 }
 
 // SetClientStatus moves a client to active, discharged or archived.
 func (c *Client) SetClientStatus(ctx context.Context, id, status string) error {
-	return c.call(ctx, http.MethodPost, "/v1/clients/"+url.PathEscape(id)+"/status", map[string]string{"status": status}, nil, nil)
+	return c.call(ctx, http.MethodPost, "/v1/customers/"+url.PathEscape(id)+"/status", map[string]string{"status": status}, nil, nil)
 }
 
 // Notes lists a client's notes, oldest first.
 func (c *Client) Notes(ctx context.Context, clientID string) ([]Note, error) {
 	var out []Note
-	return out, c.call(ctx, http.MethodGet, "/v1/clients/"+url.PathEscape(clientID)+"/notes", nil, nil, &out)
+	return out, c.call(ctx, http.MethodGet, "/v1/customers/"+url.PathEscape(clientID)+"/notes", nil, nil, &out)
 }
 
 // WriteNote saves a note (kind "session", or "addendum" with amends) and
 // returns its id. sessionDate is YYYY-MM-DD.
 func (c *Client) WriteNote(ctx context.Context, clientID, kind, amends, sessionDate, body string) (string, error) {
 	var out idReply
-	return out.ID, c.call(ctx, http.MethodPost, "/v1/clients/"+url.PathEscape(clientID)+"/notes",
+	return out.ID, c.call(ctx, http.MethodPost, "/v1/customers/"+url.PathEscape(clientID)+"/notes",
 		map[string]string{"kind": kind, "amends_note_id": amends, "session_date": sessionDate, "body": body}, nil, &out)
 }
 
 // CareTeam lists a client's care team, pending members included.
 func (c *Client) CareTeam(ctx context.Context, clientID string) ([]Member, error) {
 	var out []Member
-	return out, c.call(ctx, http.MethodGet, "/v1/clients/"+url.PathEscape(clientID)+"/care-team", nil, nil, &out)
+	return out, c.call(ctx, http.MethodGet, "/v1/customers/"+url.PathEscape(clientID)+"/care-team", nil, nil, &out)
 }
 
 // AddToCareTeam puts a clinician on a client's care team.
 func (c *Client) AddToCareTeam(ctx context.Context, clientID, clinicianID string) (string, error) {
 	var out idReply
-	return out.ID, c.call(ctx, http.MethodPost, "/v1/clients/"+url.PathEscape(clientID)+"/care-team",
+	return out.ID, c.call(ctx, http.MethodPost, "/v1/customers/"+url.PathEscape(clientID)+"/care-team",
 		map[string]string{"clinician_id": clinicianID}, nil, &out)
 }
 

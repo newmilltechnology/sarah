@@ -4,7 +4,7 @@
 // Version ranges for migration file names:
 //
 //	core server/migrations:            0001-0999
-//	internal/modules/clientrecord:     1001-1999
+//	internal/modules/customers:     1001-1999
 //	internal/modules/scheduling:       2001-2999
 //
 // each later module takes the next thousand. One schema_migrations table

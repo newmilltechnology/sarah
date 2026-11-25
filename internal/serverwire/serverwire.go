@@ -20,7 +20,7 @@ import (
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/module"
 	"newmill-platform/internal/modules/clinical/notes"
-	"newmill-platform/internal/modules/customers/clientsvc"
+	"newmill-platform/internal/modules/customers/custsvc"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/modules/scheduling/schedapi"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
@@ -36,7 +36,7 @@ import (
 // same through its modules.
 type ClinicData struct {
 	server.DataDeps // the routes, for server.Deps.Data
-	Clients         *clientsvc.Service
+	Clients         *custsvc.Service
 	Notes           *notes.Service
 	CareTeam        *careteam.Service
 	Schedule        *schedsvc.Service
@@ -55,7 +55,7 @@ func DataDeps(pool *pgxpool.Pool, fieldKey []byte) (ClinicData, *audit.Relay, er
 		}
 	}
 	out := ClinicData{DataDeps: deps.Data}
-	out.Clients, _ = module.Get[*clientsvc.Service](c, ServiceClients)
+	out.Clients, _ = module.Get[*custsvc.Service](c, ServiceCustomers)
 	out.Notes, _ = module.Get[*notes.Service](c, ServiceNotes)
 	out.CareTeam, _ = module.Get[*careteam.Service](c, ServiceCareTeam)
 	out.Schedule, _ = module.Get[*schedsvc.Service](c, schedapi.ServiceAppointments)

@@ -10,7 +10,7 @@ import (
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
-	"newmill-platform/internal/modules/customers/clientsvc"
+	"newmill-platform/internal/modules/customers/custsvc"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/notify"
 	"newmill-platform/internal/notify/pgnotify"
@@ -39,7 +39,7 @@ func TestJobWiresOverPool(t *testing.T) {
 	}
 	defer pool.Close()
 	w := audit.NewWriter(audit.NewMemoryStore())
-	clients, err := clientsvc.New(clientsvc.NewMemoryStore(), noPolicy{}, w)
+	clients, err := custsvc.New(custsvc.NewMemoryStore(), noPolicy{}, w)
 	if err != nil {
 		t.Fatal(err)
 	}

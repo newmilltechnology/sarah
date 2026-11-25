@@ -14,7 +14,7 @@ import (
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/modules/customers"
-	"newmill-platform/internal/modules/customers/clientapi"
+	"newmill-platform/internal/modules/customers/custapi"
 	"newmill-platform/internal/modules/portal"
 	"newmill-platform/internal/modules/portal/portalapi"
 	"newmill-platform/internal/modules/portal/portalpages"
@@ -29,14 +29,14 @@ import (
 // confirmed to exist.
 // Clinical layer (plan v2): intake, moves there; wording left as is.
 type Clients struct {
-	Reader clientapi.Reader
+	Reader custapi.Reader
 }
 
 var _ portal.ClientAccess = Clients{}
 
 // notFound reports an error that means "no such client for this actor".
 func notFound(err error) bool {
-	if errors.Is(err, clientapi.ErrNotFound) {
+	if errors.Is(err, custapi.ErrNotFound) {
 		return true
 	}
 	var ce *phiguard.ClientError
@@ -51,7 +51,7 @@ func (c Clients) ClientVisible(ctx context.Context, a authz.Actor, clientID stri
 	if c.Reader == nil {
 		return false, nil
 	}
-	_, err := c.Reader.GetClientSummary(ctx, a.TenantID, a, clientID)
+	_, err := c.Reader.GetSummary(ctx, a.TenantID, a, clientID)
 	switch {
 	case err == nil:
 		return true, nil
@@ -78,10 +78,10 @@ func (c Clients) OnCareTeam(ctx context.Context, a authz.Actor, clientID string)
 	}
 }
 
-// ClientGetter is the Client Record store's read of one client (clientsvc.Store).
+// ClientGetter is the Client Record store's read of one client (custsvc.Store).
 // Clinical layer (plan v2): intake, moves there; wording left as is.
 type ClientGetter interface {
-	Get(ctx context.Context, tenantID, clientID string) (clientrecord.Client, bool, error)
+	Get(ctx context.Context, tenantID, clientID string) (customers.Customer, bool, error)
 }
 
 // BirthDates gives the portal the date of birth on file. The client filling
@@ -113,7 +113,7 @@ func (b BirthDates) BirthDate(ctx context.Context, tenantID, clientID string) (t
 // Settings are required.
 type Inputs struct {
 	Store       portal.Store
-	Clients     clientapi.Reader
+	Clients     custapi.Reader
 	ClientStore ClientGetter
 	Writer      *audit.Writer
 	Settings    *settings.Settings

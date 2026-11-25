@@ -1,4 +1,4 @@
-package clientrecord
+package customers
 
 import (
 	"reflect"
@@ -12,41 +12,41 @@ import (
 // wantFieldNames are the names RegisterFields registers and FieldNames returns,
 // written out in full here so a change to the table has to be made twice.
 var wantFieldNames = []string{
-	"client_record.id",
-	"client_record.tenant_id",
-	"client_record.legal_name",
-	"client_record.preferred_name",
-	"client_record.pronouns",
-	"client_record.date_of_birth",
-	"client_record.phone",
-	"client_record.email",
-	"client_record.address_line_1",
-	"client_record.address_line_2",
-	"client_record.city",
-	"client_record.region",
-	"client_record.postal_code",
-	"client_record.contact_prefs.channels",
-	"client_record.contact_prefs.allow_voicemail",
-	"client_record.emergency_contact.name",
-	"client_record.emergency_contact.relationship",
-	"client_record.emergency_contact.phone",
-	"client_record.status",
-	"client_record.created_at",
-	"client_record.updated_at",
-	"client_record.archived_at",
-	"client_record.synthetic",
+	"customers.id",
+	"customers.tenant_id",
+	"customers.legal_name",
+	"customers.preferred_name",
+	"customers.pronouns",
+	"customers.date_of_birth",
+	"customers.phone",
+	"customers.email",
+	"customers.address_line_1",
+	"customers.address_line_2",
+	"customers.city",
+	"customers.region",
+	"customers.postal_code",
+	"customers.contact_prefs.channels",
+	"customers.contact_prefs.allow_voicemail",
+	"customers.emergency_contact.name",
+	"customers.emergency_contact.relationship",
+	"customers.emergency_contact.phone",
+	"customers.status",
+	"customers.created_at",
+	"customers.updated_at",
+	"customers.archived_at",
+	"customers.synthetic",
 }
 
 // wantP0Names are the fields that carry no PHI about the person. Every field
 // FieldNames returns and every manifest field not listed here must be P1.
 var wantP0Names = []string{
-	"client_record.id",
-	"client_record.tenant_id",
-	"client_record.status",
-	"client_record.created_at",
-	"client_record.updated_at",
-	"client_record.archived_at",
-	"client_record.synthetic",
+	"customers.id",
+	"customers.tenant_id",
+	"customers.status",
+	"customers.created_at",
+	"customers.updated_at",
+	"customers.archived_at",
+	"customers.synthetic",
 }
 
 // snakeCase turns a Go field name into the snake_case name this package
@@ -107,7 +107,7 @@ func structFieldNames(prefix string, typ reflect.Type) []string {
 }
 
 func clientStructFieldNames() []string {
-	return structFieldNames("client_record.", reflect.TypeOf(Client{}))
+	return structFieldNames("customers.", reflect.TypeOf(Customer{}))
 }
 
 func TestFieldNames(t *testing.T) {
@@ -121,7 +121,7 @@ func TestFieldNamesMatchClientStructFields(t *testing.T) {
 	got := FieldNames()
 	want := clientStructFieldNames()
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("FieldNames() = %q, want every exported field of Client, %q", got, want)
+		t.Errorf("FieldNames() = %q, want every exported field of Customer, %q", got, want)
 	}
 }
 

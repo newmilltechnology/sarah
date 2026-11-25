@@ -1,47 +1,47 @@
-package clientrecord
+package customers
 
 import (
 	"errors"
 
-	"newmill-platform/internal/modules/customers/clientapi"
+	"newmill-platform/internal/modules/customers/custapi"
 )
 
 // ErrInvalidTransition is the single error Transition returns for every move it
 // refuses: a move that is not allowed, a status moving to itself, and any pair
 // holding an unknown status. Its text names nothing about the record, so it is
 // safe to log and safe to show.
-var ErrInvalidTransition = errors.New("clientrecord: invalid status transition")
+var ErrInvalidTransition = errors.New("customers: invalid status transition")
 
 // transitions is the allow-list of status moves. Anything absent here is
 // refused, so a new status added upstream is refused until it is listed.
-var transitions = map[clientapi.Status]map[clientapi.Status]bool{
-	clientapi.StatusActive: {
-		clientapi.StatusDischarged: true,
-		clientapi.StatusArchived:   true,
+var transitions = map[custapi.Status]map[custapi.Status]bool{
+	custapi.StatusActive: {
+		custapi.StatusDischarged: true,
+		custapi.StatusArchived:   true,
 	},
-	clientapi.StatusDischarged: {
-		clientapi.StatusActive:   true,
-		clientapi.StatusArchived: true,
+	custapi.StatusDischarged: {
+		custapi.StatusActive:   true,
+		custapi.StatusArchived: true,
 	},
-	clientapi.StatusArchived: {
-		clientapi.StatusActive: true,
+	custapi.StatusArchived: {
+		custapi.StatusActive: true,
 	},
 }
 
-// validStatus reports whether s is one of the three statuses a client record
+// validStatus reports whether s is one of the three statuses a customer record
 // can hold. Anything else, including the empty status, is not valid. A
-// function rather than a method because Status is clientapi.Status, defined
+// function rather than a method because Status is custapi.Status, defined
 // outside this package.
 func validStatus(s Status) bool {
 	switch s {
-	case clientapi.StatusActive, clientapi.StatusDischarged, clientapi.StatusArchived:
+	case custapi.StatusActive, custapi.StatusDischarged, custapi.StatusArchived:
 		return true
 	default:
 		return false
 	}
 }
 
-// Transition returns nil when a move from one client status to another is
+// Transition returns nil when a move from one customer status to another is
 // allowed and ErrInvalidTransition when it is not. The allowed moves are:
 //
 //	active     -> discharged, archived

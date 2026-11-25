@@ -27,8 +27,8 @@ import (
 	"newmill-platform/internal/ids"
 	"newmill-platform/internal/modules/clinical/notes"
 	"newmill-platform/internal/modules/customers"
-	"newmill-platform/internal/modules/customers/clientapi"
-	"newmill-platform/internal/modules/customers/clientfixtures"
+	"newmill-platform/internal/modules/customers/custapi"
+	"newmill-platform/internal/modules/customers/custfixtures"
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/serverwire"
@@ -84,15 +84,15 @@ func planWeek(now time.Time, loc *time.Location) []plannedAppt {
 }
 
 // synthClient turns a fixture record into a client record marked SYNTH.
-func synthClient(r clientfixtures.Record) clientrecord.Client {
+func synthClient(r custfixtures.Record) customers.Customer {
 	name := r.LegalName
 	if !strings.HasPrefix(name, "SYNTH") {
 		name = "SYNTH " + name
 	}
-	return clientrecord.Client{
+	return customers.Customer{
 		LegalName: name, PreferredName: r.PreferredName, DateOfBirth: r.DateOfBirth,
 		Phone: r.Phone, Email: r.Email, AddressLine1: r.AddressLine1, City: r.City, Region: r.Region,
-		ContactPrefs: clientrecord.ContactPrefs{Channels: []clientapi.Channel{clientapi.ChannelEmail}},
+		ContactPrefs: customers.ContactPrefs{Channels: []custapi.Channel{custapi.ChannelEmail}},
 		Synthetic:    true,
 	}
 }
@@ -198,8 +198,8 @@ func seedClinic(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, loc *t
 	clinActor := authz.Actor{TenantID: clinicID, UserID: clin.id, Role: authz.RoleClinician, MFAVerified: true}
 
 	var clientIDs []string
-	for _, r := range clientfixtures.Generate(now.Unix(), clientCount, clinicID) {
-		id, err := data.Clients.CreateClient(ctx, clinicID, adminActor, synthClient(r))
+	for _, r := range custfixtures.Generate(now.Unix(), clientCount, clinicID) {
+		id, err := data.Clients.CreateCustomer(ctx, clinicID, adminActor, synthClient(r))
 		if err != nil {
 			return "", nil, errors.New("create clients")
 		}

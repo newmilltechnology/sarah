@@ -22,7 +22,7 @@ import (
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
-	"newmill-platform/internal/modules/customers/clientapi"
+	"newmill-platform/internal/modules/customers/custapi"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/notify"
 	"newmill-platform/internal/notify/reminders"
@@ -43,9 +43,9 @@ type Upcoming interface {
 	Upcoming(ctx context.Context, job authz.SystemJob, tenantID string, from, to time.Time, zones schedsvc.Zones) ([]schedsvc.UpcomingAppt, error)
 }
 
-// Addresses is clientsvc.Service's system read.
+// Addresses is custsvc.Service's system read.
 type Addresses interface {
-	ReminderAddress(ctx context.Context, job authz.SystemJob, tenantID, clientID string, channel clientapi.Channel) (string, error)
+	ContactAddress(ctx context.Context, job authz.SystemJob, tenantID, clientID string, channel custapi.Channel) (string, error)
 }
 
 // Tenants reads a clinic's switches (tenants.Store).
@@ -134,24 +134,24 @@ func (a appointments) Upcoming(ctx context.Context, tenantID string, from, to ti
 	return out, nil
 }
 
-// contacts adapts clientsvc's system read to notify.Contacts.
+// contacts adapts custsvc's system read to notify.Contacts.
 type contacts struct {
 	c   Addresses
 	job authz.SystemJob
 }
 
 func (c contacts) Address(ctx context.Context, tenantID, clientRef string, ch notify.Channel) (string, error) {
-	var want clientapi.Channel
+	var want custapi.Channel
 	switch ch {
 	case notify.ChannelEmail:
-		want = clientapi.ChannelEmail
+		want = custapi.ChannelEmail
 	case notify.ChannelSMS:
-		want = clientapi.ChannelSMS
+		want = custapi.ChannelSMS
 	default:
 		return "", notify.ErrNoAddress
 	}
-	addr, err := c.c.ReminderAddress(ctx, c.job, tenantID, clientRef, want)
-	if errors.Is(err, clientapi.ErrNotFound) {
+	addr, err := c.c.ContactAddress(ctx, c.job, tenantID, clientRef, want)
+	if errors.Is(err, custapi.ErrNotFound) {
 		return "", notify.ErrNoAddress
 	}
 	if err != nil {

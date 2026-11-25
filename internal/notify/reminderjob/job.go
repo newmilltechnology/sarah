@@ -5,7 +5,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"newmill-platform/internal/modules/customers/clientsvc"
+	"newmill-platform/internal/modules/customers/custsvc"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/notify"
@@ -26,7 +26,7 @@ import (
 //
 // If something it needs is missing, the Job has no Run, and RunJobs skips it
 // and logs that.
-func Job(pool *pgxpool.Pool, deps server.Deps, clients *clientsvc.Service, sched *schedsvc.Service, templates notify.Templates, sender notify.Sender, sendLog notify.SendLog) server.Job {
+func Job(pool *pgxpool.Pool, deps server.Deps, clients *custsvc.Service, sched *schedsvc.Service, templates notify.Templates, sender notify.Sender, sendLog notify.SendLog) server.Job {
 	j := server.Job{Name: Name, Every: Every}
 	if pool == nil || clients == nil || sched == nil || templates == nil || sender == nil || sendLog == nil ||
 		deps.Settings == nil || deps.Audit == nil {

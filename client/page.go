@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"newmill-platform/assets"
-	"newmill-platform/internal/modules/customers/clientfixtures"
+	"newmill-platform/internal/modules/customers/custfixtures"
 )
 
 const securityPolicy = "default-src 'none'; img-src 'self'; style-src 'self'"
@@ -70,14 +70,14 @@ type pageData struct {
 	HeaderLine      string
 	SchedulePage    bool
 	SignedInName    string
-	Records         []clientfixtures.Record
+	Records         []custfixtures.Record
 	ActiveCount     int
 	DischargedCount int
 	ArchivedCount   int
 }
 
 type pageHandler struct {
-	recs       []clientfixtures.Record
+	recs       []custfixtures.Record
 	tmpl       *template.Template
 	schedule   *scheduleHandler
 	patient    *patientHandler
@@ -86,7 +86,7 @@ type pageHandler struct {
 	archived   int
 }
 
-func statusCounts(recs []clientfixtures.Record) (active, discharged, archived int) {
+func statusCounts(recs []custfixtures.Record) (active, discharged, archived int) {
 	for _, r := range recs {
 		switch r.Status {
 		case "active":
@@ -100,7 +100,7 @@ func statusCounts(recs []clientfixtures.Record) (active, discharged, archived in
 	return
 }
 
-func newHandler(recs []clientfixtures.Record) http.Handler {
+func newHandler(recs []custfixtures.Record) http.Handler {
 	active, discharged, archived := statusCounts(recs)
 	return &pageHandler{
 		recs:       recs,
@@ -117,7 +117,7 @@ func (h *pageHandler) render(w http.ResponseWriter, r *http.Request, signedInNam
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	var buf bytes.Buffer
 	if err := h.tmpl.Execute(&buf, pageData{
-		HeaderLine:      clientfixtures.HeaderLine,
+		HeaderLine:      custfixtures.HeaderLine,
 		SchedulePage:    false,
 		SignedInName:    signedInName,
 		Records:         h.recs,

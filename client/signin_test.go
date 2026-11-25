@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"newmill-platform/client/coreclient"
-	"newmill-platform/internal/modules/customers/clientfixtures"
+	"newmill-platform/internal/modules/customers/custfixtures"
 )
 
 const fakePassword = "SYNTH-pass-670-7f3a"
@@ -100,7 +100,7 @@ func codeForm(code string) string {
 }
 
 func TestSigninNotSignedIn(t *testing.T) {
-	recs := clientfixtures.Generate(1, 25, "SYNTH-tenant-preview")
+	recs := custfixtures.Generate(1, 25, "SYNTH-tenant-preview")
 	f := &fakeAuth{me: fakeMe}
 	h := newSignedHandler(recs, f)
 
@@ -156,7 +156,7 @@ func TestSigninNotSignedIn(t *testing.T) {
 }
 
 func TestSigninLoginWithMFA(t *testing.T) {
-	recs := clientfixtures.Generate(1, 25, "SYNTH-tenant-preview")
+	recs := custfixtures.Generate(1, 25, "SYNTH-tenant-preview")
 	f := &fakeAuth{mfa: true, me: fakeMe}
 	h := newSignedHandler(recs, f)
 
@@ -239,7 +239,7 @@ func TestSigninLoginWithMFA(t *testing.T) {
 
 func TestSigninLoginAPIError(t *testing.T) {
 	f := &fakeAuth{loginErr: &coreclient.APIError{Status: http.StatusUnauthorized, Code: "invalid_credentials"}}
-	h := newSignedHandler(clientfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
+	h := newSignedHandler(custfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
 
 	clinic := "SYNTH-clinic-670"
 	email := "SYNTH-person-670@example.com"
@@ -264,7 +264,7 @@ func TestSigninLoginAPIError(t *testing.T) {
 
 func TestSigninLoginTransportError(t *testing.T) {
 	f := &fakeAuth{loginErr: errors.New("synthetic network failure")}
-	h := newSignedHandler(clientfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
+	h := newSignedHandler(custfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
 
 	rec := signedRequest(h, http.MethodPost, "/signin", signinForm("SYNTH-clinic-670", "SYNTH-person-670@example.com", fakePassword), nil)
 	if rec.Code != http.StatusOK {
@@ -277,7 +277,7 @@ func TestSigninLoginTransportError(t *testing.T) {
 
 func TestSigninMissingFields(t *testing.T) {
 	f := &fakeAuth{me: fakeMe}
-	h := newSignedHandler(clientfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
+	h := newSignedHandler(custfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
 
 	v := url.Values{}
 	v.Set("email", "SYNTH-person-670@example.com")
@@ -296,7 +296,7 @@ func TestSigninMissingFields(t *testing.T) {
 
 func TestSigninBodyLimit(t *testing.T) {
 	f := &fakeAuth{me: fakeMe}
-	h := newSignedHandler(clientfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
+	h := newSignedHandler(custfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
 
 	rec := signedRequest(h, http.MethodPost, "/signin", strings.Repeat("a", 5000), nil)
 	if rec.Code != http.StatusRequestEntityTooLarge {
@@ -309,7 +309,7 @@ func TestSigninBodyLimit(t *testing.T) {
 
 func TestSigninSecFetchSite(t *testing.T) {
 	f := &fakeAuth{me: fakeMe}
-	h := newSignedHandler(clientfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
+	h := newSignedHandler(custfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
 
 	rec := signedRequest(h, http.MethodPost, "/signin", signinForm("SYNTH-clinic-670", "SYNTH-person-670@example.com", fakePassword), map[string]string{"Sec-Fetch-Site": "cross-site"})
 	if rec.Code != http.StatusForbidden {
@@ -322,7 +322,7 @@ func TestSigninSecFetchSite(t *testing.T) {
 
 func TestSigninMethodNotAllowed(t *testing.T) {
 	f := &fakeAuth{me: fakeMe}
-	h := newSignedHandler(clientfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
+	h := newSignedHandler(custfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
 
 	rec := signedRequest(h, http.MethodPost, "/", "", nil)
 	if rec.Code != http.StatusMethodNotAllowed {
@@ -332,7 +332,7 @@ func TestSigninMethodNotAllowed(t *testing.T) {
 
 func TestSigninCodeWithoutWaiting(t *testing.T) {
 	f := &fakeAuth{me: fakeMe}
-	h := newSignedHandler(clientfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
+	h := newSignedHandler(custfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
 
 	rec := signedRequest(h, http.MethodGet, "/signin/code", "", nil)
 	if rec.Code != http.StatusSeeOther {
@@ -348,7 +348,7 @@ func TestSigninCodeWithoutWaiting(t *testing.T) {
 
 func TestSigninWrongCode(t *testing.T) {
 	f := &fakeAuth{mfa: true, me: fakeMe, verifyErr: &coreclient.APIError{Status: http.StatusBadRequest, Code: "invalid_code"}}
-	h := newSignedHandler(clientfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
+	h := newSignedHandler(custfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
 
 	rec := signedRequest(h, http.MethodPost, "/signin", signinForm("SYNTH-clinic-670", "SYNTH-person-670@example.com", fakePassword), nil)
 	if rec.Code != http.StatusSeeOther {
@@ -369,7 +369,7 @@ func TestSigninWrongCode(t *testing.T) {
 
 func TestSigninSignOut(t *testing.T) {
 	f := &fakeAuth{mfa: false, me: fakeMe, logoutErr: errors.New("synthetic logout failure")}
-	h := newSignedHandler(clientfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
+	h := newSignedHandler(custfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
 
 	rec := signedRequest(h, http.MethodPost, "/signin", signinForm("SYNTH-clinic-670", "SYNTH-person-670@example.com", fakePassword), nil)
 	if rec.Code != http.StatusSeeOther {
@@ -410,7 +410,7 @@ func TestSigninEscapedNames(t *testing.T) {
 		DisplayName: "SYNTH-<b>",
 	}
 	f := &fakeAuth{mfa: false, me: escapedMe}
-	h := newSignedHandler(clientfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
+	h := newSignedHandler(custfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
 
 	rec := signedRequest(h, http.MethodPost, "/signin", signinForm("SYNTH-clinic-670", "SYNTH-person-670@example.com", fakePassword), nil)
 	if rec.Code != http.StatusSeeOther {
@@ -425,7 +425,7 @@ func TestSigninEscapedNames(t *testing.T) {
 	}
 
 	f2 := &fakeAuth{loginErr: &coreclient.APIError{Status: http.StatusUnauthorized, Code: "invalid_credentials"}}
-	h2 := newSignedHandler(clientfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f2)
+	h2 := newSignedHandler(custfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f2)
 	email := "SYNTH-<b>@example.com"
 	rec = signedRequest(h2, http.MethodPost, "/signin", signinForm("SYNTH-clinic-670", email, fakePassword), nil)
 	body = rec.Body.String()
@@ -439,7 +439,7 @@ func TestSigninEscapedNames(t *testing.T) {
 
 func TestSigninSecurityHeaders(t *testing.T) {
 	f := &fakeAuth{me: fakeMe}
-	h := newSignedHandler(clientfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
+	h := newSignedHandler(custfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
 
 	cases := []struct {
 		method string
@@ -470,7 +470,7 @@ func TestSigninSecurityHeaders(t *testing.T) {
 
 func TestSigninSecretsNotEchoed(t *testing.T) {
 	f := &fakeAuth{mfa: true, me: fakeMe}
-	h := newSignedHandler(clientfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
+	h := newSignedHandler(custfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f)
 
 	responses := []*httptest.ResponseRecorder{}
 	responses = append(responses, signedRequest(h, http.MethodPost, "/signin", signinForm("SYNTH-clinic-670", "SYNTH-person-670@example.com", fakePassword), nil))
@@ -480,7 +480,7 @@ func TestSigninSecretsNotEchoed(t *testing.T) {
 	responses = append(responses, signedRequest(h, http.MethodGet, "/signin", "", nil))
 
 	f2 := &fakeAuth{loginErr: &coreclient.APIError{Status: http.StatusUnauthorized, Code: "invalid_credentials"}}
-	h2 := newSignedHandler(clientfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f2)
+	h2 := newSignedHandler(custfixtures.Generate(1, 25, "SYNTH-tenant-preview"), f2)
 	responses = append(responses, signedRequest(h2, http.MethodPost, "/signin", signinForm("SYNTH-clinic-670", "SYNTH-person-670@example.com", fakePassword), nil))
 
 	for i, rec := range responses {

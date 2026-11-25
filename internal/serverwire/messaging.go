@@ -12,8 +12,8 @@ import (
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/authz/pgpolicy"
 	"newmill-platform/internal/module"
-	"newmill-platform/internal/modules/customers/clientapi"
-	"newmill-platform/internal/modules/customers/clientsvc"
+	"newmill-platform/internal/modules/customers/custapi"
+	"newmill-platform/internal/modules/customers/custsvc"
 	"newmill-platform/internal/modules/messaging"
 	"newmill-platform/internal/modules/messaging/msghttp"
 	"newmill-platform/internal/modules/messaging/msgpg"
@@ -43,11 +43,11 @@ const (
 
 // msgCustomers answers messaging's Customers from the client record, with
 // the client record's own access check and audit.
-type msgCustomers struct{ clients *clientsvc.Service }
+type msgCustomers struct{ clients *custsvc.Service }
 
 func (m msgCustomers) Visible(ctx context.Context, a authz.Actor, customerID string) (bool, error) {
-	_, err := m.clients.GetClientSummary(ctx, a.TenantID, a, customerID)
-	if errors.Is(err, clientapi.ErrNotFound) {
+	_, err := m.clients.GetSummary(ctx, a.TenantID, a, customerID)
+	if errors.Is(err, custapi.ErrNotFound) {
 		return false, nil
 	}
 	if err != nil {
@@ -59,20 +59,20 @@ func (m msgCustomers) Visible(ctx context.Context, a authz.Actor, customerID str
 // msgContacts gives the gateway a customer's alert address, read by the
 // messaging job through the client record's system read (which applies the
 // client's contact preferences and audits the read).
-type msgContacts struct{ clients *clientsvc.Service }
+type msgContacts struct{ clients *custsvc.Service }
 
 func (m msgContacts) Address(ctx context.Context, tenantID, customerID string, ch notify.Channel) (string, error) {
-	var want clientapi.Channel
+	var want custapi.Channel
 	switch ch {
 	case notify.ChannelEmail:
-		want = clientapi.ChannelEmail
+		want = custapi.ChannelEmail
 	case notify.ChannelSMS:
-		want = clientapi.ChannelSMS
+		want = custapi.ChannelSMS
 	default:
 		return "", notify.ErrNoAddress
 	}
-	addr, err := m.clients.ReminderAddress(ctx, messaging.Job, tenantID, customerID, want)
-	if errors.Is(err, clientapi.ErrNotFound) {
+	addr, err := m.clients.ContactAddress(ctx, messaging.Job, tenantID, customerID, want)
+	if errors.Is(err, custapi.ErrNotFound) {
 		return "", notify.ErrNoAddress
 	}
 	if err != nil {
@@ -94,7 +94,7 @@ func (l msgLevels) Level(ctx context.Context, tenantID string) (switches.Level, 
 
 // messagingAlertJob is the alert job. It has no Run, so RunJobs skips it,
 // when anything it needs is missing; then nothing is sent.
-func messagingAlertJob(pool *pgxpool.Pool, set *settings.Settings, w *audit.Writer, clients *clientsvc.Service,
+func messagingAlertJob(pool *pgxpool.Pool, set *settings.Settings, w *audit.Writer, clients *custsvc.Service,
 	sender notify.Sender, templates notify.Templates, sendLog notify.SendLog) server.Job {
 	j := server.Job{Name: messaging.JobName, Every: messaging.JobEvery}
 	if pool == nil || set == nil || w == nil || clients == nil || sender == nil || templates == nil || sendLog == nil {
@@ -116,7 +116,7 @@ func messagingAlertJob(pool *pgxpool.Pool, set *settings.Settings, w *audit.Writ
 // layer will pass P2. The customer pages wait for the core's customer
 // sign-in.
 func messagingData(c *module.Context) error {
-	clients, ok := module.Get[*clientsvc.Service](c, ServiceClients)
+	clients, ok := module.Get[*custsvc.Service](c, ServiceCustomers)
 	reg, ok2 := module.Get[*notify.Registry](c, ServiceNotifications)
 	if !ok || !ok2 {
 		return errors.New("messaging needs the client record and notifications")
@@ -141,7 +141,7 @@ func messagingData(c *module.Context) error {
 // messagingJobs adds the alert job. It runs after every Data hook, so the
 // notifications sender, once published, is there.
 func messagingJobs(c *module.Context) []server.Job {
-	clients, _ := module.Get[*clientsvc.Service](c, ServiceClients)
+	clients, _ := module.Get[*custsvc.Service](c, ServiceCustomers)
 	sender, _ := module.Get[notify.Sender](c, serviceNotifySender)
 	sendLog, _ := module.Get[notify.SendLog](c, serviceNotifySendLog)
 	var templates notify.Templates

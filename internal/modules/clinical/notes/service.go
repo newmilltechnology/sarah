@@ -17,7 +17,7 @@ const (
 	AuditWrite      = "client_note.write"
 	AuditRead       = "client_note.read"
 	ObjectNote      = "client_note"
-	ObjectClient    = "client_record"
+	ObjectClient    = "customers"
 	OutcomeAllowed  = "allowed"
 	OutcomeDenied   = "denied"
 	OutcomeError    = "error"

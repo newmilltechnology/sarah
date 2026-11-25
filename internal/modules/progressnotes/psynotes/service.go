@@ -17,7 +17,7 @@ const (
 	AuditWrite      = "psychotherapy_note.write"
 	AuditRead       = "psychotherapy_note.read"
 	ObjectNote      = "psychotherapy_note"
-	ObjectClient    = "client_record"
+	ObjectClient    = "customers"
 	OutcomeAllowed  = "allowed"
 	OutcomeDenied   = "denied"
 	OutcomeError    = "error"

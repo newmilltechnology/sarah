@@ -9,7 +9,7 @@ import (
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
-	"newmill-platform/internal/modules/customers/clientapi"
+	"newmill-platform/internal/modules/customers/custapi"
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/notify"
@@ -63,15 +63,15 @@ type fakeClients struct {
 	jobs []authz.SystemJob
 }
 
-func (f *fakeClients) ReminderAddress(ctx context.Context, job authz.SystemJob, tenantID, clientID string, ch clientapi.Channel) (string, error) {
+func (f *fakeClients) ContactAddress(ctx context.Context, job authz.SystemJob, tenantID, clientID string, ch custapi.Channel) (string, error) {
 	f.jobs = append(f.jobs, job)
 	if f.err != nil {
 		return "", f.err
 	}
-	if clientID == client1 && ch == clientapi.ChannelEmail {
+	if clientID == client1 && ch == custapi.ChannelEmail {
 		return synthMail, nil
 	}
-	return "", clientapi.ErrNotFound
+	return "", custapi.ErrNotFound
 }
 
 type rig struct {

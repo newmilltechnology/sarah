@@ -14,7 +14,7 @@
 // Booked are the two interfaces the PostgreSQL stores and the in-memory ones
 // already satisfy, so a caller wires this package to whichever it has. This
 // package imports no database package and nothing under
-// internal/modules/clientrecord: its only repository imports are the
+// internal/modules/customers: its only repository imports are the
 // Scheduling module's own types and the availability package that computes
 // open and free time; this package computes slot time itself. The compile-time check that
 // *schedsvc.MemoryStore satisfies Booked lives in this package's external test,

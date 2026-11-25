@@ -21,7 +21,7 @@ import (
 	"newmill-platform/internal/modules/claims/clearinghouse/fakech"
 	claimmigrations "newmill-platform/internal/modules/claims/migrations"
 	"newmill-platform/internal/modules/claims/x837"
-	"newmill-platform/internal/modules/customers/clientsvc"
+	"newmill-platform/internal/modules/customers/custsvc"
 	"newmill-platform/internal/modules/estimates"
 	estmigrations "newmill-platform/internal/modules/estimates/migrations"
 	"newmill-platform/internal/modules/messaging"
@@ -57,11 +57,11 @@ import (
 
 // Names under which the clinic modules publish their services.
 const (
-	ServiceClients        = "clientrecord.clients"  // *clientsvc.Service
-	ServiceNotes          = "clientrecord.notes"    // *notes.Service
-	ServiceCareTeam       = "clientrecord.careteam" // *careteam.Service
-	ServiceClaims         = "claims.service"        // *claimsvc.Service
-	ServiceClaimsCoverage = "claims.coverage"       // claimsvc.Filing: ClaimsWillBeFiled only
+	ServiceCustomers      = "customers.service" // *custsvc.Service
+	ServiceNotes          = "clinical.notes"    // *notes.Service
+	ServiceCareTeam       = "clinical.careteam" // *careteam.Service
+	ServiceClaims         = "claims.service"    // *claimsvc.Service
+	ServiceClaimsCoverage = "claims.coverage"   // claimsvc.Filing: ClaimsWillBeFiled only
 )
 
 func addRoutes(c *module.Context, rs []apihttp.Route) {
@@ -153,7 +153,7 @@ func RemindersModule() module.Module {
 			return reg.Register(reminders.Templates()...)
 		},
 		Jobs: func(c *module.Context) []server.Job {
-			clients, _ := module.Get[*clientsvc.Service](c, ServiceClients)
+			clients, _ := module.Get[*custsvc.Service](c, ServiceCustomers)
 			sched, _ := module.Get[*schedsvc.Service](c, schedapi.ServiceAppointments)
 			// Interfaces stay nil when a service is missing (never a typed
 			// nil), so the job is built without a Run.
@@ -227,7 +227,7 @@ func TelehealthModule() module.Module {
 func EstimatesModule() module.Module {
 	return module.Module{Name: "estimates", Requires: []string{"customers", "scheduling"}, Migrations: estmigrations.FS,
 		Settings: estimates.Settings, Data: func(c *module.Context) error {
-			clients, ok1 := module.Get[*clientsvc.Service](c, ServiceClients)
+			clients, ok1 := module.Get[*custsvc.Service](c, ServiceCustomers)
 			sched, ok2 := module.Get[*schedsvc.Service](c, schedapi.ServiceAppointments)
 			if !ok1 || !ok2 {
 				return errors.New("estimates needs the client record and scheduling")

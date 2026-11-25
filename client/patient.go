@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"newmill-platform/internal/modules/customers/clientfixtures"
+	"newmill-platform/internal/modules/customers/custfixtures"
 )
 
 const patientTemplate = `<!DOCTYPE html>
@@ -80,11 +80,11 @@ type patientData struct {
 
 type patientHandler struct {
 	tmpl *template.Template
-	byID map[string]clientfixtures.Record
+	byID map[string]custfixtures.Record
 }
 
-func newPatientHandler(recs []clientfixtures.Record) *patientHandler {
-	byID := make(map[string]clientfixtures.Record, len(recs))
+func newPatientHandler(recs []custfixtures.Record) *patientHandler {
+	byID := make(map[string]custfixtures.Record, len(recs))
 	for _, r := range recs {
 		byID[r.ID] = r
 	}
@@ -101,7 +101,7 @@ func dash(s string) string {
 	return s
 }
 
-func patientDataFor(r clientfixtures.Record) patientData {
+func patientDataFor(r custfixtures.Record) patientData {
 	display := r.PreferredName
 	if strings.TrimSpace(display) == "" {
 		display = r.LegalName
@@ -111,7 +111,7 @@ func patientDataFor(r clientfixtures.Record) patientData {
 		dob = r.DateOfBirth.Format("2006-01-02")
 	}
 	return patientData{
-		HeaderLine:    clientfixtures.HeaderLine,
+		HeaderLine:    custfixtures.HeaderLine,
 		SchedulePage:  false,
 		DisplayName:   dash(display),
 		Status:        dash(r.Status),
@@ -126,9 +126,9 @@ func patientDataFor(r clientfixtures.Record) patientData {
 	}
 }
 
-func (h *patientHandler) lookup(id string) (clientfixtures.Record, bool) {
+func (h *patientHandler) lookup(id string) (custfixtures.Record, bool) {
 	if id == "" || strings.Contains(id, "/") {
-		return clientfixtures.Record{}, false
+		return custfixtures.Record{}, false
 	}
 	rec, ok := h.byID[id]
 	return rec, ok

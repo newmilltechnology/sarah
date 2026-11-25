@@ -15,17 +15,17 @@ import (
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/modules/customers"
-	"newmill-platform/internal/modules/customers/clientapi"
-	"newmill-platform/internal/modules/customers/clientapi/clientapitest"
+	"newmill-platform/internal/modules/customers/custapi"
+	"newmill-platform/internal/modules/customers/custapi/custapitest"
 	"newmill-platform/internal/modules/portal"
 	"newmill-platform/internal/modules/portal/portalfixtures"
 	"newmill-platform/internal/settings"
 )
 
 // getter is a ClientGetter over a map.
-type getter map[string]clientrecord.Client
+type getter map[string]customers.Customer
 
-func (g getter) Get(_ context.Context, tenantID, clientID string) (clientrecord.Client, bool, error) {
+func (g getter) Get(_ context.Context, tenantID, clientID string) (customers.Customer, bool, error) {
 	c, ok := g[tenantID+"/"+clientID]
 	return c, ok, nil
 }
@@ -43,7 +43,7 @@ type world struct {
 	desk    authz.Actor
 	onTeam  authz.Actor
 	offTeam authz.Actor
-	fake    *clientapitest.Fake
+	fake    *custapitest.Fake
 	set     *settings.Settings
 }
 
@@ -59,9 +59,9 @@ func newWorldWith(t *testing.T, more func(w *world, in *Inputs)) *world {
 		return authz.Actor{TenantID: w.tenant, UserID: portalfixtures.NewID(), Role: role, MFAVerified: true}
 	}
 	w.admin, w.desk, w.onTeam, w.offTeam = act(authz.RoleAdmin), act(authz.RoleFrontDesk), act(authz.RoleClinician), act(authz.RoleClinician)
-	fake := clientapitest.NewFake()
+	fake := custapitest.NewFake()
 	for _, id := range []string{w.client, w.other} {
-		if err := fake.AddClient(w.tenant, id, "SYNTH Client", clientapi.StatusActive); err != nil {
+		if err := fake.AddClient(w.tenant, id, "SYNTH Client", custapi.StatusActive); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -268,7 +268,7 @@ func TestAdapters(t *testing.T) {
 	if _, err := (BirthDates{}).BirthDate(ctx, tenant, client); err == nil {
 		t.Fatal("no store")
 	}
-	fake := clientapitest.NewFake()
+	fake := custapitest.NewFake()
 	a := authz.Actor{TenantID: tenant, UserID: portalfixtures.NewID(), Role: authz.RoleAdmin, MFAVerified: true}
 	c := Clients{Reader: fake}
 	if ok, err := c.ClientVisible(ctx, a, client); ok || err != nil {
@@ -283,7 +283,7 @@ func TestAdapters(t *testing.T) {
 	if _, err := Build(Inputs{}); err == nil {
 		t.Fatal("empty inputs built")
 	}
-	if !notFound(clientapi.ErrNotFound) || notFound(errors.New("SYNTH")) {
+	if !notFound(custapi.ErrNotFound) || notFound(errors.New("SYNTH")) {
 		t.Fatal("notFound")
 	}
 }

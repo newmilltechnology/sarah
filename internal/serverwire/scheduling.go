@@ -8,7 +8,7 @@ import (
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/authz/pgpolicy"
 	"newmill-platform/internal/module"
-	"newmill-platform/internal/modules/customers/clientsvc"
+	"newmill-platform/internal/modules/customers/custsvc"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	schedmigrations "newmill-platform/internal/modules/scheduling/migrations"
 	"newmill-platform/internal/modules/scheduling/schedapi"
@@ -33,7 +33,7 @@ var (
 func SchedulingModule() module.Module {
 	return module.Module{Name: "scheduling", Requires: []string{"customers"}, Migrations: schedmigrations.FS,
 		Data: func(c *module.Context) error {
-			clients, ok := module.Get[*clientsvc.Service](c, ServiceClients)
+			clients, ok := module.Get[*custsvc.Service](c, ServiceCustomers)
 			if !ok {
 				return errors.New("scheduling needs the client record")
 			}
