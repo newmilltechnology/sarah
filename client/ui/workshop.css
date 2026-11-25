@@ -649,3 +649,22 @@ main table td.who {
 /* A count on a nav link (unread messages). */
 .nav .badge { display: inline-block; min-width: 1.4em; padding: 0 .35em; margin-left: .4em; border-radius: .7em;
   font-size: .8em; line-height: 1.4em; text-align: center; background: var(--nm-brass); color: var(--nm-black); }
+
+/* Lite: form fields take the cream page colour, like the sign-in fields
+   (found by the website shots, 2026-11-25; Nicky: "yes fix that in the app"). */
+@media (prefers-color-scheme: light) {
+  div.signin input,
+  form.record input,
+  form.record select,
+  form.record textarea,
+  form.record label input,
+  form.record label select,
+  form.record label textarea,
+  form.inline input,
+  form.inline select,
+  form.stack select,
+  #key-name {
+    background: var(--nm-cream);
+    color: var(--nm-black);
+  }
+}
