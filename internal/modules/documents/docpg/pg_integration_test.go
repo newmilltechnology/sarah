@@ -202,3 +202,60 @@ func TestTableRules(t *testing.T) {
 		}
 	}
 }
+
+func TestEraseByJobAndFileMark(t *testing.T) {
+	ctx := context.Background()
+	e := setup(ctx, t)
+	withFile, bare := doc(t, e, "item-4", synthNow), doc(t, e, "item-4", synthNow)
+	for _, d := range []documents.Document{withFile, bare} {
+		if err := e.store.Insert(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	up := newID(t)
+	if err := e.store.Attach(ctx, e.tenantA, withFile.ID, up); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.MarkFileErased(ctx, e.tenantA, withFile.ID, synthNow); !errors.Is(err, documents.ErrConflict) {
+		t.Errorf("mark before erase: %v", err)
+	}
+	for _, d := range []documents.Document{withFile, bare} {
+		ok, err := e.store.EraseByJob(ctx, e.tenantA, d.ID, "customers", synthNow.Add(time.Hour))
+		if !ok || err != nil {
+			t.Fatalf("erase by job: %v %v", ok, err)
+		}
+	}
+	if ok, err := e.store.EraseByJob(ctx, e.tenantA, bare.ID, "customers", synthNow); ok || err != nil {
+		t.Errorf("erase by job again: %v %v", ok, err)
+	}
+	if _, err := e.store.EraseByJob(ctx, e.tenantA, newID(t), "customers", synthNow); !errors.Is(err, documents.ErrNotFound) {
+		t.Errorf("erase missing: %v", err)
+	}
+	if _, err := e.store.EraseByJob(ctx, e.tenantB, bare.ID, "customers", synthNow); !errors.Is(err, documents.ErrNotFound) {
+		t.Errorf("other tenant erased: %v", err)
+	}
+	got, _ := e.store.Get(ctx, e.tenantA, withFile.ID)
+	if got.ErasedByJob != "customers" || got.ErasedBy != "" || got.Title != documents.ErasedTitle || got.FileErasedAt != nil || got.Validate() != nil {
+		t.Errorf("erased by job: %+v", got)
+	}
+	if err := e.store.MarkFileErased(ctx, e.tenantA, bare.ID, synthNow); !errors.Is(err, documents.ErrConflict) {
+		t.Errorf("mark without upload: %v", err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := e.store.MarkFileErased(ctx, e.tenantA, withFile.ID, synthNow.Add(2*time.Hour)); err != nil {
+			t.Fatalf("mark %d: %v", i, err)
+		}
+	}
+	got, _ = e.store.Get(ctx, e.tenantA, withFile.ID)
+	if got.FileErasedAt == nil || !got.FileErasedAt.Equal(synthNow.Add(2*time.Hour)) {
+		t.Errorf("file mark: %+v", got.FileErasedAt)
+	}
+	// The table keeps one of erased_by and erased_by_job.
+	err := tenancy.WithTenant(ctx, e.store.pool, e.tenantA, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE documents SET erased_by = created_by WHERE id = $1::uuid`, bare.ID)
+		return err
+	})
+	if err == nil {
+		t.Error("a row with both erased_by and erased_by_job was kept")
+	}
+}

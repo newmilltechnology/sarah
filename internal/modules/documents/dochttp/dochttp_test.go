@@ -46,7 +46,7 @@ func newFixture(t *testing.T) fixture {
 	t.Helper()
 	ok := func(context.Context, authz.Actor, string) error { return nil }
 	reg := documents.NewRegistry()
-	if err := reg.AddOwner(documents.Owner{Type: "synth.record", Class: phiguard.P1, MayRead: ok, MayWrite: ok,
+	if err := reg.AddOwner(documents.Owner{Type: "synth.record", Module: "synth", Class: phiguard.P1, MayRead: ok, MayWrite: ok,
 		Exists: func(_ context.Context, _, id string) error {
 			if id == "gone" {
 				return errors.New("no")

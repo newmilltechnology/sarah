@@ -45,6 +45,7 @@ type fixture struct {
 	store    *MemoryStore
 	log      *audit.MemoryStore
 	files    *uploads.Service
+	upStore  *flakyStore
 	set      *settings.Settings
 	missing  map[string]bool // owner ids that do not exist
 	noRead   map[string]bool // owner ids the owner refuses to read
@@ -65,7 +66,7 @@ func newFixture(t *testing.T, withFiles bool) *fixture {
 			return nil
 		}
 	}
-	if err := reg.AddOwner(Owner{Type: "synth.record", Class: phiguard.P1,
+	if err := reg.AddOwner(Owner{Type: "synth.record", Module: "synth", Class: phiguard.P1,
 		Exists: func(_ context.Context, _, id string) error {
 			if f.missing[id] {
 				return errors.New("no")
@@ -89,7 +90,8 @@ func newFixture(t *testing.T, withFiles bool) *fixture {
 		if err != nil {
 			t.Fatal(err)
 		}
-		f.files, err = uploads.New(uploads.NewMemoryStore(), blobs, writer, func() time.Time { return synthNow })
+		f.upStore = &flakyStore{MemoryStore: uploads.NewMemoryStore()}
+		f.files, err = uploads.New(f.upStore, blobs, writer, func() time.Time { return synthNow })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -160,7 +162,7 @@ func (f *fixture) upload(t *testing.T, a authz.Actor, d Document) (uploads.File,
 func TestRegistry(t *testing.T) {
 	ok := func(context.Context, authz.Actor, string) error { return nil }
 	exists := func(context.Context, string, string) error { return nil }
-	good := Owner{Type: "tasks.item", Class: phiguard.P1, Exists: exists, MayRead: ok, MayWrite: ok}
+	good := Owner{Type: "tasks.item", Module: "tasks", Class: phiguard.P1, Exists: exists, MayRead: ok, MayWrite: ok}
 	r := NewRegistry()
 	if err := r.AddOwner(good); err != nil {
 		t.Fatal(err)
@@ -169,11 +171,12 @@ func TestRegistry(t *testing.T) {
 		t.Errorf("duplicate type: %v", err)
 	}
 	bad := map[string]Owner{
-		"type":     {Type: "Tasks", Class: phiguard.P1, Exists: exists, MayRead: ok, MayWrite: ok},
-		"p3":       {Type: "notes.p3", Class: phiguard.P3, Exists: exists, MayRead: ok, MayWrite: ok},
-		"exists":   {Type: "a.b", Class: phiguard.P1, MayRead: ok, MayWrite: ok},
-		"mayread":  {Type: "a.c", Class: phiguard.P1, Exists: exists, MayWrite: ok},
-		"maywrite": {Type: "a.d", Class: phiguard.P1, Exists: exists, MayRead: ok},
+		"type":     {Type: "Tasks", Module: "tasks", Class: phiguard.P1, Exists: exists, MayRead: ok, MayWrite: ok},
+		"p3":       {Type: "notes.p3", Module: "notes", Class: phiguard.P3, Exists: exists, MayRead: ok, MayWrite: ok},
+		"exists":   {Type: "a.b", Module: "a1", Class: phiguard.P1, MayRead: ok, MayWrite: ok},
+		"mayread":  {Type: "a.c", Module: "a1", Class: phiguard.P1, Exists: exists, MayWrite: ok},
+		"module":   {Type: "a.e", Class: phiguard.P1, Exists: exists, MayRead: ok, MayWrite: ok},
+		"maywrite": {Type: "a.d", Module: "a1", Class: phiguard.P1, Exists: exists, MayRead: ok},
 	}
 	for name, o := range bad {
 		if err := r.AddOwner(o); !errors.Is(err, ErrBadOwner) {
@@ -187,7 +190,7 @@ func TestRegistry(t *testing.T) {
 		t.Error("unregistered owner found")
 	}
 	r.Freeze()
-	if err := r.AddOwner(Owner{Type: "late", Class: phiguard.P0, Exists: exists, MayRead: ok, MayWrite: ok}); !errors.Is(err, ErrFrozen) {
+	if err := r.AddOwner(Owner{Type: "late", Module: "late", Class: phiguard.P0, Exists: exists, MayRead: ok, MayWrite: ok}); !errors.Is(err, ErrFrozen) {
 		t.Errorf("frozen: %v", err)
 	}
 }

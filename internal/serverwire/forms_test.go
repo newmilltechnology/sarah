@@ -219,7 +219,7 @@ func TestFormsSignedPDFThroughDocuments(t *testing.T) {
 		t.Fatal(err)
 	}
 	allow := func(ctx context.Context, a authz.Actor, id string) error { return nil }
-	if err := docs.Owners().AddOwner(documents.Owner{Type: formsLinkOwnerType, Class: phiguard.P1, MayRead: allow, MayWrite: allow,
+	if err := docs.Owners().AddOwner(documents.Owner{Type: formsLinkOwnerType, Module: "customers", Class: phiguard.P1, MayRead: allow, MayWrite: allow,
 		Exists: func(ctx context.Context, tenantID, id string) error { return nil }}); err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +342,7 @@ func TestFormsHooksWithDocuments(t *testing.T) {
 	}
 	docs, _ := module.Get[*documents.Service](c, documents.ServiceName)
 	allow := func(ctx context.Context, a authz.Actor, id string) error { return nil }
-	owner := documents.Owner{Type: formsLinkOwnerType, Class: phiguard.P1, MayRead: allow, MayWrite: allow,
+	owner := documents.Owner{Type: formsLinkOwnerType, Module: "customers", Class: phiguard.P1, MayRead: allow, MayWrite: allow,
 		Exists: func(ctx context.Context, tenantID, id string) error { return nil }}
 	if err := docs.Owners().AddOwner(owner); err != nil {
 		t.Fatalf("customer owner after forms: %v", err)

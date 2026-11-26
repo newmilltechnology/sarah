@@ -175,7 +175,7 @@ func (s *Service) Erase(ctx context.Context, a authz.Actor, id string) error {
 		return s.refuse(ctx, a, ActionErase, id, OutcomeDenied, ErrForbidden)
 	}
 	files := s.files.Load()
-	if d.UploadID != "" && files == nil {
+	if d.UploadID != "" && d.FileErasedAt == nil && files == nil {
 		return s.refuse(ctx, a, ActionErase, id, OutcomeError, ErrInternal)
 	}
 	if err := s.record(ctx, a, ActionErase, ObjectDocument, id, OutcomeAllowed); err != nil {
@@ -184,10 +184,13 @@ func (s *Service) Erase(ctx context.Context, a authz.Actor, id string) error {
 	if err := s.store.Erase(ctx, a.TenantID, id, a.UserID, s.now()); err != nil {
 		return s.mapped(ctx, a, ActionErase, id, err)
 	}
-	if d.UploadID == "" {
+	if d.UploadID == "" || d.FileErasedAt != nil {
 		return nil
 	}
 	if err := files.Erase(ctx, authz.SystemJob{Name: JobName}, a.TenantID, d.UploadID); err != nil {
+		return s.refuse(ctx, a, ActionErase, id, OutcomeError, ErrInternal)
+	}
+	if err := s.store.MarkFileErased(ctx, a.TenantID, id, s.now()); err != nil {
 		return s.refuse(ctx, a, ActionErase, id, OutcomeError, ErrInternal)
 	}
 	return nil

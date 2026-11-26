@@ -33,6 +33,12 @@ type Store interface {
 	// Erase sets the title to ErasedTitle, erased_by and erased_at of a
 	// document not yet erased; an erased one is left as it is.
 	Erase(ctx context.Context, tenantID, id, by string, at time.Time) error
+	// EraseByJob is Erase by a system job: erased_by_job names it. An erased
+	// document is left as it is; ok reports whether this call erased it.
+	EraseByJob(ctx context.Context, tenantID, id, job string, at time.Time) (ok bool, err error)
+	// MarkFileErased records that an erased document's file bytes are gone;
+	// a document already marked is left as it is.
+	MarkFileErased(ctx context.Context, tenantID, id string, at time.Time) error
 }
 
 // MemoryStore is a Store in memory, for tests.
@@ -119,6 +125,46 @@ func (m *MemoryStore) Erase(ctx context.Context, tenantID, id, by string, at tim
 	}
 	t := at.UTC()
 	d.Title, d.ErasedBy, d.ErasedAt = ErasedTitle, by, &t
+	m.docs[id] = d
+	return nil
+}
+
+// EraseByJob implements Store.
+func (m *MemoryStore) EraseByJob(ctx context.Context, tenantID, id, job string, at time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d, ok := m.docs[id]
+	if !ok || d.TenantID != tenantID {
+		return false, ErrNotFound
+	}
+	if d.ErasedAt != nil {
+		return false, nil
+	}
+	t := at.UTC()
+	d.Title, d.ErasedByJob, d.ErasedAt = ErasedTitle, job, &t
+	if err := d.Validate(); err != nil {
+		return false, err
+	}
+	m.docs[id] = d
+	return true, nil
+}
+
+// MarkFileErased implements Store.
+func (m *MemoryStore) MarkFileErased(ctx context.Context, tenantID, id string, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d, ok := m.docs[id]
+	if !ok || d.TenantID != tenantID {
+		return ErrNotFound
+	}
+	if d.ErasedAt == nil || d.UploadID == "" {
+		return ErrConflict
+	}
+	if d.FileErasedAt != nil {
+		return nil
+	}
+	t := at.UTC()
+	d.FileErasedAt = &t
 	m.docs[id] = d
 	return nil
 }

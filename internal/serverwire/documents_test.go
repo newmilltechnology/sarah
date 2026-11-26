@@ -36,7 +36,7 @@ func TestDocumentsModuleHooks(t *testing.T) {
 		t.Fatalf("routes %d, kinds %d", len(deps.Data.Modules), len(deps.Data.Uploads))
 	}
 	ok2 := func(context.Context, authz.Actor, string) error { return nil }
-	owner := documents.Owner{Type: "synth.record", Class: phiguard.P1, MayRead: ok2, MayWrite: ok2,
+	owner := documents.Owner{Type: "synth.record", Module: "synth", Class: phiguard.P1, MayRead: ok2, MayWrite: ok2,
 		Exists: func(context.Context, string, string) error { return nil }}
 	if err := svc.Owners().AddOwner(owner); err != nil {
 		t.Fatalf("AddOwner before the jobs: %v", err)
