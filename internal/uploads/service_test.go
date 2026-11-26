@@ -377,3 +377,45 @@ func TestSealServerMadeFile(t *testing.T) {
 		t.Error("Seal called Attached")
 	}
 }
+
+// A record deleted while its file is still coming in: EraseRef takes the
+// pending upload too, and the uploader's Finish then fails with no bytes
+// left on disk.
+func TestEraseRefTakesPendingUploads(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	data := jpeg(t, 10)
+	pending, err := f.svc.Start(ctx, f.a, StartRequest{Module: "property", Kind: "request_photo", Ref: "SYNTH-owner", ContentType: "image/jpeg", Size: 10, SHA256: sum(data)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.send(t, f.a, pending, data)
+	done, _ := f.svc.Start(ctx, f.a, StartRequest{Module: "property", Kind: "request_photo", Ref: "SYNTH-owner", ContentType: "image/jpeg", Size: 10, SHA256: sum(data)})
+	f.send(t, f.a, done, data)
+	if _, err := f.svc.Finish(ctx, f.a, done); err != nil {
+		t.Fatal(err)
+	}
+	other, _ := f.svc.Start(ctx, f.a, StartRequest{Module: "property", Kind: "request_photo", Ref: "SYNTH-other", ContentType: "image/jpeg", Size: 10, SHA256: sum(data)})
+	job := authz.SystemJob{Name: "documents"}
+	if _, err := f.svc.EraseRef(ctx, authz.SystemJob{}, f.a.TenantID, "property", "request_photo", "SYNTH-owner"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("unnamed job = %v", err)
+	}
+	n, err := f.svc.EraseRef(ctx, job, f.a.TenantID, "property", "request_photo", "SYNTH-owner")
+	if err != nil || n != 2 {
+		t.Fatalf("erase ref = %d, %v", n, err)
+	}
+	if _, err := f.svc.Finish(ctx, f.a, pending); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("finish after erase = %v", err)
+	}
+	for _, id := range []string{pending, done} {
+		if _, err := os.Stat(filepath.Join(f.dir, f.a.TenantID, id)); !os.IsNotExist(err) {
+			t.Errorf("%s: bytes left on disk", id)
+		}
+	}
+	if r, _ := f.store.Get(ctx, f.a.TenantID, other); r.Status != StatusPending {
+		t.Error("an upload under another ref was touched")
+	}
+	if n, _ := f.svc.EraseRef(ctx, job, f.a.TenantID, "property", "request_photo", "SYNTH-owner"); n != 0 {
+		t.Errorf("second erase took %d", n)
+	}
+}
