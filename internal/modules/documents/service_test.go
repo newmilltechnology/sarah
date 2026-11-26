@@ -46,6 +46,7 @@ type fixture struct {
 	log      *audit.MemoryStore
 	files    *uploads.Service
 	upStore  *flakyStore
+	dir      string // the upload folder
 	set      *settings.Settings
 	missing  map[string]bool // owner ids that do not exist
 	noRead   map[string]bool // owner ids the owner refuses to read
@@ -86,7 +87,8 @@ func newFixture(t *testing.T, withFiles bool) *fixture {
 		if _, err := rand.Read(key); err != nil {
 			t.Fatal(err)
 		}
-		blobs, err := uploads.NewBlobs(t.TempDir(), key)
+		f.dir = t.TempDir()
+		blobs, err := uploads.NewBlobs(f.dir, key)
 		if err != nil {
 			t.Fatal(err)
 		}

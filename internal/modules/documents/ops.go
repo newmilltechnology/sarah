@@ -157,9 +157,10 @@ func (s *Service) Get(ctx context.Context, a authz.Actor, id string) (Document, 
 }
 
 // Erase erases a document, for an administrator only: the audit row first,
-// then the row is marked erased (never deleted), then the file's bytes are
-// removed for good through the core as the documents system job. Erasing
-// an erased document again retries the bytes' removal.
+// then the row is marked erased (never deleted), then every upload under its
+// ref, in flight or complete, is erased for good through the core as the
+// documents system job (uploads.Service.EraseRef). Erasing an erased
+// document again retries that until it succeeds once.
 func (s *Service) Erase(ctx context.Context, a authz.Actor, id string) error {
 	if !active(a) {
 		return s.refuse(ctx, a, ActionErase, "", OutcomeDenied, ErrForbidden)
@@ -184,13 +185,10 @@ func (s *Service) Erase(ctx context.Context, a authz.Actor, id string) error {
 	if err := s.store.Erase(ctx, a.TenantID, id, a.UserID, s.now()); err != nil {
 		return s.mapped(ctx, a, ActionErase, id, err)
 	}
-	if d.UploadID == "" || d.FileErasedAt != nil {
-		return nil
+	if files == nil || d.FileErasedAt != nil {
+		return nil // no upload path: no upload can exist
 	}
-	if err := files.Erase(ctx, authz.SystemJob{Name: JobName}, a.TenantID, d.UploadID); err != nil {
-		return s.refuse(ctx, a, ActionErase, id, OutcomeError, ErrInternal)
-	}
-	if err := s.store.MarkFileErased(ctx, a.TenantID, id, s.now()); err != nil {
+	if err := s.eraseUploads(ctx, files, a.TenantID, id); err != nil {
 		return s.refuse(ctx, a, ActionErase, id, OutcomeError, ErrInternal)
 	}
 	return nil

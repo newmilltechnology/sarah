@@ -71,8 +71,8 @@ type Document struct {
 	ErasedBy    string
 	ErasedByJob string
 	ErasedAt    *time.Time // set exactly when erased
-	// FileErasedAt is when the file's bytes were removed through the core;
-	// only on an erased document with an upload.
+	// FileErasedAt is when the core erased every upload of the document,
+	// in flight or complete (uploads.Service.EraseRef); only once erased.
 	FileErasedAt *time.Time
 	Synthetic    bool
 }
@@ -168,7 +168,7 @@ func (d Document) Validate() error {
 		return fieldErr("erased_by")
 	case d.ErasedByJob != "" && !jobRE.MatchString(d.ErasedByJob):
 		return fieldErr("erased_by_job")
-	case d.FileErasedAt != nil && (d.ErasedAt == nil || d.UploadID == ""):
+	case d.FileErasedAt != nil && d.ErasedAt == nil:
 		return fieldErr("file_erased_at")
 	case d.ErasedAt != nil && d.Title != ErasedTitle:
 		return fieldErr("title")

@@ -7,6 +7,7 @@ import (
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/ids"
+	"newmill-platform/internal/uploads"
 )
 
 // ActionEraseOwned is the audit action of one EraseOwned call; its object
@@ -26,6 +27,15 @@ func (s *Service) recordJob(ctx context.Context, job authz.SystemJob, tenantID, 
 	return nil
 }
 
+// eraseUploads erases every upload under a document's ref through the
+// core, in flight or complete, and marks the document's files erased.
+func (s *Service) eraseUploads(ctx context.Context, files *uploads.Service, tenantID, id string) error {
+	if _, err := files.EraseRef(ctx, authz.SystemJob{Name: JobName}, tenantID, Name, UploadKind, id); err != nil {
+		return err
+	}
+	return s.store.MarkFileErased(ctx, tenantID, id, s.now())
+}
+
 func (s *Service) refuseJob(ctx context.Context, job authz.SystemJob, tenantID, objType, objID, outcome string, err error) error {
 	_ = s.recordJob(ctx, job, tenantID, ActionEraseOwned, objType, objID, outcome)
 	return err
@@ -35,8 +45,10 @@ func (s *Service) refuseJob(ctx context.Context, job authz.SystemJob, tenantID, 
 // the system job of the module that registered the owner type (a customer
 // being erased, say), and returns how many it erased now. Each document is
 // audited "documents.erase" naming the job, then marked erased (never
-// deleted); then every erased file of the owner whose bytes are not yet
-// gone is erased through the core as the documents job, and marked. The
+// deleted); then, for every erased document of the owner not yet marked,
+// every upload under its ref (in flight or complete) is erased through the
+// core as the documents job (uploads.Service.EraseRef), and the document
+// marked. An upload in flight then fails at Finish, its bytes removed. The
 // call is audited "documents.erase_owned" with the count.
 //
 // It does not ask the owner whether the record exists: the owner may be
@@ -90,17 +102,17 @@ func (s *Service) EraseOwned(ctx context.Context, job authz.SystemJob, tenantID,
 		return n, s.refuseJob(ctx, job, tenantID, ownerType, ownerID+"#"+strconv.Itoa(n), OutcomeError, ErrInternal)
 	}
 	for _, d := range docs {
-		if d.ErasedAt == nil || d.UploadID == "" || d.FileErasedAt != nil {
+		if d.ErasedAt == nil || d.FileErasedAt != nil {
 			continue
 		}
 		if files == nil {
-			return n, s.refuseJob(ctx, job, tenantID, ownerType, ownerID+"#"+strconv.Itoa(n), OutcomeError, ErrInternal)
+			if d.UploadID != "" {
+				return n, s.refuseJob(ctx, job, tenantID, ownerType, ownerID+"#"+strconv.Itoa(n), OutcomeError, ErrInternal)
+			}
+			continue // no upload path: no upload can exist; a later run with one sweeps the ref
 		}
-		if err := files.Erase(ctx, authz.SystemJob{Name: JobName}, tenantID, d.UploadID); err != nil {
+		if err := s.eraseUploads(ctx, files, tenantID, d.ID); err != nil {
 			_ = s.recordJob(ctx, job, tenantID, ActionErase, ObjectDocument, d.ID, OutcomeError)
-			return n, s.refuseJob(ctx, job, tenantID, ownerType, ownerID+"#"+strconv.Itoa(n), OutcomeError, ErrInternal)
-		}
-		if err := s.store.MarkFileErased(ctx, tenantID, d.ID, s.now()); err != nil {
 			return n, s.refuseJob(ctx, job, tenantID, ownerType, ownerID+"#"+strconv.Itoa(n), OutcomeError, ErrInternal)
 		}
 	}

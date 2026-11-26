@@ -3,6 +3,8 @@ package documents
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -216,5 +218,138 @@ func TestEraseOwnedWithoutFiles(t *testing.T) {
 	}
 	if d, _ := f.store.Get(ctx, tID, withFile.ID); d.Status() == Erased {
 		t.Error("erased although its file could not be")
+	}
+}
+
+// onDisk reports whether any chunk of upload id is left in the upload
+// folder.
+func (f *fixture) onDisk(t *testing.T, id string) bool {
+	t.Helper()
+	_, err := os.Stat(filepath.Join(f.dir, tID, id))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return err == nil
+}
+
+// bigPDF is a synthetic PDF of two chunks.
+func bigPDF() []byte {
+	b := make([]byte, uploads.ChunkBytes+uploads.ChunkBytes/2)
+	copy(b, "%PDF-1.4\nSYNTH")
+	for i := 14; i < len(b); i++ {
+		b[i] = 'x'
+	}
+	return b
+}
+
+// Core's end-to-end case: uploads in flight, partly or fully sent but not
+// finished, and one finished and attached. EraseOwned erases all three
+// through the core by ref: the unfinished ones fail at Finish, and no
+// bytes of any is left on disk.
+func TestEraseOwnedErasesInFlightUploads(t *testing.T) {
+	f := newFixture(t, true)
+	ctx := context.Background()
+	a := actor(desk, authz.RoleFrontDesk)
+	big := bigPDF()
+
+	partDoc, err := f.svc.Start(ctx, a, Start{OwnerType: "synth.record", OwnerID: "rec-1", Title: "SYNTH big", ContentType: "application/pdf",
+		Size: int64(len(big)), SHA256: sum(big)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	part, err := f.files.Start(ctx, a, uploads.StartRequest{Module: Name, Kind: UploadKind, Ref: partDoc.ID,
+		ContentType: partDoc.ContentType, SHA256: partDoc.SHA256, Size: partDoc.Size})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.files.PutChunk(ctx, a, part, 0, big[:uploads.ChunkBytes]); err != nil {
+		t.Fatal(err)
+	}
+
+	fullDoc, err := f.svc.Start(ctx, a, start("rec-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, err := f.files.Start(ctx, a, uploads.StartRequest{Module: Name, Kind: UploadKind, Ref: fullDoc.ID,
+		ContentType: fullDoc.ContentType, SHA256: fullDoc.SHA256, Size: fullDoc.Size})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.files.PutChunk(ctx, a, full, 0, synthPDF); err != nil {
+		t.Fatal(err)
+	}
+
+	doneDoc, err := f.svc.Start(ctx, a, start("rec-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done, err := f.upload(t, a, doneDoc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{part, full, done.ID} {
+		if !f.onDisk(t, id) {
+			t.Fatalf("upload %s has no bytes before the erasure", id)
+		}
+	}
+
+	if n, err := f.svc.EraseOwned(ctx, synthJob, tID, "synth.record", "rec-1"); n != 3 || err != nil {
+		t.Fatalf("erase owned: %d %v", n, err)
+	}
+	if err := f.files.PutChunk(ctx, a, part, 1, big[uploads.ChunkBytes:]); err == nil {
+		t.Error("a chunk was taken after the erasure")
+	}
+	for _, id := range []string{part, full} {
+		if _, err := f.files.Finish(ctx, a, id); err == nil {
+			t.Errorf("upload %s finished after the erasure", id)
+		}
+	}
+	for _, id := range []string{part, full, done.ID} {
+		if f.onDisk(t, id) {
+			t.Errorf("bytes of upload %s left on disk", id)
+		}
+	}
+	if _, _, err := f.files.Open(ctx, actor(admin, authz.RoleAdmin), done.ID); err == nil {
+		t.Error("the finished file still opens")
+	}
+	for _, d := range []Document{partDoc, fullDoc, doneDoc} {
+		got, _ := f.store.Get(ctx, tID, d.ID)
+		if got.Status() != Erased || got.FileErasedAt == nil {
+			t.Errorf("document not erased and marked: %+v", got)
+		}
+	}
+	if n, err := f.svc.EraseOwned(ctx, synthJob, tID, "synth.record", "rec-1"); n != 0 || err != nil {
+		t.Errorf("second call: %d %v", n, err)
+	}
+}
+
+// The admin Erase reaches an upload in flight the same way.
+func TestAdminEraseErasesInFlightUpload(t *testing.T) {
+	f := newFixture(t, true)
+	ctx := context.Background()
+	a := actor(desk, authz.RoleFrontDesk)
+	d, err := f.svc.Start(ctx, a, start("rec-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, err := f.files.Start(ctx, a, uploads.StartRequest{Module: Name, Kind: UploadKind, Ref: d.ID,
+		ContentType: d.ContentType, SHA256: d.SHA256, Size: d.Size})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.files.PutChunk(ctx, a, up, 0, synthPDF); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.Erase(ctx, actor(admin, authz.RoleAdmin), d.ID); err != nil {
+		t.Fatalf("erase: %v", err)
+	}
+	if _, err := f.files.Finish(ctx, a, up); err == nil {
+		t.Error("finished after the erasure")
+	}
+	if f.onDisk(t, up) {
+		t.Error("bytes left on disk")
+	}
+	if got, _ := f.store.Get(ctx, tID, d.ID); got.FileErasedAt == nil {
+		t.Error("not marked")
 	}
 }

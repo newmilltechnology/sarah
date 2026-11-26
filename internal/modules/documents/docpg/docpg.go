@@ -253,19 +253,19 @@ func (s *Store) MarkFileErased(ctx context.Context, tenantID, id string, at time
 	}
 	return s.tx(ctx, tenantID, "mark file erased", func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE documents SET file_erased_at = $2
-			WHERE id = $1::uuid AND erased_at IS NOT NULL AND upload_id IS NOT NULL AND file_erased_at IS NULL`, id, at.UTC())
+			WHERE id = $1::uuid AND erased_at IS NOT NULL AND file_erased_at IS NULL`, id, at.UTC())
 		if err != nil || tag.RowsAffected() == 1 {
 			return err
 		}
-		var erasedWithFile, marked bool
-		err = tx.QueryRow(ctx, `SELECT erased_at IS NOT NULL AND upload_id IS NOT NULL, file_erased_at IS NOT NULL
-			FROM documents WHERE id = $1::uuid`, id).Scan(&erasedWithFile, &marked)
+		var erased, marked bool
+		err = tx.QueryRow(ctx, `SELECT erased_at IS NOT NULL, file_erased_at IS NOT NULL
+			FROM documents WHERE id = $1::uuid`, id).Scan(&erased, &marked)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			return documents.ErrNotFound
 		case err != nil:
 			return err
-		case !erasedWithFile:
+		case !erased:
 			return documents.ErrConflict
 		}
 		return nil // marked already

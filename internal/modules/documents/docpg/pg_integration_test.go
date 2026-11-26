@@ -238,7 +238,9 @@ func TestEraseByJobAndFileMark(t *testing.T) {
 	if got.ErasedByJob != "customers" || got.ErasedBy != "" || got.Title != documents.ErasedTitle || got.FileErasedAt != nil || got.Validate() != nil {
 		t.Errorf("erased by job: %+v", got)
 	}
-	if err := e.store.MarkFileErased(ctx, e.tenantA, bare.ID, synthNow); !errors.Is(err, documents.ErrConflict) {
+	// Since 11003 a document with no upload is marked too: its in-flight
+	// uploads were erased by ref.
+	if err := e.store.MarkFileErased(ctx, e.tenantA, bare.ID, synthNow); err != nil {
 		t.Errorf("mark without upload: %v", err)
 	}
 	for i := 0; i < 2; i++ {

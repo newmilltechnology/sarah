@@ -36,7 +36,8 @@ type Store interface {
 	// EraseByJob is Erase by a system job: erased_by_job names it. An erased
 	// document is left as it is; ok reports whether this call erased it.
 	EraseByJob(ctx context.Context, tenantID, id, job string, at time.Time) (ok bool, err error)
-	// MarkFileErased records that an erased document's file bytes are gone;
+	// MarkFileErased records that the core erased every upload of an erased
+	// document;
 	// a document already marked is left as it is.
 	MarkFileErased(ctx context.Context, tenantID, id string, at time.Time) error
 }
@@ -157,7 +158,7 @@ func (m *MemoryStore) MarkFileErased(ctx context.Context, tenantID, id string, a
 	if !ok || d.TenantID != tenantID {
 		return ErrNotFound
 	}
-	if d.ErasedAt == nil || d.UploadID == "" {
+	if d.ErasedAt == nil {
 		return ErrConflict
 	}
 	if d.FileErasedAt != nil {
