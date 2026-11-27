@@ -7,7 +7,7 @@ What this is: the security core, plus plug-in modules later, for clinic software
 ## Rules
 - Synthetic data only. Every person, email and record you create is fake, starts with "SYNTH", and carries synthetic = true. No real client, patient or staff data, ever.
 - Never print, log, commit or echo a password, key, token, TOTP secret or connection string. Tests generate their own random values.
-- Never run git and never commit. The lane reviews the change and commits it on Nicky's word.
+- Commit only on your own module branch, never on main; never push. The lane gates and merges to main.
 - Dependencies: Go standard library first. The only outside Go modules are github.com/jackc/pgx/v5, golang.org/x/crypto, golang.org/x/term, github.com/wailsapp/wails/v3 (v3.0.0, the desktop client only; Nicky, 2026-11-05), github.com/go-webauthn/webauthn (v0.18.2, security-key login only; Nicky, 2026-11-19), golang.org/x/sys (v0.49.0, direct for the Windows service manager in cmd/server only; Nicky, 2026-11-20), rsc.io/qr (v0.2.0, the sign-up QR code in the desktop client only; Nicky, 2026-11-20) and github.com/pion/turn/v4 (v4.1.4, the telehealth TURN relay only; Nicky, 2026-11-20), already in go.mod with the indirect modules they bring. Never add one yourself: if a task truly needs another, edit go.mod, say why in your closing summary, and stop using it until the lane installs it.
 - Never write your own cipher or hash. Use crypto/* and golang.org/x/crypto.
 - PHI guard: logs carry allow-listed keys only; errors returned to clients carry a code, never data.
