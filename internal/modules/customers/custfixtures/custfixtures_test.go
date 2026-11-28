@@ -71,7 +71,7 @@ func TestGeneratedRecordsPassChecker(t *testing.T) {
 }
 
 func TestStatusCycles(t *testing.T) {
-	want := []string{"active", "discharged", "archived"}
+	want := []string{"active", "inactive", "archived"}
 	recs := Generate(7, 12, "SYNTH-TENANT-B")
 	for i, rec := range recs {
 		if rec.Status != want[i%len(want)] {

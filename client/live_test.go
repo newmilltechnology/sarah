@@ -289,10 +289,10 @@ func TestChartNotesAndCareTeam(t *testing.T) {
 	send(ha, http.MethodPost, "/clients/"+fakeClient+"/care-team", url.Values{"clinician_id": {fakeClinician}})
 	send(ha, http.MethodPost, "/clients/"+fakeClient+"/care-team/end", url.Values{"member_id": {"m1"}})
 	send(ha, http.MethodPost, "/clients/"+fakeClient+"/edit", url.Values{"legal_name": {"SYNTH Alder"}, "city": {"SYNTH City"}})
-	send(ha, http.MethodPost, "/clients/"+fakeClient+"/status", url.Values{"status": {"discharged"}})
+	send(ha, http.MethodPost, "/clients/"+fakeClient+"/status", url.Values{"status": {"inactive"}})
 	send(ha, http.MethodPost, "/clients/new", url.Values{"legal_name": {"SYNTH New"}})
 	got = strings.Join(fa.calls, ",")
-	for _, w := range []string{"team:" + fakeClinician, "end:m1", "update:SYNTH City", "status:discharged", "create:SYNTH New"} {
+	for _, w := range []string{"team:" + fakeClinician, "end:m1", "update:SYNTH City", "status:inactive", "create:SYNTH New"} {
 		if !strings.Contains(got, w) {
 			t.Errorf("calls %s lack %s", got, w)
 		}

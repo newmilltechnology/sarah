@@ -15,7 +15,7 @@ import (
 	"newmill-platform/internal/fieldweb"
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/module"
-	"newmill-platform/internal/modules/customers/custpg"
+	"newmill-platform/internal/modules/clinical/clinicalapi"
 	"newmill-platform/internal/modules/customers/custsvc"
 	"newmill-platform/internal/modules/portal"
 	"newmill-platform/internal/modules/portal/portalapi"
@@ -87,10 +87,8 @@ func portalData(c *module.Context) error {
 	if c.Settings == nil {
 		return errors.New("portal needs settings")
 	}
-	clientStore, err := custpg.New(c.Pool)
-	if err != nil {
-		return errors.New("client store")
-	}
+	// The clinical layer's care-team check, when it is in the build.
+	team, _ := module.Get[clinicalapi.CareTeam](c, clinicalapi.ServiceCareTeamCheck)
 	store, err := portalpg.New(c.Pool, c.FieldKey)
 	if err != nil {
 		return errors.New("portal store")
@@ -109,7 +107,7 @@ func portalData(c *module.Context) error {
 	}
 	listener := &portalapi.Listener{}
 	built, err := portalwire.Build(portalwire.Inputs{
-		Store: store, Clients: clients, ClientStore: clientStore, Writer: audit.NewWriter(pgstore.New(c.Pool)),
+		Store: store, Clients: clients, Births: clients, CareTeam: team, Writer: audit.NewWriter(pgstore.New(c.Pool)),
 		Settings: c.Settings,
 		Listener: listener,
 		Openings: portalwire.Openings{Staff: pgusers.New(c.Pool), Catalog: catalog, Slots: finder},
@@ -192,12 +190,8 @@ func PortalSampleForm(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, 
 	if err != nil {
 		return errors.New("portal store")
 	}
-	clientStore, err := custpg.New(pool)
-	if err != nil {
-		return errors.New("client store")
-	}
 	svc, err := portal.NewService(portal.Config{
-		Store: store, BirthDates: portalwire.BirthDates{Clients: clientStore}, Gate: portal.RoleGate{},
+		Store: store, BirthDates: noBirthDates{}, Gate: portal.RoleGate{},
 		Writer: audit.NewWriter(pgstore.New(pool)), Settings: &settings.Settings{Registry: registry, Store: pgsettings.New(pool)},
 	})
 	if err != nil {
@@ -207,4 +201,12 @@ func PortalSampleForm(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, 
 		return errors.New("sample form")
 	}
 	return nil
+}
+
+// noBirthDates is the BirthDates of a portal service that checks no link
+// (PortalSampleForm only puts a form): every check is refused.
+type noBirthDates struct{}
+
+func (noBirthDates) VerifyBirthDate(context.Context, string, string, time.Time) (bool, error) {
+	return false, portal.ErrNoBirthDate
 }

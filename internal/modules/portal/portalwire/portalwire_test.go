@@ -14,7 +14,6 @@ import (
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
-	"newmill-platform/internal/modules/customers"
 	"newmill-platform/internal/modules/customers/custapi"
 	"newmill-platform/internal/modules/customers/custapi/custapitest"
 	"newmill-platform/internal/modules/portal"
@@ -22,12 +21,18 @@ import (
 	"newmill-platform/internal/settings"
 )
 
-// getter is a ClientGetter over a map.
-type getter map[string]customers.Customer
+// getter is a BirthVerifier over a map of dates on file, as the customers
+// module answers: not found for an unknown customer.
+type getter map[string]time.Time
 
-func (g getter) Get(_ context.Context, tenantID, clientID string) (customers.Customer, bool, error) {
-	c, ok := g[tenantID+"/"+clientID]
-	return c, ok, nil
+func (g getter) VerifyBirthDate(_ context.Context, job authz.SystemJob, tenantID, clientID string, dob time.Time) (bool, error) {
+	onFile, ok := g[tenantID+"/"+clientID]
+	if job.Check() != nil || !ok {
+		return false, custapi.ErrNotFound
+	}
+	y, m, d := dob.Date()
+	oy, om, od := onFile.Date()
+	return y == oy && m == om && d == od, nil
 }
 
 type world struct {
@@ -81,8 +86,8 @@ func newWorldWith(t *testing.T, more func(w *world, in *Inputs)) *world {
 	_ = set.Set(ctx, w.tenant, portal.SettingEnabled, "true", w.admin.UserID, time.Now())
 	in := Inputs{
 		Store: store, Clients: fake,
-		ClientStore: getter{w.tenant + "/" + w.client: {ID: w.client, TenantID: w.tenant, DateOfBirth: w.birth}},
-		Writer:      audit.NewWriter(audit.NewMemoryStore()), Settings: set, PublicBaseURL: "https://127.0.0.1:8444/",
+		Births: getter{w.tenant + "/" + w.client: w.birth}, CareTeam: fake,
+		Writer: audit.NewWriter(audit.NewMemoryStore()), Settings: set, PublicBaseURL: "https://127.0.0.1:8444/",
 	}
 	w.fake, w.set = fake, set
 	if more != nil {
@@ -258,19 +263,22 @@ func TestAdapters(t *testing.T) {
 	ctx := context.Background()
 	tenant, client := portalfixtures.NewID(), portalfixtures.NewID()
 	dob := time.Date(2001, 5, 6, 0, 0, 0, 0, time.UTC)
-	b := BirthDates{Clients: getter{tenant + "/" + client: {DateOfBirth: dob}}}
-	if got, err := b.BirthDate(ctx, tenant, client); err != nil || !got.Equal(dob) {
+	b := BirthDates{Clients: getter{tenant + "/" + client: dob}}
+	if ok, err := b.VerifyBirthDate(ctx, tenant, client, dob); err != nil || !ok {
 		t.Fatal("birth date")
 	}
-	if got, err := b.BirthDate(ctx, portalfixtures.NewID(), client); err != nil || !got.IsZero() {
-		t.Fatal("other clinic's date")
+	if ok, err := b.VerifyBirthDate(ctx, tenant, client, dob.AddDate(0, 0, 1)); err != nil || ok {
+		t.Fatal("wrong birth date matched")
 	}
-	if _, err := (BirthDates{}).BirthDate(ctx, tenant, client); err == nil {
-		t.Fatal("no store")
+	if _, err := b.VerifyBirthDate(ctx, portalfixtures.NewID(), client, dob); !errors.Is(err, portal.ErrNoBirthDate) {
+		t.Fatal("other clinic's customer")
+	}
+	if _, err := (BirthDates{}).VerifyBirthDate(ctx, tenant, client, dob); err == nil {
+		t.Fatal("no check")
 	}
 	fake := custapitest.NewFake()
 	a := authz.Actor{TenantID: tenant, UserID: portalfixtures.NewID(), Role: authz.RoleAdmin, MFAVerified: true}
-	c := Clients{Reader: fake}
+	c := Clients{Reader: fake, CareTeam: fake}
 	if ok, err := c.ClientVisible(ctx, a, client); ok || err != nil {
 		t.Fatal("unknown client visible")
 	}

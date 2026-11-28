@@ -23,14 +23,6 @@ func TestAllowedEveryCombination(t *testing.T) {
 		{"admin", false, GroupContact, ActionWrite, true},
 		{"admin", false, GroupContact, ActionUpload, false},
 		{"admin", false, GroupContact, ActionArchive, true},
-		{"admin", false, GroupIntake, ActionRead, true},
-		{"admin", false, GroupIntake, ActionWrite, false},
-		{"admin", false, GroupIntake, ActionUpload, false},
-		{"admin", false, GroupIntake, ActionArchive, true},
-		{"admin", false, GroupConsentStatus, ActionRead, true},
-		{"admin", false, GroupConsentStatus, ActionWrite, false},
-		{"admin", false, GroupConsentStatus, ActionUpload, false},
-		{"admin", false, GroupConsentStatus, ActionArchive, true},
 		{"admin", false, GroupDocuments, ActionRead, true},
 		{"admin", false, GroupDocuments, ActionWrite, false},
 		{"admin", false, GroupDocuments, ActionUpload, false},
@@ -41,14 +33,6 @@ func TestAllowedEveryCombination(t *testing.T) {
 		{"admin", true, GroupContact, ActionWrite, true},
 		{"admin", true, GroupContact, ActionUpload, false},
 		{"admin", true, GroupContact, ActionArchive, true},
-		{"admin", true, GroupIntake, ActionRead, true},
-		{"admin", true, GroupIntake, ActionWrite, false},
-		{"admin", true, GroupIntake, ActionUpload, false},
-		{"admin", true, GroupIntake, ActionArchive, true},
-		{"admin", true, GroupConsentStatus, ActionRead, true},
-		{"admin", true, GroupConsentStatus, ActionWrite, false},
-		{"admin", true, GroupConsentStatus, ActionUpload, false},
-		{"admin", true, GroupConsentStatus, ActionArchive, true},
 		{"admin", true, GroupDocuments, ActionRead, true},
 		{"admin", true, GroupDocuments, ActionWrite, false},
 		{"admin", true, GroupDocuments, ActionUpload, false},
@@ -59,35 +43,20 @@ func TestAllowedEveryCombination(t *testing.T) {
 		{"clinician", false, GroupContact, ActionWrite, false},
 		{"clinician", false, GroupContact, ActionUpload, false},
 		{"clinician", false, GroupContact, ActionArchive, false},
-		{"clinician", false, GroupIntake, ActionRead, false},
-		{"clinician", false, GroupIntake, ActionWrite, false},
-		{"clinician", false, GroupIntake, ActionUpload, false},
-		{"clinician", false, GroupIntake, ActionArchive, false},
-		{"clinician", false, GroupConsentStatus, ActionRead, false},
-		{"clinician", false, GroupConsentStatus, ActionWrite, false},
-		{"clinician", false, GroupConsentStatus, ActionUpload, false},
-		{"clinician", false, GroupConsentStatus, ActionArchive, false},
 		{"clinician", false, GroupDocuments, ActionRead, false},
 		{"clinician", false, GroupDocuments, ActionWrite, false},
 		{"clinician", false, GroupDocuments, ActionUpload, false},
 		{"clinician", false, GroupDocuments, ActionArchive, false},
 
-		// clinician, on the care team
-		{"clinician", true, GroupContact, ActionRead, true},
-		{"clinician", true, GroupContact, ActionWrite, true},
+		// clinician, on the care team: the base grants a clinician nothing (the
+		// clinical layer adds its rows)
+		{"clinician", true, GroupContact, ActionRead, false},
+		{"clinician", true, GroupContact, ActionWrite, false},
 		{"clinician", true, GroupContact, ActionUpload, false},
 		{"clinician", true, GroupContact, ActionArchive, false},
-		{"clinician", true, GroupIntake, ActionRead, true},
-		{"clinician", true, GroupIntake, ActionWrite, true},
-		{"clinician", true, GroupIntake, ActionUpload, false},
-		{"clinician", true, GroupIntake, ActionArchive, false},
-		{"clinician", true, GroupConsentStatus, ActionRead, true},
-		{"clinician", true, GroupConsentStatus, ActionWrite, false},
-		{"clinician", true, GroupConsentStatus, ActionUpload, false},
-		{"clinician", true, GroupConsentStatus, ActionArchive, false},
-		{"clinician", true, GroupDocuments, ActionRead, true},
-		{"clinician", true, GroupDocuments, ActionWrite, true},
-		{"clinician", true, GroupDocuments, ActionUpload, true},
+		{"clinician", true, GroupDocuments, ActionRead, false},
+		{"clinician", true, GroupDocuments, ActionWrite, false},
+		{"clinician", true, GroupDocuments, ActionUpload, false},
 		{"clinician", true, GroupDocuments, ActionArchive, false},
 
 		// front desk, not assigned
@@ -95,14 +64,6 @@ func TestAllowedEveryCombination(t *testing.T) {
 		{"front_desk", false, GroupContact, ActionWrite, true},
 		{"front_desk", false, GroupContact, ActionUpload, false},
 		{"front_desk", false, GroupContact, ActionArchive, false},
-		{"front_desk", false, GroupIntake, ActionRead, false},
-		{"front_desk", false, GroupIntake, ActionWrite, false},
-		{"front_desk", false, GroupIntake, ActionUpload, false},
-		{"front_desk", false, GroupIntake, ActionArchive, false},
-		{"front_desk", false, GroupConsentStatus, ActionRead, true},
-		{"front_desk", false, GroupConsentStatus, ActionWrite, false},
-		{"front_desk", false, GroupConsentStatus, ActionUpload, false},
-		{"front_desk", false, GroupConsentStatus, ActionArchive, false},
 		{"front_desk", false, GroupDocuments, ActionRead, false},
 		{"front_desk", false, GroupDocuments, ActionWrite, false},
 		{"front_desk", false, GroupDocuments, ActionUpload, true},
@@ -113,14 +74,6 @@ func TestAllowedEveryCombination(t *testing.T) {
 		{"front_desk", true, GroupContact, ActionWrite, true},
 		{"front_desk", true, GroupContact, ActionUpload, false},
 		{"front_desk", true, GroupContact, ActionArchive, false},
-		{"front_desk", true, GroupIntake, ActionRead, false},
-		{"front_desk", true, GroupIntake, ActionWrite, false},
-		{"front_desk", true, GroupIntake, ActionUpload, false},
-		{"front_desk", true, GroupIntake, ActionArchive, false},
-		{"front_desk", true, GroupConsentStatus, ActionRead, true},
-		{"front_desk", true, GroupConsentStatus, ActionWrite, false},
-		{"front_desk", true, GroupConsentStatus, ActionUpload, false},
-		{"front_desk", true, GroupConsentStatus, ActionArchive, false},
 		{"front_desk", true, GroupDocuments, ActionRead, false},
 		{"front_desk", true, GroupDocuments, ActionWrite, false},
 		{"front_desk", true, GroupDocuments, ActionUpload, true},
@@ -131,14 +84,6 @@ func TestAllowedEveryCombination(t *testing.T) {
 		{authz.Role("SYNTH-unknown"), false, GroupContact, ActionWrite, false},
 		{authz.Role("SYNTH-unknown"), false, GroupContact, ActionUpload, false},
 		{authz.Role("SYNTH-unknown"), false, GroupContact, ActionArchive, false},
-		{authz.Role("SYNTH-unknown"), false, GroupIntake, ActionRead, false},
-		{authz.Role("SYNTH-unknown"), false, GroupIntake, ActionWrite, false},
-		{authz.Role("SYNTH-unknown"), false, GroupIntake, ActionUpload, false},
-		{authz.Role("SYNTH-unknown"), false, GroupIntake, ActionArchive, false},
-		{authz.Role("SYNTH-unknown"), false, GroupConsentStatus, ActionRead, false},
-		{authz.Role("SYNTH-unknown"), false, GroupConsentStatus, ActionWrite, false},
-		{authz.Role("SYNTH-unknown"), false, GroupConsentStatus, ActionUpload, false},
-		{authz.Role("SYNTH-unknown"), false, GroupConsentStatus, ActionArchive, false},
 		{authz.Role("SYNTH-unknown"), false, GroupDocuments, ActionRead, false},
 		{authz.Role("SYNTH-unknown"), false, GroupDocuments, ActionWrite, false},
 		{authz.Role("SYNTH-unknown"), false, GroupDocuments, ActionUpload, false},
@@ -149,14 +94,6 @@ func TestAllowedEveryCombination(t *testing.T) {
 		{authz.Role("SYNTH-unknown"), true, GroupContact, ActionWrite, false},
 		{authz.Role("SYNTH-unknown"), true, GroupContact, ActionUpload, false},
 		{authz.Role("SYNTH-unknown"), true, GroupContact, ActionArchive, false},
-		{authz.Role("SYNTH-unknown"), true, GroupIntake, ActionRead, false},
-		{authz.Role("SYNTH-unknown"), true, GroupIntake, ActionWrite, false},
-		{authz.Role("SYNTH-unknown"), true, GroupIntake, ActionUpload, false},
-		{authz.Role("SYNTH-unknown"), true, GroupIntake, ActionArchive, false},
-		{authz.Role("SYNTH-unknown"), true, GroupConsentStatus, ActionRead, false},
-		{authz.Role("SYNTH-unknown"), true, GroupConsentStatus, ActionWrite, false},
-		{authz.Role("SYNTH-unknown"), true, GroupConsentStatus, ActionUpload, false},
-		{authz.Role("SYNTH-unknown"), true, GroupConsentStatus, ActionArchive, false},
 		{authz.Role("SYNTH-unknown"), true, GroupDocuments, ActionRead, false},
 		{authz.Role("SYNTH-unknown"), true, GroupDocuments, ActionWrite, false},
 		{authz.Role("SYNTH-unknown"), true, GroupDocuments, ActionUpload, false},
@@ -250,12 +187,35 @@ func TestDenyByDefault(t *testing.T) {
 		{role: authz.RoleAdmin, assigned: true, group: GroupContact, action: "SYNTH-unknown-action"},
 		{role: authz.RoleAdmin, assigned: true, group: "SYNTH-unknown-group", action: "SYNTH-unknown-action"},
 		{role: authz.RoleClinician, assigned: true, group: "SYNTH-unknown-group", action: ActionRead},
-		{role: authz.RoleFrontDesk, assigned: true, group: GroupIntake, action: ActionRead},
+		{role: authz.RoleFrontDesk, assigned: true, group: "intake", action: ActionRead},
+		{role: authz.RoleClinician, assigned: true, group: GroupContact, action: ActionRead},
 		{role: authz.RoleClinician, assigned: false, group: GroupDocuments, action: ActionUpload},
 	}
 	for _, c := range cases {
 		if Allowed(c.role, c.assigned, c.group, c.action) {
 			t.Errorf("Allowed(%q, %v, %q, %q) allowed an undeclared request", c.role, c.assigned, c.group, c.action)
 		}
+	}
+}
+
+func TestSetAssignment(t *testing.T) {
+	s := NewSet(Base(), []Grant{{Role: authz.RoleClinician, Group: GroupContact, Action: ActionRead, NeedsAssignment: true}})
+	if !s.Allowed(authz.RoleClinician, func() bool { return true }, GroupContact, ActionRead) {
+		t.Error("assigned clinician refused a layer's grant")
+	}
+	if s.Allowed(authz.RoleClinician, func() bool { return false }, GroupContact, ActionRead) {
+		t.Error("unassigned clinician allowed")
+	}
+	if s.Allowed(authz.RoleClinician, nil, GroupContact, ActionRead) {
+		t.Error("no assignment rule must mean not assigned")
+	}
+	calls := 0
+	s.Allowed(authz.RoleAdmin, func() bool { calls++; return true }, GroupContact, ActionRead)
+	if calls != 0 {
+		t.Error("assignment asked for a grant that does not need it")
+	}
+	var nilSet *Set
+	if nilSet.Allowed(authz.RoleAdmin, nil, GroupContact, ActionRead) {
+		t.Error("nil set allowed")
 	}
 }

@@ -83,6 +83,7 @@ func (m *MemoryStore) UpdateDetails(ctx context.Context, c customers.Customer) (
 	c.TenantID = stored.TenantID
 	c.Status = stored.Status
 	c.ArchivedAt = stored.ArchivedAt
+	c.ErasedAt = stored.ErasedAt
 	c.CreatedAt = stored.CreatedAt
 	c.Synthetic = stored.Synthetic
 	m.items[key] = cloneCustomer(c)
@@ -218,7 +219,7 @@ func (s *Service) CreateCustomer(ctx context.Context, tenantID string, actor aut
 
 	obj := authz.Object{TenantID: tenantID, Type: auditObjectType}
 	d := policy.Decide(actor, authz.ActionWrite, obj, phiguard.P1)
-	if !d.Allowed || !custperm.Allowed(actor.Role, false, custperm.GroupContact, custperm.ActionWrite) {
+	if !d.Allowed || !s.reg.Allowed(actor, tenantID, "", custperm.GroupContact, custperm.ActionWrite) {
 		if aerr := s.writeAudit(ctx, tenantID, actor.UserID, "", action, outcomeDenied); aerr != nil {
 			return "", aerr
 		}
@@ -288,8 +289,7 @@ func (s *Service) UpdateDetails(ctx context.Context, tenantID string, actor auth
 
 	obj := authz.Object{TenantID: tenantID, Type: auditObjectType, ID: c.ID, ClientRef: c.ID}
 	d := policy.Decide(actor, authz.ActionWrite, obj, phiguard.P1)
-	onTeam := policy.CareTeam != nil && policy.CareTeam.OnCareTeam(tenantID, actor.UserID, c.ID)
-	if !d.Allowed || !custperm.Allowed(actor.Role, onTeam, custperm.GroupContact, custperm.ActionWrite) {
+	if !d.Allowed || !s.reg.Allowed(actor, tenantID, c.ID, custperm.GroupContact, custperm.ActionWrite) {
 		if aerr := s.writeAudit(ctx, tenantID, actor.UserID, c.ID, action, outcomeDenied); aerr != nil {
 			return aerr
 		}
@@ -321,6 +321,7 @@ func (s *Service) UpdateDetails(ctx context.Context, tenantID string, actor auth
 	c.TenantID = stored.TenantID
 	c.Status = stored.Status
 	c.ArchivedAt = stored.ArchivedAt
+	c.ErasedAt = stored.ErasedAt
 	c.CreatedAt = stored.CreatedAt
 	c.Synthetic = stored.Synthetic
 	c.UpdatedAt = now
@@ -385,14 +386,13 @@ func (s *Service) SetStatus(ctx context.Context, tenantID string, actor authz.Ac
 
 	obj := authz.Object{TenantID: tenantID, Type: auditObjectType, ID: customerID, ClientRef: customerID}
 	d := policy.Decide(actor, authz.ActionWrite, obj, phiguard.P1)
-	onTeam := policy.CareTeam != nil && policy.CareTeam.OnCareTeam(tenantID, actor.UserID, customerID)
-	if !d.Allowed || !custperm.Allowed(actor.Role, onTeam, custperm.GroupContact, custperm.ActionWrite) {
+	if !d.Allowed || !s.reg.Allowed(actor, tenantID, customerID, custperm.GroupContact, custperm.ActionWrite) {
 		if aerr := s.writeAudit(ctx, tenantID, actor.UserID, customerID, action, outcomeDenied); aerr != nil {
 			return aerr
 		}
 		return custapi.ErrNotFound
 	}
-	if !custperm.Allowed(actor.Role, onTeam, custperm.GroupContact, custperm.ActionArchive) {
+	if !s.reg.Allowed(actor, tenantID, customerID, custperm.GroupContact, custperm.ActionArchive) {
 		if aerr := s.writeAudit(ctx, tenantID, actor.UserID, customerID, action, outcomeDenied); aerr != nil {
 			return aerr
 		}
@@ -413,6 +413,13 @@ func (s *Service) SetStatus(ctx context.Context, tenantID string, actor authz.Ac
 		return custapi.ErrNotFound
 	}
 
+	if stored.ErasedAt != nil {
+		// An erased record stays archived: its personal data is gone.
+		if aerr := s.writeAudit(ctx, tenantID, actor.UserID, customerID, action, outcomeDenied); aerr != nil {
+			return aerr
+		}
+		return customers.ErrInvalidTransition
+	}
 	if err := customers.Transition(stored.Status, to); err != nil {
 		if aerr := s.writeAudit(ctx, tenantID, actor.UserID, customerID, action, outcomeDenied); aerr != nil {
 			return aerr

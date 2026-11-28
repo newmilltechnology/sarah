@@ -161,7 +161,7 @@ func (f *Fake) GrantVisibility(tenantID string, actor authz.Actor, customerID st
 // SeedClientBriarID and SeedClientCorinID:
 //
 //	"SYNTH Client Avery" - active, email and sms
-//	"SYNTH Client Briar" - discharged, email
+//	"SYNTH Client Briar" - inactive, email
 //	"SYNTH Client Corin" - archived, no channels
 //
 // Seed grants no visibility and links no care team, so every read of a seeded
@@ -174,7 +174,7 @@ func (f *Fake) Seed() error {
 		channels    []custapi.Channel
 	}{
 		{SeedClientAveryID, seedClientAvery, custapi.StatusActive, []custapi.Channel{custapi.ChannelEmail, custapi.ChannelSMS}},
-		{SeedClientBriarID, seedClientBriar, custapi.StatusDischarged, []custapi.Channel{custapi.ChannelEmail}},
+		{SeedClientBriarID, seedClientBriar, custapi.StatusInactive, []custapi.Channel{custapi.ChannelEmail}},
 		{SeedClientCorinID, seedClientCorin, custapi.StatusArchived, nil},
 	}
 	for _, c := range seeded {
@@ -256,7 +256,9 @@ func (f *Fake) Channels(ctx context.Context, tenantID string, actor authz.Actor,
 	return out, nil
 }
 
-// IsOnCareTeam reports whether clinicianID is on the care team of a customer the
+// IsOnCareTeam is not part of custapi.Reader (the clinical layer owns the
+// care team); the Fake keeps it so it also stands in for clinicalapi.CareTeam.
+// It reports whether clinicianID is on the care team of a customer the
 // actor may see. An unknown customer and a customer the actor may not see both
 // return custapi.ErrNotFound.
 func (f *Fake) IsOnCareTeam(ctx context.Context, tenantID string, actor authz.Actor, clinicianID, customerID string) (bool, error) {
@@ -267,4 +269,16 @@ func (f *Fake) IsOnCareTeam(ctx context.Context, tenantID string, actor authz.Ac
 		return false, custapi.ErrNotFound
 	}
 	return f.careTeam[teamKey{tenantID: tenantID, clinicianID: clinicianID, customerID: customerID}], nil
+}
+
+// Exists returns nil for a visible customer and custapi.ErrNotFound for an
+// unknown customer or one the actor may not see.
+func (f *Fake) Exists(ctx context.Context, tenantID string, actor authz.Actor, customerID string) error {
+	_ = ctx
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	if !f.visibleLocked(tenantID, actor, customerID) {
+		return custapi.ErrNotFound
+	}
+	return nil
 }

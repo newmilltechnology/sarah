@@ -23,3 +23,16 @@ func TestRoutesFollowServices(t *testing.T) {
 		}
 	}
 }
+
+// The name parts travel both ways on the wire.
+func TestNamePartsJSON(t *testing.T) {
+	in := CustomerJSON{LegalName: "SYNTH Ada Q Lovelace Jr", GivenName: "SYNTH Ada", MiddleName: "Q", FamilyName: "Lovelace", Suffix: "JR"}
+	c, ok := customerFromJSON(in)
+	if !ok || c.GivenName != "SYNTH Ada" || c.MiddleName != "Q" || c.FamilyName != "Lovelace" || c.Suffix != "JR" || !c.Synthetic {
+		t.Fatalf("from JSON = %+v, %v", c, ok)
+	}
+	out := customerToJSON(c)
+	if out.GivenName != in.GivenName || out.MiddleName != in.MiddleName || out.FamilyName != in.FamilyName || out.Suffix != in.Suffix {
+		t.Fatalf("to JSON = %+v", out)
+	}
+}

@@ -82,7 +82,14 @@ func BookingRequest(tenantID, staffID, typeID string, start, at time.Time) porta
 // Clinical layer (plan v2): intake, moves there; wording left as is.
 type BirthDates map[string]time.Time
 
-// BirthDate implements portal.BirthDates. An unknown client has no date.
-func (b BirthDates) BirthDate(_ context.Context, _ string, clientID string) (time.Time, error) {
-	return b[clientID], nil
+// VerifyBirthDate implements portal.BirthDates, comparing year, month and
+// day. An unknown client, or a zero date on file, is portal.ErrNoBirthDate.
+func (b BirthDates) VerifyBirthDate(_ context.Context, _ string, clientID string, given time.Time) (bool, error) {
+	onFile := b[clientID]
+	if onFile.IsZero() {
+		return false, portal.ErrNoBirthDate
+	}
+	gy, gm, gd := given.Date()
+	oy, om, od := onFile.Date()
+	return !given.IsZero() && gy == oy && gm == om && gd == od, nil
 }

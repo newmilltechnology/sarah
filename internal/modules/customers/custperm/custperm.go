@@ -3,22 +3,24 @@
 // nothing at run time and calls no core package: the core's authorization
 // layer reads this table. Access is denied by default, so any role, group or
 // action that is not listed here is refused.
+//
+// The customers base declares its own grants (Base): admin and front desk on
+// the contact and documents groups. A layer adds its own groups and roles
+// (the clinical layer: the clinician rows and the intake and consent_status
+// groups) through the customers registry, which builds a Set from Base and
+// every layer's grants.
 package custperm
 
 import "newmill-platform/internal/authz"
 
-// Group is a set of customer record fields that share a purpose.
+// Group is a set of customer record fields that share a purpose. A layer may
+// name groups of its own (the clinical layer's "intake").
 type Group string
 
 const (
 	// GroupContact is the customer's name, contact details, preferences and
 	// emergency contact.
 	GroupContact Group = "contact"
-	// GroupIntake is the intake answers together with the consents signed
-	// alongside them.
-	GroupIntake Group = "intake"
-	// GroupConsentStatus is the consent status alone, without the answers.
-	GroupConsentStatus Group = "consent_status"
 	// GroupDocuments is the documents attached to the record.
 	GroupDocuments Group = "documents"
 )
@@ -41,69 +43,90 @@ const (
 // roles, groups and actions in the fixed order Table reports its rows.
 var (
 	roles   = []authz.Role{authz.RoleAdmin, authz.RoleClinician, authz.RoleFrontDesk}
-	groups  = []Group{GroupContact, GroupIntake, GroupConsentStatus, GroupDocuments}
+	groups  = []Group{GroupContact, GroupDocuments}
 	actions = []Action{ActionRead, ActionWrite, ActionUpload, ActionArchive}
 )
 
-// permission is one granted row of the table: role may take action on group.
-// needsAssignment marks a grant that holds only while the actor is on the
-// customer's care team, which matters for the clinician role alone.
-type permission struct {
-	role            authz.Role
-	group           Group
-	action          Action
-	needsAssignment bool
+// Grant is one granted row: Role may take Action on Group. NeedsAssignment
+// marks a grant that holds only while the actor is assigned to the customer
+// (the clinical layer: on the care team), as the registry's assignment rule
+// says; with no such rule set, a grant that needs assignment never holds.
+type Grant struct {
+	Role            authz.Role
+	Group           Group
+	Action          Action
+	NeedsAssignment bool
 }
 
-// permissions is the one table Allowed reads. Anything not granted here is
-// denied.
-var permissions = []permission{
+// base is the customers base's own table. Anything not granted here or by a
+// layer is denied.
+var base = []Grant{
 	// admin: reads the record broadly, edits contact details, archives.
-	{role: authz.RoleAdmin, group: GroupContact, action: ActionRead},
-	{role: authz.RoleAdmin, group: GroupContact, action: ActionWrite},
-	{role: authz.RoleAdmin, group: GroupIntake, action: ActionRead},
-	{role: authz.RoleAdmin, group: GroupConsentStatus, action: ActionRead},
-	{role: authz.RoleAdmin, group: GroupDocuments, action: ActionRead},
-	{role: authz.RoleAdmin, group: GroupContact, action: ActionArchive},
-	{role: authz.RoleAdmin, group: GroupIntake, action: ActionArchive},
-	{role: authz.RoleAdmin, group: GroupConsentStatus, action: ActionArchive},
-	{role: authz.RoleAdmin, group: GroupDocuments, action: ActionArchive},
+	{Role: authz.RoleAdmin, Group: GroupContact, Action: ActionRead},
+	{Role: authz.RoleAdmin, Group: GroupContact, Action: ActionWrite},
+	{Role: authz.RoleAdmin, Group: GroupDocuments, Action: ActionRead},
+	{Role: authz.RoleAdmin, Group: GroupContact, Action: ActionArchive},
+	{Role: authz.RoleAdmin, Group: GroupDocuments, Action: ActionArchive},
 
-	// clinician on the customer's care team: reads and edits the customer's
-	// record, never archives it.
-	{role: authz.RoleClinician, group: GroupContact, action: ActionRead, needsAssignment: true},
-	{role: authz.RoleClinician, group: GroupContact, action: ActionWrite, needsAssignment: true},
-	{role: authz.RoleClinician, group: GroupIntake, action: ActionRead, needsAssignment: true},
-	{role: authz.RoleClinician, group: GroupIntake, action: ActionWrite, needsAssignment: true},
-	{role: authz.RoleClinician, group: GroupConsentStatus, action: ActionRead, needsAssignment: true},
-	{role: authz.RoleClinician, group: GroupDocuments, action: ActionRead, needsAssignment: true},
-	{role: authz.RoleClinician, group: GroupDocuments, action: ActionWrite, needsAssignment: true},
-	{role: authz.RoleClinician, group: GroupDocuments, action: ActionUpload, needsAssignment: true},
-
-	// front desk: keeps contact details and uploads documents, and may see
-	// consent status, but never reads intake answers.
-	{role: authz.RoleFrontDesk, group: GroupContact, action: ActionRead},
-	{role: authz.RoleFrontDesk, group: GroupContact, action: ActionWrite},
-	{role: authz.RoleFrontDesk, group: GroupConsentStatus, action: ActionRead},
-	{role: authz.RoleFrontDesk, group: GroupDocuments, action: ActionUpload},
+	// front desk: keeps contact details and uploads documents.
+	{Role: authz.RoleFrontDesk, Group: GroupContact, Action: ActionRead},
+	{Role: authz.RoleFrontDesk, Group: GroupContact, Action: ActionWrite},
+	{Role: authz.RoleFrontDesk, Group: GroupDocuments, Action: ActionUpload},
 }
 
-// Allowed reports whether role may take action on group of a customer record.
-// assigned reports whether the actor is on the customer's care team; it changes
-// the answer for the clinician role only, and nothing for admin or front_desk.
-// An unknown role, an empty role, an unknown group and an unknown action are
-// all denied.
-func Allowed(role authz.Role, assigned bool, group Group, action Action) bool {
-	for _, p := range permissions {
-		if p.role != role || p.group != group || p.action != action {
+// Base returns a copy of the customers base's own grants.
+func Base() []Grant {
+	out := make([]Grant, len(base))
+	copy(out, base)
+	return out
+}
+
+// Set is a permission table: grants from the base and from layers. A Set is
+// read only once built and safe for concurrent use.
+type Set struct {
+	grants []Grant
+}
+
+// NewSet returns a Set holding every grant of every list, in order.
+func NewSet(lists ...[]Grant) *Set {
+	s := &Set{}
+	for _, l := range lists {
+		s.grants = append(s.grants, l...)
+	}
+	return s
+}
+
+// Allowed reports whether role may take action on group. assigned is asked
+// only when the matching grant needs assignment; nil means not assigned. An
+// unknown role, group or action is denied.
+func (s *Set) Allowed(role authz.Role, assigned func() bool, group Group, action Action) bool {
+	if s == nil {
+		return false
+	}
+	asked, isAssigned := false, false
+	for _, p := range s.grants {
+		if p.Role != role || p.Group != group || p.Action != action {
 			continue
 		}
-		if p.needsAssignment && !assigned {
-			continue
+		if p.NeedsAssignment {
+			if !asked {
+				asked = true
+				isAssigned = assigned != nil && assigned()
+			}
+			if !isAssigned {
+				continue
+			}
 		}
 		return true
 	}
 	return false
+}
+
+// Allowed reports whether role may take action on group under the base
+// table alone. assigned changes nothing there: no base grant needs
+// assignment.
+func Allowed(role authz.Role, assigned bool, group Group, action Action) bool {
+	return NewSet(base).Allowed(role, func() bool { return assigned }, group, action)
 }
 
 // Row is one combination of role, assigned, group and action with its answer,
@@ -116,22 +139,29 @@ type Row struct {
 	Allowed  bool
 }
 
-// Table returns every combination of role, assigned, group and action for the
-// three known roles: admin, then clinician, then front_desk; not assigned
-// before assigned; then the groups and actions in the order they are declared.
-// Roles outside these three are denied outright and carry no rows.
+// Table returns every combination of role, assigned, group and action of the
+// base table for the three known roles: admin, then clinician, then
+// front_desk; not assigned before assigned; then the base groups and the
+// actions in the order they are declared.
 func Table() []Row {
-	rows := make([]Row, 0, len(roles)*2*len(groups)*len(actions))
+	return NewSet(base).Rows(groups)
+}
+
+// Rows returns every combination for the three known roles over the given
+// groups, answered by this Set, in Table's order.
+func (s *Set) Rows(gs []Group) []Row {
+	rows := make([]Row, 0, len(roles)*2*len(gs)*len(actions))
 	for _, role := range roles {
 		for _, assigned := range []bool{false, true} {
-			for _, group := range groups {
+			a := assigned
+			for _, group := range gs {
 				for _, action := range actions {
 					rows = append(rows, Row{
 						Role:     role,
 						Assigned: assigned,
 						Group:    group,
 						Action:   action,
-						Allowed:  Allowed(role, assigned, group, action),
+						Allowed:  s.Allowed(role, func() bool { return a }, group, action),
 					})
 				}
 			}

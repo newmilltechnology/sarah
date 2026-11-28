@@ -157,6 +157,10 @@ func cloneCustomer(c customers.Customer) customers.Customer {
 		at := *c.ArchivedAt
 		c.ArchivedAt = &at
 	}
+	if c.ErasedAt != nil {
+		at := *c.ErasedAt
+		c.ErasedAt = &at
+	}
 	return c
 }
 
@@ -168,6 +172,8 @@ type Service struct {
 	store    Store
 	policies Policies
 	writer   *audit.Writer
+	reg      *Registry
+	docs     DocumentEraser
 }
 
 // New returns a Service over store, policies and writer. Every one must be set;
@@ -183,7 +189,7 @@ func New(store Store, policies Policies, writer *audit.Writer) (*Service, error)
 	if writer == nil {
 		return nil, fmt.Errorf("custsvc: New: %w: writer", ErrMissingDependency)
 	}
-	return &Service{store: store, policies: policies, writer: writer}, nil
+	return &Service{store: store, policies: policies, writer: writer, reg: NewRegistry()}, nil
 }
 
 // check runs the single authorization path every method shares and, only when
@@ -192,7 +198,7 @@ func New(store Store, policies Policies, writer *audit.Writer) (*Service, error)
 // the Policy, applies the core decision, applies the declared contact-read
 // permission, and then reads the Store. It returns the record (meaningful only
 // when oc is outcomeAllowed), the resolved Policy (meaningful once the Policy
-// was reached, for IsOnCareTeam), the audit outcome, whether an audit event is
+// was reached), the audit outcome, whether an audit event is
 // owed, and a non-nil error when a dependency failed; a dependency failure
 // carries outcomeError, so resolve knows to audit it. The decision always runs
 // before the Store, so a customer the actor may not see is never loaded.
@@ -208,8 +214,7 @@ func (s *Service) check(ctx context.Context, tenantID string, actor authz.Actor,
 	// (c) The module's declared permission to read the contact group, which the
 	// core decision alone does not cover: a clinician off the care team is
 	// refused even when min_necessary at Lower would let the core read pass.
-	onTeam := policy.CareTeam != nil && policy.CareTeam.OnCareTeam(tenantID, actor.UserID, customerID)
-	if !d.Allowed || !custperm.Allowed(actor.Role, onTeam, custperm.GroupContact, custperm.ActionRead) {
+	if !d.Allowed || !s.reg.Allowed(actor, tenantID, customerID, custperm.GroupContact, custperm.ActionRead) {
 		return customers.Customer{}, policy, outcomeDenied, true, nil
 	}
 	// (d) Only now read the Store. A missing customer is not found.
@@ -301,12 +306,7 @@ func (s *Service) GetSummary(ctx context.Context, tenantID string, actor authz.A
 	if err != nil {
 		return custapi.Summary{}, err
 	}
-	name := c.LegalName
-	if c.PreferredName != "" {
-		name = c.PreferredName
-	}
-	return custapi.Summary{ID: c.ID, DisplayName: name, Status: c.Status,
-		LegalName: c.LegalName, PreferredName: c.PreferredName, DateOfBirth: c.DateOfBirth}, nil
+	return s.summary(c), nil
 }
 
 // Channels returns a copy of the channels customerID accepts reminders on.
@@ -323,18 +323,6 @@ func (s *Service) Channels(ctx context.Context, tenantID string, actor authz.Act
 	return out, nil
 }
 
-// IsOnCareTeam reports whether clinicianID is on the care team of customerID. It
-// first runs the same check as every other read for customerID, so an actor who
-// may not see the customer cannot use it to probe the care team, then answers from
-// the tenant's care-team source.
-func (s *Service) IsOnCareTeam(ctx context.Context, tenantID string, actor authz.Actor, clinicianID, customerID string) (bool, error) {
-	_, policy, err := s.resolve(ctx, tenantID, actor, customerID)
-	if err != nil {
-		return false, err
-	}
-	return policy.CareTeam != nil && policy.CareTeam.OnCareTeam(tenantID, clinicianID, customerID), nil
-}
-
 // GetCustomer returns the whole record of customerID to an actor the same check
 // as every other read lets see it, audited the same way. A denial and a
 // missing customer both return custapi.ErrNotFound. The record is P1 personal data:
@@ -345,4 +333,47 @@ func (s *Service) GetCustomer(ctx context.Context, tenantID string, actor authz.
 		return customers.Customer{}, err
 	}
 	return cloneCustomer(c), nil
+}
+
+// Registry is the Registry layers add their words, rules and grants to.
+func (s *Service) Registry() *Registry { return s.reg }
+
+// summary is c as a caller sees it: the preferred name when set, else the
+// legal name; for an erased record the layer's Former word and no names.
+func (s *Service) summary(c customers.Customer) custapi.Summary {
+	if c.ErasedAt != nil {
+		return custapi.Summary{ID: c.ID, DisplayName: s.reg.Words().Former, Status: c.Status}
+	}
+	name := c.LegalName
+	if c.PreferredName != "" {
+		name = c.PreferredName
+	}
+	return custapi.Summary{ID: c.ID, DisplayName: name, Status: c.Status,
+		LegalName: c.LegalName, PreferredName: c.PreferredName, DateOfBirth: c.DateOfBirth}
+}
+
+// Exists runs the same check as GetSummary, audited the same way, and
+// returns nil, or custapi.ErrNotFound for a customer that is missing or the
+// actor may not see.
+func (s *Service) Exists(ctx context.Context, tenantID string, actor authz.Actor, customerID string) error {
+	_, _, err := s.resolve(ctx, tenantID, actor, customerID)
+	return err
+}
+
+// details is c's identifying detail.
+func details(c customers.Customer) custapi.Details {
+	return custapi.Details{LegalName: c.LegalName, GivenName: c.GivenName, MiddleName: c.MiddleName,
+		FamilyName: c.FamilyName, Suffix: c.Suffix, DateOfBirth: c.DateOfBirth,
+		Address: custapi.Address{Line1: c.AddressLine1, Line2: c.AddressLine2, City: c.City,
+			Region: c.Region, PostalCode: c.PostalCode}}
+}
+
+// GetDetails returns the identifying detail of customerID with the same
+// permission and audit as GetCustomer. P1 personal data: never log it.
+func (s *Service) GetDetails(ctx context.Context, tenantID string, actor authz.Actor, customerID string) (custapi.Details, error) {
+	c, _, err := s.resolve(ctx, tenantID, actor, customerID)
+	if err != nil {
+		return custapi.Details{}, err
+	}
+	return details(c), nil
 }

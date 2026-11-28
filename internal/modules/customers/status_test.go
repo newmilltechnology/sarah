@@ -6,14 +6,14 @@ import (
 	"testing"
 )
 
-var allStatuses = []Status{StatusActive, StatusDischarged, StatusArchived}
+var allStatuses = []Status{StatusActive, StatusInactive, StatusArchived}
 
 // allowedTransitions is written out again here, apart from the package's own
 // allow-list, so a change to it has to be made twice.
 var allowedTransitions = map[Status][]Status{
-	StatusActive:     {StatusDischarged, StatusArchived},
-	StatusDischarged: {StatusActive, StatusArchived},
-	StatusArchived:   {StatusActive},
+	StatusActive:   {StatusInactive, StatusArchived},
+	StatusInactive: {StatusActive, StatusArchived},
+	StatusArchived: {StatusActive},
 }
 
 func isAllowed(from, to Status) bool {
@@ -27,10 +27,10 @@ func isAllowed(from, to Status) bool {
 
 func TestTransitionsAllowed(t *testing.T) {
 	pairs := [][2]Status{
-		{StatusActive, StatusDischarged},
+		{StatusActive, StatusInactive},
 		{StatusActive, StatusArchived},
-		{StatusDischarged, StatusActive},
-		{StatusDischarged, StatusArchived},
+		{StatusInactive, StatusActive},
+		{StatusInactive, StatusArchived},
 		{StatusArchived, StatusActive},
 	}
 	for _, p := range pairs {

@@ -60,6 +60,10 @@ type summaryJSON struct {
 type CustomerJSON struct {
 	ID                    string   `json:"id,omitempty"`
 	LegalName             string   `json:"legal_name"`
+	GivenName             string   `json:"given_name"`
+	MiddleName            string   `json:"middle_name"`
+	FamilyName            string   `json:"family_name"`
+	Suffix                string   `json:"suffix"`
 	PreferredName         string   `json:"preferred_name"`
 	Pronouns              string   `json:"pronouns"`
 	DateOfBirth           string   `json:"date_of_birth"` // YYYY-MM-DD or ""
@@ -83,7 +87,8 @@ const dateLayout = "2006-01-02"
 
 func customerToJSON(c customers.Customer) CustomerJSON {
 	out := CustomerJSON{
-		ID: c.ID, LegalName: c.LegalName, PreferredName: c.PreferredName, Pronouns: c.Pronouns,
+		ID: c.ID, LegalName: c.LegalName, GivenName: c.GivenName, MiddleName: c.MiddleName,
+		FamilyName: c.FamilyName, Suffix: c.Suffix, PreferredName: c.PreferredName, Pronouns: c.Pronouns,
 		Phone: c.Phone, Email: c.Email, AddressLine1: c.AddressLine1, AddressLine2: c.AddressLine2,
 		City: c.City, Region: c.Region, PostalCode: c.PostalCode,
 		AllowVoicemail: c.ContactPrefs.AllowVoicemail, EmergencyName: c.EmergencyContact.Name,
@@ -101,7 +106,8 @@ func customerToJSON(c customers.Customer) CustomerJSON {
 
 func customerFromJSON(in CustomerJSON) (customers.Customer, bool) {
 	c := customers.Customer{
-		ID: in.ID, LegalName: in.LegalName, PreferredName: in.PreferredName, Pronouns: in.Pronouns,
+		ID: in.ID, LegalName: in.LegalName, GivenName: in.GivenName, MiddleName: in.MiddleName,
+		FamilyName: in.FamilyName, Suffix: in.Suffix, PreferredName: in.PreferredName, Pronouns: in.Pronouns,
 		Phone: in.Phone, Email: in.Email, AddressLine1: in.AddressLine1, AddressLine2: in.AddressLine2,
 		City: in.City, Region: in.Region, PostalCode: in.PostalCode,
 		ContactPrefs: customers.ContactPrefs{AllowVoicemail: in.AllowVoicemail},
@@ -219,7 +225,7 @@ func (h *handlers) handleCustomerStatus(w http.ResponseWriter, r *http.Request, 
 	}
 	to := customers.Status(body.Status)
 	switch to {
-	case customers.StatusActive, customers.StatusDischarged, customers.StatusArchived:
+	case customers.StatusActive, customers.StatusInactive, customers.StatusArchived:
 	default:
 		apihttp.WriteError(w, http.StatusBadRequest, phiguard.ErrInvalid)
 		return

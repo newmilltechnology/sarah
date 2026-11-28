@@ -18,6 +18,7 @@ import (
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/authz/pgpolicy"
 	"newmill-platform/internal/migrate"
+	"newmill-platform/internal/modules/clinical/clinicallayer"
 	"newmill-platform/internal/modules/customers"
 	"newmill-platform/internal/modules/customers/custapi"
 	"newmill-platform/internal/modules/customers/custpg"
@@ -271,10 +272,28 @@ type env struct {
 	adminB     authz.Actor
 }
 
-// setupEnv resets the shared test schema, applies the merged core and module
-// migrations, and as the owner inserts tenants A and B and their synthetic
-// users. Every test calls it, so it never relies on another test's data.
+// setupEnv is the customer record as a clinic build carries it: the full
+// stack over a freshly reset, migrated and seeded database, with the clinical
+// layer wired in exactly as a clinic build wires it (see serverwire's
+// clinical.go and customers.go: the clinical Data hook registers the layer's
+// grants and its care-team assignment rule on the customers registry, and the
+// customers Jobs hook then freezes the registry). Every test that calls it
+// never relies on another test's data.
 func setupEnv(ctx context.Context, t *testing.T) env {
+	t.Helper()
+	return setupEnvWithLayer(ctx, t, true)
+}
+
+// setupEnvBase is setupEnv with the customers base alone: no layer
+// registered, so the registry freezes with only the base grants and no
+// assignment rule, and a grant that needs assignment never holds (the
+// fail-closed rule of the split).
+func setupEnvBase(ctx context.Context, t *testing.T) env {
+	t.Helper()
+	return setupEnvWithLayer(ctx, t, false)
+}
+
+func setupEnvWithLayer(ctx context.Context, t *testing.T, layer bool) env {
 	t.Helper()
 	pool := testPool(ctx, t)
 	lockTestDB(ctx, t, pool)
@@ -309,6 +328,20 @@ func setupEnv(ctx context.Context, t *testing.T) env {
 	if err != nil {
 		t.Fatalf("custsvc.New: %v", err)
 	}
+
+	// The clinic build's wiring: the clinical layer registers its words, its
+	// ban on erasing, its grants and the care-team assignment rule on the
+	// customers registry (ClinicalModule's Data hook calls exactly this), and
+	// the customers Jobs hook then freezes the registry. With layer false the
+	// registry freezes base-alone: no clinician grant and no assignment rule,
+	// so a grant that needs assignment never holds.
+	reg := svc.Registry()
+	if layer {
+		if err := clinicallayer.Register(reg, clinicallayer.Assignment(policies)); err != nil {
+			t.Fatalf("clinicallayer.Register: %v", err)
+		}
+	}
+	reg.Freeze()
 
 	return env{
 		pool:       pool,
@@ -442,6 +475,37 @@ func TestClientRecordCareTeamVisibility(t *testing.T) {
 	}
 	if !summaryIDs(after)[id] {
 		t.Errorf("linked clinician list = %v; want it to contain %q", after, id)
+	}
+}
+
+// TestClientRecordCareTeamVisibilityBaseAlone pins the fail-closed rule of
+// the split: with the customers base alone (no layer registered, so no
+// clinician grant and no assignment rule on the frozen registry), a grant
+// that needs assignment never holds, and a clinician linked on the care team
+// is still refused the client. The base grants keep admin and front desk
+// working, so the missing layer takes nothing from them.
+func TestClientRecordCareTeamVisibilityBaseAlone(t *testing.T) {
+	ctx := context.Background()
+	e := setupEnvBase(ctx, t)
+	id := createClient(ctx, t, e)
+
+	insertCareTeam(ctx, t, e.pool, e.tenantA, e.clinicianA.UserID, id)
+
+	if _, err := e.svc.GetSummary(ctx, e.tenantA, e.clinicianA, id); !errors.Is(err, custapi.ErrNotFound) {
+		t.Fatalf("GetSummary as linked clinician with no layer = %v; want ErrNotFound", err)
+	}
+	list, err := e.svc.ListSummaries(ctx, e.tenantA, e.clinicianA)
+	if err != nil {
+		t.Fatalf("ListSummaries as linked clinician with no layer: %v", err)
+	}
+	if len(list) != 0 {
+		t.Errorf("linked clinician list with no layer = %v; want empty", list)
+	}
+	if _, err := e.svc.GetSummary(ctx, e.tenantA, e.adminA, id); err != nil {
+		t.Errorf("GetSummary as admin with no layer = %v; want nil", err)
+	}
+	if _, err := e.svc.GetSummary(ctx, e.tenantA, e.frontDeskA, id); err != nil {
+		t.Errorf("GetSummary as front desk with no layer = %v; want nil", err)
 	}
 }
 

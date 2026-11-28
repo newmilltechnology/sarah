@@ -6,8 +6,8 @@ import "time"
 const (
 	// EventCustomerArchived names the archive of a customer record.
 	EventCustomerArchived = "customer.archived"
-	// EventCustomerDischarged names the discharge of a customer.
-	EventCustomerDischarged = "customer.discharged"
+	// EventCustomerInactivated names a customer made inactive.
+	EventCustomerInactivated = "customer.inactivated"
 	// EventCustomerReactivated names the reactivation of a customer.
 	EventCustomerReactivated = "customer.reactivated"
 )

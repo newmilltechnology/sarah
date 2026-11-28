@@ -269,7 +269,7 @@ func TestSeedAddsThreeSyntheticClients(t *testing.T) {
 		channels    []custapi.Channel
 	}{
 		{SeedClientAveryID, "SYNTH Client Avery", custapi.StatusActive, []custapi.Channel{custapi.ChannelEmail, custapi.ChannelSMS}},
-		{SeedClientBriarID, "SYNTH Client Briar", custapi.StatusDischarged, []custapi.Channel{custapi.ChannelEmail}},
+		{SeedClientBriarID, "SYNTH Client Briar", custapi.StatusInactive, []custapi.Channel{custapi.ChannelEmail}},
 		{SeedClientCorinID, "SYNTH Client Corin", custapi.StatusArchived, nil},
 	}
 	seen := make(map[string]bool, len(want))
@@ -333,13 +333,13 @@ func TestClientEventHasExactlyFourFields(t *testing.T) {
 		t.Errorf("Event.At type = %v, want time.Time", at.Type)
 	}
 
-	names := []string{custapi.EventCustomerArchived, custapi.EventCustomerDischarged, custapi.EventCustomerReactivated}
+	names := []string{custapi.EventCustomerArchived, custapi.EventCustomerInactivated, custapi.EventCustomerReactivated}
 	for _, n := range names {
 		if !strings.HasPrefix(n, "customer.") {
 			t.Errorf("event name %q does not start with %q", n, "customer.")
 		}
 	}
-	if names[0] != "customer.archived" || names[1] != "customer.discharged" || names[2] != "customer.reactivated" {
+	if names[0] != "customer.archived" || names[1] != "customer.inactivated" || names[2] != "customer.reactivated" {
 		t.Errorf("event names = %v", names)
 	}
 }
@@ -354,7 +354,7 @@ func TestListClientSummariesGrantedSorted(t *testing.T) {
 		status      custapi.Status
 	}{
 		{"5a6b7c8d-1e2f-4a3b-9c8d-7e6f5a4b3c11", "SYNTH Client Delta", custapi.StatusActive},
-		{"5a6b7c8d-1e2f-4a3b-9c8d-7e6f5a4b3c12", "SYNTH Client Alpha", custapi.StatusDischarged},
+		{"5a6b7c8d-1e2f-4a3b-9c8d-7e6f5a4b3c12", "SYNTH Client Alpha", custapi.StatusInactive},
 		{"5a6b7c8d-1e2f-4a3b-9c8d-7e6f5a4b3c13", "SYNTH Client Beta", custapi.StatusArchived},
 		{"5a6b7c8d-1e2f-4a3b-9c8d-7e6f5a4b3c14", "SYNTH Client Beta", custapi.StatusActive},
 	}
@@ -372,7 +372,7 @@ func TestListClientSummariesGrantedSorted(t *testing.T) {
 		t.Fatalf("ListSummaries: %v", err)
 	}
 	want := []custapi.Summary{
-		{ID: "5a6b7c8d-1e2f-4a3b-9c8d-7e6f5a4b3c12", DisplayName: "SYNTH Client Alpha", Status: custapi.StatusDischarged},
+		{ID: "5a6b7c8d-1e2f-4a3b-9c8d-7e6f5a4b3c12", DisplayName: "SYNTH Client Alpha", Status: custapi.StatusInactive},
 		{ID: "5a6b7c8d-1e2f-4a3b-9c8d-7e6f5a4b3c13", DisplayName: "SYNTH Client Beta", Status: custapi.StatusArchived},
 		{ID: "5a6b7c8d-1e2f-4a3b-9c8d-7e6f5a4b3c14", DisplayName: "SYNTH Client Beta", Status: custapi.StatusActive},
 		{ID: "5a6b7c8d-1e2f-4a3b-9c8d-7e6f5a4b3c11", DisplayName: "SYNTH Client Delta", Status: custapi.StatusActive},

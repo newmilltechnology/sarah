@@ -58,6 +58,7 @@ func newDraftSvc(t *testing.T, rules RuleSource) (*Service, *MemoryStore, *audit
 	if err != nil {
 		t.Fatal(err)
 	}
+	svc.WithCustomers(knownCustomers{})
 	if rules != nil {
 		svc = svc.WithRules(rules)
 	}
@@ -290,6 +291,7 @@ func TestDraftsNeedADraftStore(t *testing.T) {
 	ctx := context.Background()
 	var st Store = struct{ Store }{signedOnly{NewMemoryStore()}}
 	svc, _ := NewService(st, twoPolicies{}, audit.NewWriter(audit.NewMemoryStore()), func() time.Time { return synthDay })
+	svc.WithCustomers(knownCustomers{})
 	clin := actor(synthClinician, authz.RoleClinician)
 	if _, err := svc.SaveDraft(ctx, clin, synthClient, KindSession, "", "", "", synthDay, draftText); !errors.Is(err, ErrInternal) {
 		t.Errorf("SaveDraft without a DraftStore: %v", err)

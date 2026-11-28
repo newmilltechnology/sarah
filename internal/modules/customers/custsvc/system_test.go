@@ -27,7 +27,7 @@ func TestReminderAddress(t *testing.T) {
 		}
 	}
 	put(emailOnly, customers.StatusActive)
-	put(inactive, customers.StatusDischarged)
+	put(inactive, customers.StatusInactive)
 	log := audit.NewMemoryStore()
 	svc, err := New(store, fakePolicies{}, audit.NewWriter(log))
 	if err != nil {

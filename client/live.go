@@ -140,10 +140,13 @@ func newLiveHandler(api liveAPI, loc *time.Location) *liveHandler {
 	}
 	h := &liveHandler{api: api, loc: loc, clock: time.Now, tmpl: map[string]*template.Template{}}
 	funcs := template.FuncMap{
-		"clock":    func(t time.Time) string { return t.In(h.loc).Format("15:04") },
-		"day":      func(t time.Time) string { return t.In(h.loc).Format("Mon 2 Jan") },
-		"stamp":    func(t time.Time) string { return t.In(h.loc).Format("2 Jan 2006 15:04") },
-		"statuses": func() []string { return []string{"active", "discharged", "archived"} },
+		"clock": func(t time.Time) string { return t.In(h.loc).Format("15:04") },
+		"day":   func(t time.Time) string { return t.In(h.loc).Format("Mon 2 Jan") },
+		"stamp": func(t time.Time) string { return t.In(h.loc).Format("2 Jan 2006 15:04") },
+		// The customer statuses the server takes; "inactive" is shown with
+		// today's clinic label until the window reads the layer's words.
+		"statuses":    func() []string { return []string{"active", "inactive", "archived"} },
+		"statusLabel": statusLabel,
 		"stampp": func(t *time.Time) string {
 			if t == nil {
 				return ""
@@ -516,7 +519,7 @@ func (h *liveHandler) clientsPage(w http.ResponseWriter, r *http.Request) {
 		switch c.Status {
 		case "active":
 			v.Active++
-		case "discharged":
+		case "inactive":
 			v.Discharged++
 		case "archived":
 			v.Archived++
@@ -1080,4 +1083,15 @@ func (h *liveHandler) prefill() signinView {
 		return h.remembered
 	}
 	return signinView{Clinic: h.clinic}
+}
+
+// statusLabel is how the window names a customer status: the neutral
+// "inactive" keeps the clinic's label, "discharged" (the server's
+// custapi.Words.InactiveLabel for the clinical layer, which the window has
+// no way to read yet).
+func statusLabel(s string) string {
+	if s == "inactive" {
+		return "discharged"
+	}
+	return s
 }

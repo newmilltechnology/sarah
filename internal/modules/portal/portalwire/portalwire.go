@@ -13,7 +13,6 @@ import (
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
-	"newmill-platform/internal/modules/customers"
 	"newmill-platform/internal/modules/customers/custapi"
 	"newmill-platform/internal/modules/portal"
 	"newmill-platform/internal/modules/portal/portalapi"
@@ -30,6 +29,14 @@ import (
 // Clinical layer (plan v2): intake, moves there; wording left as is.
 type Clients struct {
 	Reader custapi.Reader
+	// CareTeam is the clinical layer's care-team check; nil (no clinical
+	// layer in the build) means nobody is on a care team.
+	CareTeam CareTeam
+}
+
+// CareTeam is the clinical layer's care-team check (clinicalapi.CareTeam).
+type CareTeam interface {
+	IsOnCareTeam(ctx context.Context, tenantID string, actor authz.Actor, clinicianID, customerID string) (bool, error)
 }
 
 var _ portal.ClientAccess = Clients{}
@@ -64,10 +71,10 @@ func (c Clients) ClientVisible(ctx context.Context, a authz.Actor, clientID stri
 
 // OnCareTeam implements portal.ClientAccess.
 func (c Clients) OnCareTeam(ctx context.Context, a authz.Actor, clientID string) (bool, error) {
-	if c.Reader == nil {
+	if c.CareTeam == nil {
 		return false, nil
 	}
-	ok, err := c.Reader.IsOnCareTeam(ctx, a.TenantID, a, a.UserID, clientID)
+	ok, err := c.CareTeam.IsOnCareTeam(ctx, a.TenantID, a, a.UserID, clientID)
 	switch {
 	case err == nil:
 		return ok, nil
@@ -78,46 +85,48 @@ func (c Clients) OnCareTeam(ctx context.Context, a authz.Actor, clientID string)
 	}
 }
 
-// ClientGetter is the Client Record store's read of one client (custsvc.Store).
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-type ClientGetter interface {
-	Get(ctx context.Context, tenantID, clientID string) (customers.Customer, bool, error)
+// BirthVerifier is the customers module's system check of a date of birth
+// (custsvc.Service.VerifyBirthDate): it never returns the date on file.
+type BirthVerifier interface {
+	VerifyBirthDate(ctx context.Context, job authz.SystemJob, tenantID, customerID string, dob time.Time) (bool, error)
 }
 
-// BirthDates gives the portal the date of birth on file. The client filling
-// in a form has no staff session, so this reads the record's store directly
-// for the one date; the portal audits the check itself.
+// BirthJob is the system job the portal checks a date of birth as.
+var BirthJob = authz.SystemJob{Name: "portal"}
+
+// BirthDates checks the date of birth a person gave through the customers
+// module, as BirthJob. The person filling in a form has no staff session;
+// the customers module audits the check, and the portal audits the try.
 // Clinical layer (plan v2): intake, moves there; wording left as is.
 type BirthDates struct {
-	Clients ClientGetter
+	Clients BirthVerifier
 }
 
 var _ portal.BirthDates = BirthDates{}
 
-// BirthDate implements portal.BirthDates.
-func (b BirthDates) BirthDate(ctx context.Context, tenantID, clientID string) (time.Time, error) {
+// VerifyBirthDate implements portal.BirthDates. A customer the customers
+// module does not know, or one with no date on file, is portal.ErrNoBirthDate.
+func (b BirthDates) VerifyBirthDate(ctx context.Context, tenantID, clientID string, given time.Time) (bool, error) {
 	if b.Clients == nil {
-		return time.Time{}, errors.New("portalwire: no client store")
+		return false, errors.New("portalwire: no customers check")
 	}
-	c, ok, err := b.Clients.Get(ctx, tenantID, clientID)
-	if err != nil {
-		return time.Time{}, err
+	ok, err := b.Clients.VerifyBirthDate(ctx, BirthJob, tenantID, clientID, given)
+	if errors.Is(err, custapi.ErrNotFound) {
+		return false, portal.ErrNoBirthDate
 	}
-	if !ok {
-		return time.Time{}, nil
-	}
-	return c.DateOfBirth, nil
+	return ok, err
 }
 
-// Inputs is what Build needs. Store, Clients, ClientStore, Writer and
-// Settings are required.
+// Inputs is what Build needs. Store, Clients, Births, Writer and Settings
+// are required; CareTeam is the clinical layer's, nil without it.
 type Inputs struct {
-	Store       portal.Store
-	Clients     custapi.Reader
-	ClientStore ClientGetter
-	Writer      *audit.Writer
-	Settings    *settings.Settings
-	Clock       func() time.Time
+	Store    portal.Store
+	Clients  custapi.Reader
+	Births   BirthVerifier
+	CareTeam CareTeam
+	Writer   *audit.Writer
+	Settings *settings.Settings
+	Clock    func() time.Time
 	// PublicBaseURL is the portal listener's address as clients reach it,
 	// when Listener is nil.
 	PublicBaseURL string
@@ -150,15 +159,15 @@ type Built struct {
 func Build(in Inputs) (Built, error) {
 	purposes := portal.NewPurposes()
 	svc, err := portal.NewService(portal.Config{
-		Store: in.Store, BirthDates: BirthDates{Clients: in.ClientStore},
-		Gate: portal.RoleGate{Clients: Clients{Reader: in.Clients}}, Writer: in.Writer,
+		Store: in.Store, BirthDates: BirthDates{Clients: in.Births},
+		Gate: portal.RoleGate{Clients: Clients{Reader: in.Clients, CareTeam: in.CareTeam}}, Writer: in.Writer,
 		Clock: in.Clock, Settings: in.Settings, Booker: in.Booker, Purposes: purposes,
 	})
 	if err != nil {
 		return Built{}, err
 	}
-	if in.Clients == nil || in.ClientStore == nil {
-		return Built{}, errors.New("portalwire: the client reader and store are required")
+	if in.Clients == nil || in.Births == nil {
+		return Built{}, errors.New("portalwire: the client reader and birth-date check are required")
 	}
 	public := portalweb.NewServer(in.Clock)
 	sections, err := portalpages.IntakeSections(svc, purposes, in.Clock)
