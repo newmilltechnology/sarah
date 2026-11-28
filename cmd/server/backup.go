@@ -17,6 +17,10 @@ const (
 	envPgBin     = "NEWMILL_PG_BIN"
 	envDataDir   = "NEWMILL_DATA_DIR"
 	envClinicID  = "NEWMILL_CLINIC_ID"
+	// envCertsDir is handed to serverwire.Wire with the other keys, so the
+	// portal module's Start hook can find the certificate folder. It is
+	// filled from the -certs flag; a configuration file need not carry it.
+	envCertsDir = "NEWMILL_CERTS_DIR"
 )
 
 // backupManager builds the backup manager from the configuration, when it

@@ -11,14 +11,15 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"newmill-platform/internal/allmigrations"
+	allwiring "newmill-platform/internal/assembly/all"
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/migrate"
 	"newmill-platform/internal/modules/customers/custfixtures"
-	"newmill-platform/internal/serverwire"
 	"newmill-platform/internal/tenancy"
 	"newmill-platform/internal/testdb"
+	portalwiring "newmill-platform/internal/wire/portal"
 )
 
 func chicago(t *testing.T) *time.Location {
@@ -127,7 +128,7 @@ func TestSeedClinicOverPostgres(t *testing.T) {
 	}
 	// Seeding the form again changes nothing.
 	admin := authz.Actor{TenantID: clinicID, UserID: people[0].id, Role: authz.RoleAdmin, MFAVerified: true}
-	if err := serverwire.PortalSampleForm(ctx, pool, key, admin); err != nil {
+	if err := portalwiring.PortalSampleForm(ctx, pool, key, admin, allwiring.Modules()); err != nil {
 		t.Fatalf("second sample form: %v", err)
 	}
 	var forms int

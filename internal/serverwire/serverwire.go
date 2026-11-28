@@ -1,5 +1,9 @@
-// Package serverwire builds the server's data services over PostgreSQL, for
-// cmd/server and the acceptance tests alike.
+// Package serverwire builds the server's data services over PostgreSQL,
+// for cmd/server and the acceptance tests alike. It carries the core
+// only: each module's wiring lives in its own package under
+// internal/wire, and an assembly under internal/assembly names them.
+// serverwire imports no module package, so a server binary built with an
+// assembly that names no modules links no module code at all.
 package serverwire
 
 import (
@@ -12,56 +16,31 @@ import (
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/audit/pgstore"
-	"newmill-platform/internal/careteam"
 	"newmill-platform/internal/identity/keys"
 	"newmill-platform/internal/identity/keys/pgkeys"
 	"newmill-platform/internal/identity/session"
 	"newmill-platform/internal/identity/session/pgsession"
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/module"
-	"newmill-platform/internal/modules/clinical/notes"
-	"newmill-platform/internal/modules/customers/custsvc"
-	"newmill-platform/internal/modules/scheduling/catalogpg"
-	"newmill-platform/internal/modules/scheduling/schedapi"
-	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/settings"
 	"newmill-platform/internal/settings/pgsettings"
 	"newmill-platform/internal/tenants/pgtenants"
+	"newmill-platform/internal/uploads"
+	"newmill-platform/internal/uploads/pguploads"
+	"newmill-platform/internal/wire/wireutil"
 	coremigrations "newmill-platform/server/migrations"
 )
 
-// ClinicData is the clinic data services (client record and scheduling)
-// and their routes, for the seed and acceptance code; the server builds the
-// same through its modules.
-type ClinicData struct {
-	server.DataDeps // the routes, for server.Deps.Data
-	Clients         *custsvc.Service
-	Notes           *notes.Service
-	CareTeam        *careteam.Service
-	Schedule        *schedsvc.Service
-	ApptTypes       *catalogpg.Store
-}
-
-// DataDeps builds ClinicData over PostgreSQL, and the relay for the
-// care-team outbox.
-func DataDeps(pool *pgxpool.Pool, fieldKey []byte) (ClinicData, *audit.Relay, error) {
-	relay := audit.NewRelay(pgstore.New(pool))
-	deps := server.Deps{Relay: relay}
-	c := &module.Context{Pool: pool, FieldKey: fieldKey, Deps: &deps}
-	for _, m := range []module.Module{CustomersModule(), SchedulingModule(), ClinicalModule()} {
-		if err := m.Data(c); err != nil {
-			return ClinicData{}, nil, err
-		}
-	}
-	out := ClinicData{DataDeps: deps.Data}
-	out.Clients, _ = module.Get[*custsvc.Service](c, ServiceCustomers)
-	out.Notes, _ = module.Get[*notes.Service](c, ServiceNotes)
-	out.CareTeam, _ = module.Get[*careteam.Service](c, ServiceCareTeam)
-	out.Schedule, _ = module.Get[*schedsvc.Service](c, schedapi.ServiceAppointments)
-	out.ApptTypes, _ = module.Get[*catalogpg.Store](c, schedapi.ServiceBookableTypes)
-	return out, relay, nil
-}
+// The configuration keys Wire reads into module.Context.Server. cmd/server
+// adds NEWMILL_CERTS_DIR (from its -certs flag) to the configuration it
+// passes to Wire.
+const (
+	envClinicID  = "NEWMILL_CLINIC_ID"
+	envDataDir   = "NEWMILL_DATA_DIR"
+	envCertsDir  = "NEWMILL_CERTS_DIR"
+	envBuildName = "NEWMILL_BUILD"
+)
 
 // The security-key relying party. The Wails window's page origin is
 // http://wails.localhost; the packaged build's origin was checked for the
@@ -70,12 +49,6 @@ const (
 	KeyRPID   = "wails.localhost"
 	KeyOrigin = "http://wails.localhost"
 )
-
-// Deps builds every server dependency for the build that carries every
-// module (All). logger may be nil.
-func Deps(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger) (server.Deps, error) {
-	return DepsFor(pool, fieldKey, logger, All())
-}
 
 // Wired is a build's server dependencies, and the module context its
 // modules' jobs read the services the modules published.
@@ -98,7 +71,9 @@ func DepsFor(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger, mods []mo
 // Wire builds the core's dependencies over pool, then runs each module's
 // Data hook in order. A module not in mods is not wired.
 // config is the server's configuration; modules see only their own keys
-// (module.EnvFrom). nil gives them none.
+// (module.EnvFrom) and the legacy keys wireutil.LegacyEnvKeys names, and
+// its Server section (clinic id, data folder, certificate folder, build)
+// is read from it. nil config gives them none.
 func Wire(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger, mods []module.Module, config map[string]string) (*Wired, error) {
 	if err := module.Check(coremigrations.FS, mods); err != nil {
 		return nil, errors.New("module assembly")
@@ -130,7 +105,9 @@ func Wire(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger, mods []modul
 		Relay:        audit.NewRelay(pgstore.New(pool)),
 		Settings:     set,
 	}
-	c := &module.Context{Pool: pool, FieldKey: fieldKey, Deps: &deps, Settings: set, Env: module.EnvFrom(config)}
+	c := &module.Context{Pool: pool, FieldKey: fieldKey, Deps: &deps, Settings: set,
+		Env:    module.EnvFrom(config, wireutil.LegacyEnvKeys...),
+		Server: module.Server{ClinicID: config[envClinicID], DataDir: config[envDataDir], CertsDir: config[envCertsDir], Build: config[envBuildName]}}
 	for _, m := range mods {
 		if m.Data == nil {
 			continue
@@ -141,9 +118,6 @@ func Wire(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger, mods []modul
 	}
 	return &Wired{Deps: deps, ctx: c, mods: mods}, nil
 }
-
-// The scheduling catalog gives a system job each clinician's time zone.
-var _ schedsvc.Zones = (*catalogpg.Store)(nil)
 
 // Jobs is the core's own jobs and every module's, over final, the server's
 // dependencies as cmd/server completed them.
@@ -170,4 +144,26 @@ func (w *Wired) Start(ctx context.Context, final server.Deps) {
 			m.Start(ctx, w.ctx)
 		}
 	}
+}
+
+// Files builds the upload path over pool, keeping sealed chunks under dir.
+// Modules add their kinds to server.DataDeps.Uploads.
+func Files(pool *pgxpool.Pool, fieldKey []byte, dir string) (*uploads.Service, error) {
+	blobs, err := uploads.NewBlobs(dir, fieldKey)
+	if err != nil {
+		return nil, errors.New("upload folder")
+	}
+	svc, err := uploads.New(pguploads.New(pool), blobs, audit.NewWriter(pgstore.New(pool)), time.Now)
+	if err != nil {
+		return nil, errors.New("uploads")
+	}
+	return svc, nil
+}
+
+// uploadSweep abandons unfinished uploads once they are a day old.
+func uploadSweep(files *uploads.Service) server.Job {
+	return server.Job{Name: "uploads.sweep", Every: time.Hour, Run: func(ctx context.Context, tenantID string) error {
+		_, err := files.Sweep(ctx, tenantID)
+		return err
+	}}
 }

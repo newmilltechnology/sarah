@@ -19,7 +19,6 @@ import (
 
 	"newmill-platform/internal/build"
 	"newmill-platform/internal/config"
-	"newmill-platform/internal/module"
 	"newmill-platform/internal/phiguard"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/serverwire"
@@ -104,6 +103,9 @@ func run(ctx context.Context, opts options) error {
 	))
 
 	mods := assembly()
+	// Wire fills module.Context.Server from the configuration; the
+	// certificate folder is this command's flag, handed to it the same way.
+	m[envCertsDir] = opts.Certs
 	wired, err := serverwire.Wire(pool, cfg.FieldKey, logger, mods, m)
 	if err != nil {
 		return err
@@ -130,18 +132,12 @@ func run(ctx context.Context, opts options) error {
 		deps.Backup = bm
 		go server.NightlyBackup(ctx, deps, m[envClinicID])
 	}
-	// The portal listener carries the portal module's pages; a build
-	// without the portal module has none.
-	var portalSrv *http.Server
-	if module.Has(mods, "portal") {
-		portalSrv, err = portalListener(ctx, m, pool, wired, &deps, cfg.FieldKey)
-		if err != nil {
-			return errors.New("portal")
-		}
-	}
-	if portalSrv != nil {
-		go servePortal(ctx, portalSrv, opts.Certs)
-		fmt.Printf("portal listening on %s\n", portalSrv.Addr)
+	// The portal listener is the portal module's own Start hook: a build
+	// without the portal module links none of it. Its start-up refusals —
+	// a non-local address, a half-configured TURN relay — are checked here,
+	// so a misconfigured portal stops the server, as it always did.
+	if err := preflightPortal(m); err != nil {
+		return errors.New("portal")
 	}
 	server.RunJobs(ctx, deps, wired.Jobs(deps), m[envClinicID])
 	wired.Start(ctx, deps)
