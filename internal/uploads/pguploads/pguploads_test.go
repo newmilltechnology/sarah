@@ -117,6 +117,10 @@ func TestUploadsOverPostgres(t *testing.T) {
 		t.Fatalf("server-made row = %+v, %v", got, err)
 	}
 
+	if got, err := s.ByRef(ctx, a, "property", "x", "SYNTH-ref"); err != nil || len(got) != 1 || got[0] != sealed {
+		t.Fatalf("by ref = %v, %v", got, err)
+	}
+
 	// The app role cannot delete an upload's row.
 	conn, err := pool.Acquire(ctx)
 	if err != nil {

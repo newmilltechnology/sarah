@@ -65,7 +65,7 @@ func invoicingData(c *module.Context) error {
 // invoicing's own: the invoice exists in the tenant, and the core's guard
 // on a P1 object allows the read or write, audited by invoicing.
 func addInvoiceOwner(docs *documents.Service, svc *invsvc.Service) error {
-	return docs.Owners().AddOwner(documents.Owner{Type: invoicing.OwnerInvoice, Class: phiguard.P1,
+	return docs.Owners().AddOwner(documents.Owner{Type: invoicing.OwnerInvoice, Module: "invoicing", Class: phiguard.P1,
 		Exists: svc.OwnerExists, MayRead: svc.MayRead, MayWrite: svc.MayWrite})
 }
 

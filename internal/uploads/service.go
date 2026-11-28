@@ -40,6 +40,8 @@ type Store interface {
 	Stale(ctx context.Context, tenantID string, before time.Time) ([]string, error)
 	// Erase marks any upload not yet erased as erased.
 	Erase(ctx context.Context, tenantID, id string, at time.Time) error
+	// ByRef lists the uploads of one module kind and ref that are not erased.
+	ByRef(ctx context.Context, tenantID, module, kind, ref string) ([]string, error)
 }
 
 // Audit labels. Rows carry ids and outcomes only.
@@ -486,6 +488,45 @@ func (m *MemoryStore) Stale(ctx context.Context, tenantID string, before time.Ti
 	var out []string
 	for id, r := range m.recs {
 		if r.TenantID == tenantID && r.Status == StatusPending && r.CreatedAt.Before(before) {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+// EraseRef erases every upload a module holds under one kind and ref,
+// pending ones included (a record being deleted while a file for it is
+// still coming in). Each goes through Erase, under the same per-upload lock
+// as Finish, so a Finish either fails first or is erased after. It returns
+// how many it erased.
+func (s *Service) EraseRef(ctx context.Context, job authz.SystemJob, tenantID, module, kind, ref string) (int, error) {
+	if job.Check() != nil || !ids.IsUUID(tenantID) {
+		return 0, ErrForbidden
+	}
+	if !nameRE.MatchString(module) || !nameRE.MatchString(kind) || !refRE.MatchString(ref) {
+		return 0, ErrInvalid
+	}
+	list, err := s.store.ByRef(ctx, tenantID, module, kind, ref)
+	if err != nil {
+		return 0, ErrInternal
+	}
+	n := 0
+	for _, id := range list {
+		if err := s.Erase(ctx, job, tenantID, id); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
+// ByRef implements Store.
+func (m *MemoryStore) ByRef(ctx context.Context, tenantID, module, kind, ref string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []string
+	for id, r := range m.recs {
+		if r.TenantID == tenantID && r.Module == module && r.Kind == kind && r.Ref == ref && r.Status != StatusErased {
 			out = append(out, id)
 		}
 	}

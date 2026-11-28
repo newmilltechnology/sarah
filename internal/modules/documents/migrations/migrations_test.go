@@ -44,7 +44,7 @@ func TestVersionsInRangeAndPaired(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FromFS: %v", err)
 	}
-	want := []string{"documents"}
+	want := []string{"documents", "erase_owned", "erase_by_ref"}
 	if len(migs) != len(want) {
 		t.Fatalf("%d migrations, want %d", len(migs), len(want))
 	}
@@ -130,6 +130,41 @@ func TestRowsChangeOnlyByAttachAndErasure(t *testing.T) {
 	}
 }
 
+// 11002 grants only the two new columns, keeps one of erased_by and
+// erased_by_job on an erased row, and ties file_erased_at to an erased row
+// with an upload.
+func TestEraseOwnedColumns(t *testing.T) {
+	sql := sqlFiles(t)["11002_erase_owned.up.sql"]
+	for _, want := range []string{
+		"GRANT UPDATE (erased_by_job, file_erased_at) ON documents TO newmill_app;",
+		"(erased_at IS NULL) = (erased_by IS NULL AND erased_by_job IS NULL)",
+		"(erased_by IS NULL OR erased_by_job IS NULL)",
+		"(erased_at IS NULL OR title = 'Erased document')",
+	} {
+		if !strings.Contains(sql, want) {
+			t.Errorf("11002 lacks %q", want)
+		}
+	}
+	if n := len(grantRE.FindAllString(sql, -1)); n != 1 {
+		t.Errorf("%d grants, want 1", n)
+	}
+	if strings.Contains(strings.ToUpper(sql), "DELETE") {
+		t.Error("11002 up deletes")
+	}
+}
+
+// 11003 lets an erased document with no upload id record that its
+// uploads are erased, and grants nothing.
+func TestEraseByRefCheck(t *testing.T) {
+	sql := sqlFiles(t)["11003_erase_by_ref.up.sql"]
+	if !strings.Contains(sql, "CHECK (file_erased_at IS NULL OR erased_at IS NOT NULL)") {
+		t.Error("11003 lacks the new file_erased_at check")
+	}
+	if up := strings.ToUpper(sql); strings.Contains(up, "GRANT") || strings.Contains(up, "DELETE") {
+		t.Error("11003 grants or deletes")
+	}
+}
+
 func TestMergesWithCore(t *testing.T) {
 	merged, err := migrate.Merge(coremigrations.FS, FS)
 	if err != nil {
@@ -139,7 +174,7 @@ func TestMergesWithCore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FromFS: %v", err)
 	}
-	if last := migs[len(migs)-1]; last.Version != 11001 {
+	if last := migs[len(migs)-1]; last.Version != 11003 {
 		t.Errorf("last merged version %d", last.Version)
 	}
 }

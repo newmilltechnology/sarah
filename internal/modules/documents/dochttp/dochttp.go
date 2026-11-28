@@ -41,6 +41,7 @@ type DocumentJSON struct {
 	CreatedBy   string     `json:"created_by"`
 	CreatedAt   time.Time  `json:"created_at"`
 	ErasedBy    *string    `json:"erased_by"`
+	ErasedByJob *string    `json:"erased_by_job"`
 	ErasedAt    *time.Time `json:"erased_at"`
 }
 
@@ -54,7 +55,7 @@ func optional(s string) *string {
 func documentJSON(d documents.Document) DocumentJSON {
 	return DocumentJSON{ID: d.ID, OwnerType: d.OwnerType, OwnerID: d.OwnerID, Title: d.Title, ContentType: d.ContentType,
 		Size: d.Size, SHA256: d.SHA256, Status: string(d.Status()), UploadID: optional(d.UploadID), CreatedBy: d.CreatedBy,
-		CreatedAt: d.CreatedAt.UTC(), ErasedBy: optional(d.ErasedBy), ErasedAt: d.ErasedAt}
+		CreatedAt: d.CreatedAt.UTC(), ErasedBy: optional(d.ErasedBy), ErasedByJob: optional(d.ErasedByJob), ErasedAt: d.ErasedAt}
 }
 
 // StartRequest is the body of POST /v1/documents.

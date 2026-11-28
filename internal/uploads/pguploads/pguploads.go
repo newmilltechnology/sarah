@@ -136,3 +136,29 @@ func createdBy(id string) any {
 	}
 	return id
 }
+
+// ByRef implements uploads.Store.
+func (s *Store) ByRef(ctx context.Context, tenantID, module, kind, ref string) ([]string, error) {
+	var out []string
+	err := s.in(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT id::text FROM uploads
+			WHERE tenant_id = $1 AND module = $2 AND kind = $3 AND ref = $4 AND status <> 'erased' ORDER BY created_at`,
+			tenantID, module, kind, ref)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			out = append(out, id)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, uploads.ErrInternal
+	}
+	return out, nil
+}

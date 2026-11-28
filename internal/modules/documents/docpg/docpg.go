@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -101,20 +102,22 @@ func nullable(s string) any {
 }
 
 const columns = `id::text, tenant_id::text, owner_type, owner_id, title, content_type, size_bytes, sha256,
-	COALESCE(upload_id::text, ''), created_by::text, created_at, COALESCE(erased_by::text, ''), erased_at, synthetic`
+	COALESCE(upload_id::text, ''), created_by::text, created_at, COALESCE(erased_by::text, ''), COALESCE(erased_by_job, ''), erased_at, file_erased_at, synthetic`
 
 type scanner interface{ Scan(dest ...any) error }
 
 func scan(r scanner) (documents.Document, error) {
 	var d documents.Document
 	if err := r.Scan(&d.ID, &d.TenantID, &d.OwnerType, &d.OwnerID, &d.Title, &d.ContentType, &d.Size, &d.SHA256,
-		&d.UploadID, &d.CreatedBy, &d.CreatedAt, &d.ErasedBy, &d.ErasedAt, &d.Synthetic); err != nil {
+		&d.UploadID, &d.CreatedBy, &d.CreatedAt, &d.ErasedBy, &d.ErasedByJob, &d.ErasedAt, &d.FileErasedAt, &d.Synthetic); err != nil {
 		return documents.Document{}, err
 	}
 	d.CreatedAt = d.CreatedAt.UTC()
-	if d.ErasedAt != nil {
-		t := d.ErasedAt.UTC()
-		d.ErasedAt = &t
+	for _, p := range []**time.Time{&d.ErasedAt, &d.FileErasedAt} {
+		if *p != nil {
+			t := (*p).UTC()
+			*p = &t
+		}
 	}
 	return d, nil
 }
@@ -221,3 +224,64 @@ func (s *Store) Erase(ctx context.Context, tenantID, id, by string, at time.Time
 		return nil
 	})
 }
+
+// EraseByJob implements documents.Store.
+func (s *Store) EraseByJob(ctx context.Context, tenantID, id, job string, at time.Time) (bool, error) {
+	if !ids.IsUUID(id) || !jobRE.MatchString(job) {
+		return false, ErrInvalid
+	}
+	var erased bool
+	err := s.tx(ctx, tenantID, "erase document by job", func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE documents SET title = $3, erased_by_job = $2, erased_at = $4
+			WHERE id = $1::uuid AND erased_at IS NULL`, id, job, documents.ErasedTitle, at.UTC())
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 1 {
+			erased = true
+			return nil
+		}
+		return exists(ctx, tx, id)
+	})
+	return erased, err
+}
+
+// MarkFileErased implements documents.Store.
+func (s *Store) MarkFileErased(ctx context.Context, tenantID, id string, at time.Time) error {
+	if !ids.IsUUID(id) {
+		return ErrInvalid
+	}
+	return s.tx(ctx, tenantID, "mark file erased", func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE documents SET file_erased_at = $2
+			WHERE id = $1::uuid AND erased_at IS NOT NULL AND file_erased_at IS NULL`, id, at.UTC())
+		if err != nil || tag.RowsAffected() == 1 {
+			return err
+		}
+		var erased, marked bool
+		err = tx.QueryRow(ctx, `SELECT erased_at IS NOT NULL, file_erased_at IS NOT NULL
+			FROM documents WHERE id = $1::uuid`, id).Scan(&erased, &marked)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return documents.ErrNotFound
+		case err != nil:
+			return err
+		case !erased:
+			return documents.ErrConflict
+		}
+		return nil // marked already
+	})
+}
+
+// exists is nil when the row is there, documents.ErrNotFound when not.
+func exists(ctx context.Context, tx pgx.Tx, id string) error {
+	var ok bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM documents WHERE id = $1::uuid)`, id).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return documents.ErrNotFound
+	}
+	return nil
+}
+
+var jobRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)

@@ -53,7 +53,7 @@ func TasksModule() module.Module {
 		}
 		// Files on a work item: the item's own rules decide, and documents
 		// audits the file access. Class P1: work notes can name people.
-		if err := docs.Owners().AddOwner(documents.Owner{Type: DocumentOwnerItem, Class: phiguard.P1,
+		if err := docs.Owners().AddOwner(documents.Owner{Type: DocumentOwnerItem, Module: "tasks", Class: phiguard.P1,
 			Exists: svc.ItemExists, MayRead: svc.MayReadItem, MayWrite: svc.MayWriteItem}); err != nil {
 			return errors.New("tasks: documents owner")
 		}

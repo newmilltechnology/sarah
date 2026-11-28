@@ -15,6 +15,10 @@ type Owner struct {
 	// Type is "customer" for a base module, or module-prefixed:
 	// "tasks.item".
 	Type string
+	// Module is the name of the module that registers the owner, such as
+	// "tasks". Only that module's system job may erase the owner's
+	// documents with EraseOwned.
+	Module string
 	// Class is the data class of documents on this owner: P0 to P2. P3
 	// records (psychotherapy notes) take no documents.
 	Class phiguard.Class
@@ -49,7 +53,7 @@ func NewRegistry() *Registry { return &Registry{owners: map[string]Owner{}} }
 // AddOwner registers o. A malformed owner, a duplicate type or a frozen
 // registry is an error, which fails start-up.
 func (r *Registry) AddOwner(o Owner) error {
-	if !ValidOwnerType(o.Type) || o.Class < phiguard.P0 || o.Class > phiguard.P2 ||
+	if !ValidOwnerType(o.Type) || !moduleRE.MatchString(o.Module) || o.Class < phiguard.P0 || o.Class > phiguard.P2 ||
 		o.Exists == nil || o.MayRead == nil || o.MayWrite == nil {
 		return ErrBadOwner
 	}

@@ -66,9 +66,15 @@ type Document struct {
 	UploadID    string // uuid once the file is complete, else ""
 	CreatedBy   string // uuid of the staff user
 	CreatedAt   time.Time
-	ErasedBy    string     // uuid of the administrator, set exactly when erased
+	// Exactly one of ErasedBy and ErasedByJob is set when erased: the
+	// administrator's uuid, or the name of the system job (EraseOwned).
+	ErasedBy    string
+	ErasedByJob string
 	ErasedAt    *time.Time // set exactly when erased
-	Synthetic   bool
+	// FileErasedAt is when the core erased every upload of the document,
+	// in flight or complete (uploads.Service.EraseRef); only once erased.
+	FileErasedAt *time.Time
+	Synthetic    bool
 }
 
 // Status is the document's status.
@@ -102,6 +108,10 @@ var (
 	ownerTypeRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,30}(\.[a-z][a-z0-9_]{0,30})?$`)
 	ownerIDRE   = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 	shaRE       = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	// jobRE is a system job name as the table keeps it.
+	jobRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
+	// moduleRE is a module name, as internal/module checks it.
+	moduleRE = regexp.MustCompile(`^[a-z][a-z0-9]{1,30}$`)
 )
 
 // ValidOwnerType reports whether s is a well-formed owner type, such as
@@ -152,10 +162,14 @@ func (d Document) Validate() error {
 		return fieldErr("created_by")
 	case d.CreatedAt.IsZero():
 		return fieldErr("created_at")
-	case (d.ErasedAt == nil) != (d.ErasedBy == ""):
+	case (d.ErasedAt == nil) != (d.ErasedBy == "" && d.ErasedByJob == ""), d.ErasedBy != "" && d.ErasedByJob != "":
 		return fieldErr("erased_by")
 	case d.ErasedBy != "" && !ids.IsUUID(d.ErasedBy):
 		return fieldErr("erased_by")
+	case d.ErasedByJob != "" && !jobRE.MatchString(d.ErasedByJob):
+		return fieldErr("erased_by_job")
+	case d.FileErasedAt != nil && d.ErasedAt == nil:
+		return fieldErr("file_erased_at")
 	case d.ErasedAt != nil && d.Title != ErasedTitle:
 		return fieldErr("title")
 	case !d.Synthetic:
