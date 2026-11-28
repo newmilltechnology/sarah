@@ -18,8 +18,8 @@ import (
 	"newmill-platform/internal/phiguard"
 )
 
-// Prefix is where the pages live, under the core's /portal/resident/.
-const Prefix = "/portal/resident/property/"
+// Prefix is where the pages live, under the core's /portal/account/.
+const Prefix = "/portal/account/property/"
 
 // Handler is a page given the signed-in resident.
 type Handler func(w http.ResponseWriter, r *http.Request, who propsvc.ResidentRef)
@@ -71,7 +71,7 @@ var tmpl = template.Must(template.New("").Funcs(template.FuncMap{
 	},
 }).Parse(`
 {{define "nav"}}<p><a href="` + Prefix + `home">My lease</a> · <a href="` + Prefix + `requests">Repairs</a></p>{{end}}
-{{define "out"}}<form method="post" action="/portal/resident/signout"><button>Sign out</button></form>{{end}}
+{{define "out"}}<form method="post" action="/portal/account/signout"><button>Sign out</button></form>{{end}}
 
 {{define "home"}}{{template "nav"}}<h1>Hello, {{.FirstName}}</h1>
 {{if .AfterHours}}<p>After-hours emergencies: <a href="tel:{{dial .AfterHours}}">{{.AfterHours}}</a></p>{{end}}

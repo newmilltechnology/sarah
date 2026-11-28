@@ -1198,3 +1198,44 @@ func TestSwitchesAuditFailureAfterSaveKeepsChange(t *testing.T) {
 	assertNoSecrets(t, []string{rec.Body.String(), f.logBuf.String()},
 		f.password, otherAdminEmail, token)
 }
+
+// TestMeCarriesWords: /v1/me carries the build's customer words (the func
+// serverwire sets when the customers module is in the build), and an
+// empty object - never null - when the build has none.
+func TestMeCarriesWords(t *testing.T) {
+	f := newFixture(t)
+	token := loginVerified(t, f, tenantID, email)
+
+	rec := do(f.handler, http.MethodGet, "/v1/me", nil, "", token)
+	assertStatus(t, rec, http.StatusOK)
+	if !strings.Contains(rec.Body.String(), `"words":{}`) {
+		t.Fatalf("body without the words func = %s", rec.Body.String())
+	}
+	var bare meResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &bare); err != nil || len(bare.Words) != 0 {
+		t.Fatalf("words = %+v, %v; want an empty object", bare.Words, err)
+	}
+
+	wordsServer := New(Deps{
+		Users:    f.users,
+		Sessions: session.NewManager(f.sessions, f.clock.Now),
+		Audit:    audit.NewWriter(f.auditStore),
+		Tenants:  f.tenants,
+		FieldKey: f.fieldKey,
+		Clock:    f.clock.Now,
+		CustomerWords: func(ctx context.Context, tenantID string) map[string]string {
+			return map[string]string{"one": "SYNTH one", "many": "SYNTH many", "former": "SYNTH former", "inactive": "SYNTH inactive"}
+		},
+	})
+	rec = do(wordsServer, http.MethodGet, "/v1/me", nil, "", token)
+	assertStatus(t, rec, http.StatusOK)
+	var me meResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil {
+		t.Fatal(err)
+	}
+	for k, want := range map[string]string{"one": "SYNTH one", "many": "SYNTH many", "former": "SYNTH former", "inactive": "SYNTH inactive"} {
+		if me.Words[k] != want {
+			t.Fatalf("words = %v; want %q under %q", me.Words, want, k)
+		}
+	}
+}

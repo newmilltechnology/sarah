@@ -358,6 +358,41 @@ func TestMeRequiresDisplayName(t *testing.T) {
 	}
 }
 
+func TestMeDecodesWords(t *testing.T) {
+	const password = "SYNTH-pass-675-me-words"
+	const token = "SYNTH-token-675-me-words"
+
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/login" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_ = json.NewEncoder(w).Encode(loginResponse{Token: token, MFARequired: true})
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"user_id":"` + testUserID + `","tenant_id":"` + testTenant +
+			`","role":"` + testRole + `","display_name":"` + testDisplay +
+			`","build":"clinic","words":{"one":"SYNTH one","many":"SYNTH many","former":"SYNTH former","inactive":"SYNTH inactive"}}`))
+	})
+
+	c, _ := newClientForServer(t, h)
+	ctx := context.Background()
+
+	if _, err := c.Login(ctx, testTenant, testEmail, password); err != nil {
+		t.Fatal("Login failed")
+	}
+	me, err := c.Me(ctx)
+	if err != nil {
+		t.Fatal("Me failed")
+	}
+	for k, want := range map[string]string{"one": "SYNTH one", "many": "SYNTH many", "former": "SYNTH former", "inactive": "SYNTH inactive"} {
+		if me.Words[k] != want {
+			t.Fatalf("Me words = %v; want %q under %q", me.Words, want, k)
+		}
+	}
+}
+
 func TestAPIError401MFARequired(t *testing.T) {
 	const password = "SYNTH-pass-073-401"
 

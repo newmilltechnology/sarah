@@ -139,7 +139,24 @@ func Wire(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger, mods []modul
 			return nil, err
 		}
 	}
+	// The customers registry, in a build that carries the customers
+	// module, gives /v1/me its words; the server function names no type
+	// of its own, so the core keeps no module import.
+	if words, ok := customerWordFunc(c); ok {
+		deps.CustomerWords = words
+	}
 	return &Wired{Deps: deps, ctx: c, mods: mods}, nil
+}
+
+// Service returns the service a module published in the build's module
+// context under name, and reports whether it is there. A caller that
+// needs one reaches it by shape, as customerweb.Directory does, and the
+// core never imports the module that published it.
+func (w *Wired) Service(name string) (any, bool) {
+	if w == nil || w.ctx == nil {
+		return nil, false
+	}
+	return module.Get[any](w.ctx, name)
 }
 
 // The scheduling catalog gives a system job each clinician's time zone.

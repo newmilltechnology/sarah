@@ -68,6 +68,11 @@ type Deps struct {
 	// Build is the product this server is (NEWMILL_BUILD); the zero value is
 	// the clinic product. It decides which roles an admin may give.
 	Build build.Profile
+	// CustomerWords reads the build's customer words (the customers
+	// module's registry: one, many, former, inactive) for /v1/me; set by
+	// serverwire when the customers module is in the build, so this
+	// package keeps no module import. nil leaves "words" an empty object.
+	CustomerWords func(ctx context.Context, tenantID string) map[string]string
 	// DataDir is the server's data folder (NEWMILL_DATA_DIR); empty when unset.
 	// Modules keep local files under it, such as the dev outbox.
 	DataDir string
@@ -135,6 +140,10 @@ type meResponse struct {
 	Role        string `json:"role"`
 	DisplayName string `json:"display_name"`
 	Build       string `json:"build"`
+	// Words is what the build calls its customers (one, many, former,
+	// inactive) from the customers module's registry; an empty object
+	// when the build has no customers module.
+	Words map[string]string `json:"words"`
 }
 
 type switchesResponse struct {
@@ -367,7 +376,22 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 		Role:        string(u.Role),
 		DisplayName: u.DisplayName,
 		Build:       s.deps.Build.Name(),
+		Words:       s.customerWords(r.Context(), u.TenantID),
 	})
+}
+
+// customerWords is the "words" of /v1/me: the customers registry's when
+// the build carries the customers module (the func is set), and always a
+// non-nil map, so the answer carries an empty object when it does not.
+func (s *server) customerWords(ctx context.Context, tenantID string) map[string]string {
+	if s.deps.CustomerWords == nil {
+		return map[string]string{}
+	}
+	w := s.deps.CustomerWords(ctx, tenantID)
+	if w == nil {
+		return map[string]string{}
+	}
+	return w
 }
 
 // adminSwitchesForbiddenAction is audited with outcome deny when a caller who

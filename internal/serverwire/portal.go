@@ -11,6 +11,7 @@ import (
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/authz"
+	"newmill-platform/internal/customerweb"
 	"newmill-platform/internal/fieldweb"
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/module"
@@ -28,7 +29,6 @@ import (
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/modules/scheduling/slots"
 	"newmill-platform/internal/modules/videovisits/turnrelay"
-	"newmill-platform/internal/residentweb"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/settings"
 	"newmill-platform/internal/settings/pgsettings"
@@ -129,15 +129,16 @@ func portalData(c *module.Context) error {
 }
 
 // Portal readies the portal's own public listener, which cmd/server starts
-// when NEWMILL_PORTAL_ADDR is set: it freezes the link purposes, tells the
-// staff routes links can be made and where people reach them
-// (publicBaseURL), and returns the listener's handler with the video visit,
-// field and resident pages mounted on it, and the routes that ride along
-// with the listener (telehealth's staff routes) for server.Deps.Data.Modules.
+// when NEWMILL_PORTAL_ADDR is set: it freezes the link purposes, turns link
+// making on, tells the staff routes links can be made and where people reach
+// them (publicBaseURL), and returns the listener's handler with the video
+// visit, field and customer pages mounted on it, and the routes that ride
+// along with the listener (telehealth's staff routes) for server.Deps.Data.Modules.
 // The portal's own staff routes are already mounted, by its Data hook. deps
 // is the server's dependencies as cmd/server completed them; relay, when not
-// nil, is the video visits' TURN relay.
-func (w *Wired) Portal(pool *pgxpool.Pool, deps *server.Deps, publicBaseURL string, relay *turnrelay.Relay, field *fieldweb.Field, resident *residentweb.Portal) ([]server.ModuleRoute, http.Handler, error) {
+// nil, is the video visits' TURN relay; customer, when not nil, is the core's
+// customer sign-in (internal/customerweb) for this build.
+func (w *Wired) Portal(pool *pgxpool.Pool, deps *server.Deps, publicBaseURL string, relay *turnrelay.Relay, field *fieldweb.Field, customer *customerweb.Portal) ([]server.ModuleRoute, http.Handler, error) {
 	if w == nil || deps == nil || deps.Settings == nil {
 		return nil, nil, errors.New("portal needs the wired modules")
 	}
@@ -163,9 +164,9 @@ func (w *Wired) Portal(pool *pgxpool.Pool, deps *server.Deps, publicBaseURL stri
 			return nil, nil, errors.New("field pages")
 		}
 	}
-	if resident != nil {
-		if err := public.Mount(resident.Section()); err != nil {
-			return nil, nil, errors.New("resident pages")
+	if customer != nil {
+		if err := public.Mount(customer.Section()); err != nil {
+			return nil, nil, errors.New("customer pages")
 		}
 	}
 	routes := make([]server.ModuleRoute, 0, len(teleRoutes))

@@ -1,4 +1,4 @@
-package residentweb
+package customerweb
 
 import (
 	"context"
@@ -9,34 +9,34 @@ import (
 
 // Code is a sign-in code as stored: only its HMAC.
 type Code struct {
-	ID, TenantID, ResidentID, HMAC string
+	ID, TenantID, CustomerID, HMAC string
 	CreatedAt, ExpiresAt           time.Time
 	Attempts                       int
 	Synthetic                      bool
 }
 
-// Session is a resident's session as stored: only the token's SHA-256.
+// Session is a customer's session as stored: only the token's SHA-256.
 type Session struct {
-	ID, TenantID, ResidentID, TokenSHA256 string
+	ID, TenantID, CustomerID, TokenSHA256 string
 	CreatedAt, LastSeenAt                 time.Time
 	Synthetic                             bool
 }
 
 // ErrNotFound is a Store's "no such row".
-var ErrNotFound = errors.New("residentweb: not found")
+var ErrNotFound = errors.New("customerweb: not found")
 
 // Store keeps codes and sessions, scoped to tenantID on every call.
 type Store interface {
-	// PutCode stores c and closes any other unused code of the resident.
+	// PutCode stores c and closes any other unused code of the customer.
 	PutCode(ctx context.Context, c Code) error
-	// LiveCode is the resident's newest unused, unexpired code.
-	LiveCode(ctx context.Context, tenantID, residentID string, now time.Time) (Code, error)
+	// LiveCode is the customer's newest unused, unexpired code.
+	LiveCode(ctx context.Context, tenantID, customerID string, now time.Time) (Code, error)
 	// Attempt counts one try at a code and returns the new count.
 	Attempt(ctx context.Context, tenantID, codeID string) (int, error)
 	// UseCode closes a code.
 	UseCode(ctx context.Context, tenantID, codeID string, at time.Time) error
-	// CodesSince counts the resident's codes made at or after since.
-	CodesSince(ctx context.Context, tenantID, residentID string, since time.Time) (int, error)
+	// CodesSince counts the customer's codes made at or after since.
+	CodesSince(ctx context.Context, tenantID, customerID string, since time.Time) (int, error)
 
 	StartSession(ctx context.Context, s Session) error
 	// Session is the live (not ended) session with this token hash.
@@ -72,7 +72,7 @@ func (m *MemoryStore) PutCode(ctx context.Context, c Code) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, x := range m.codes {
-		if x.TenantID == c.TenantID && x.ResidentID == c.ResidentID {
+		if x.TenantID == c.TenantID && x.CustomerID == c.CustomerID {
 			x.used = true
 		}
 	}
@@ -81,12 +81,12 @@ func (m *MemoryStore) PutCode(ctx context.Context, c Code) error {
 }
 
 // LiveCode implements Store.
-func (m *MemoryStore) LiveCode(ctx context.Context, tenantID, residentID string, now time.Time) (Code, error) {
+func (m *MemoryStore) LiveCode(ctx context.Context, tenantID, customerID string, now time.Time) (Code, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var best *memCode
 	for _, x := range m.codes {
-		if x.TenantID == tenantID && x.ResidentID == residentID && !x.used && now.Before(x.ExpiresAt) &&
+		if x.TenantID == tenantID && x.CustomerID == customerID && !x.used && now.Before(x.ExpiresAt) &&
 			(best == nil || x.CreatedAt.After(best.CreatedAt)) {
 			best = x
 		}
@@ -122,12 +122,12 @@ func (m *MemoryStore) UseCode(ctx context.Context, tenantID, codeID string, at t
 }
 
 // CodesSince implements Store.
-func (m *MemoryStore) CodesSince(ctx context.Context, tenantID, residentID string, since time.Time) (int, error) {
+func (m *MemoryStore) CodesSince(ctx context.Context, tenantID, customerID string, since time.Time) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	n := 0
 	for _, x := range m.codes {
-		if x.TenantID == tenantID && x.ResidentID == residentID && !x.CreatedAt.Before(since) {
+		if x.TenantID == tenantID && x.CustomerID == customerID && !x.CreatedAt.Before(since) {
 			n++
 		}
 	}

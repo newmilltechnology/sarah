@@ -11,8 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"newmill-platform/internal/build"
+	"newmill-platform/internal/customerweb"
 	"newmill-platform/internal/fieldweb"
-	"newmill-platform/internal/residentweb"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/serverwire"
 )
@@ -41,20 +41,28 @@ func portalListener(ctx context.Context, env map[string]string, pool *pgxpool.Po
 	if err != nil {
 		return nil, err
 	}
-	// Field workers and residents sign in on the portal only in a property build.
+	// Field workers sign in on the portal only in a property build. The
+	// customers' sign-in is the core's: every build whose assembly carries
+	// the customers module and whose customers module publishes a
+	// directory gets it; a build without one gets no customer portal.
 	var field *fieldweb.Field
-	var resident *residentweb.Portal
+	var customer *customerweb.Portal
 	if deps.Build == build.Property {
 		field, err = serverwire.Field(pool, fieldKey, deps.Data.Files, env[envClinicID])
 		if err != nil {
 			return nil, err
 		}
-		resident, err = serverwire.Resident(pool, fieldKey, env[envClinicID], env[envDataDir])
-		if err != nil {
+	}
+	customer, err = serverwire.Customer(pool, fieldKey, env[envClinicID], env[envDataDir], wired)
+	if err != nil {
+		return nil, err
+	}
+	if deps.Build == build.Property && customer != nil {
+		if err := serverwire.PropertyAccountPages(pool, fieldKey, customer); err != nil {
 			return nil, err
 		}
 	}
-	routes, public, err := wired.Portal(pool, deps, "https://"+addr, relay, field, resident)
+	routes, public, err := wired.Portal(pool, deps, "https://"+addr, relay, field, customer)
 	if err != nil {
 		return nil, err
 	}
