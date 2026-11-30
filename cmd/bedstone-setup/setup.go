@@ -21,14 +21,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"newmill-platform/internal/allmigrations"
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/backup"
 	"newmill-platform/internal/config"
 	"newmill-platform/internal/devcert"
 	"newmill-platform/internal/migrate"
-	"newmill-platform/internal/seeddemo"
 )
 
 const (
@@ -97,8 +95,7 @@ type setup struct {
 	pgDir, dataDir string
 	service        bool
 	serverExe      string // the installed bedstone-server.exe; empty skips its service (tests)
-	hipaa          bool   // a clinic build: the synthetic clinic is HIPAA-covered
-	locked         string // EnvLocked for a clinic build
+	locked         string // EnvLocked: switches locked beyond the build's own
 	port           int
 	run            runner
 	out            io.Writer
@@ -241,15 +238,15 @@ func (s *setup) install(ctx context.Context) error {
 		return errors.New("open app pool")
 	}
 	defer pool.Close()
-	clinicID, logins, err := seeddemo.ClinicWith(ctx, pool, fieldKey, time.Local, s.now(), s.hipaa)
+	clinicID, logins, err := buildSeed(ctx, pool, fieldKey, s.now())
 	if err != nil {
-		return errors.New("make the synthetic clinic: " + err.Error())
+		return errors.New("make the synthetic " + buildBusiness + ": " + err.Error())
 	}
 	_ = os.Remove(filepath.Join(s.dataDir, loginsFile))
 	if err := writeNewFile(filepath.Join(s.dataDir, loginsFile), logins, 0o644); err != nil {
 		return errors.New("write the synthetic logins")
 	}
-	s.step("synthetic clinic made")
+	s.step("synthetic " + buildBusiness + " made")
 
 	// What the window needs, none of it secret: where the server is, the
 	// certificate to trust, and the clinic to prefill.
@@ -475,7 +472,7 @@ func migrateAll(ctx context.Context, ownerDSN string) error {
 		return errors.New("connect as the database owner")
 	}
 	defer conn.Close(ctx)
-	all, err := allmigrations.FS()
+	all, err := buildMigrations()
 	if err != nil {
 		return errors.New("merge migrations")
 	}

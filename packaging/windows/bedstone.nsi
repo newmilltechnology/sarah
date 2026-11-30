@@ -23,11 +23,14 @@ Unicode true
 !ifndef VERSION
   !define VERSION "0.1.0"
 !endif
+!ifndef PRODUCT
+  !define PRODUCT "Bedstone"
+!endif
 !ifndef OUTFILE
   !define OUTFILE "out\Bedstone-Setup-${VERSION}.exe"
 !endif
 
-Name "Bedstone"
+Name "${PRODUCT}"
 OutFile "${OUTFILE}"
 InstallDir "$PROGRAMFILES64\Bedstone"
 RequestExecutionLevel admin
@@ -35,14 +38,14 @@ SetCompressor /SOLID lzma
 ShowInstDetails show
 
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey "ProductName" "Bedstone"
+VIAddVersionKey "ProductName" "${PRODUCT}"
 VIAddVersionKey "CompanyName" "New Mill Technology"
 VIAddVersionKey "FileDescription" "Bedstone installer (synthetic data)"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "New Mill Technology"
 
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TITLE "Bedstone (synthetic data)"
+!define MUI_WELCOMEPAGE_TITLE "${PRODUCT} (synthetic data)"
 !define MUI_WELCOMEPAGE_TEXT "This installs Bedstone with its own private database on this computer.$\r$\n$\r$\nThis build holds synthetic data only. Do not enter real client information.$\r$\n$\r$\nSetup takes a minute or two."
 !define MUI_FINISHPAGE_TEXT "Bedstone is installed.$\r$\n$\r$\nThe sign-in details for the synthetic clinic are in:$\r$\nC:\ProgramData\Bedstone\synthetic-logins.txt$\r$\n$\r$\nPrint the recovery sheet now, lock it away, then delete the file (administrators only):$\r$\nC:\ProgramData\Bedstone\admin\recovery-sheet.txt$\r$\n$\r$\nThen choose a backup folder in Bedstone (Backup page, as the admin)."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Bedstone.exe"
@@ -109,7 +112,7 @@ Section "Bedstone" SecMain
   CreateShortcut "$DESKTOP\Bedstone.lnk" "$INSTDIR\Bedstone.exe"
 
   WriteUninstaller "$INSTDIR\Uninstall Bedstone.exe"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Bedstone" "DisplayName" "Bedstone (synthetic data)"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Bedstone" "DisplayName" "${PRODUCT} (synthetic data)"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Bedstone" "DisplayVersion" "${VERSION}"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Bedstone" "Publisher" "New Mill Technology"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Bedstone" "UninstallString" '"$INSTDIR\Uninstall Bedstone.exe"'

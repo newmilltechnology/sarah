@@ -1,3 +1,5 @@
+//go:build !assembly || a_clinic
+
 package seeddemo
 
 import (
@@ -62,7 +64,7 @@ func TestCredentialsTextAndRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := credentialsText("SYNTH-clinic", []staff{s})
+	text := credentialsText("clinic", "SYNTH-clinic", []staff{s})
 	for _, want := range []string{"SYNTHETIC", "clinic: SYNTH-clinic", "clinician", s.email, s.password, "otpauth://totp/Bedstone:"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("credentials text lacks %q", want)

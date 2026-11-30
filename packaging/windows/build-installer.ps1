@@ -17,9 +17,22 @@
 # finished installer are each signed; when it is not, nothing is signed and the
 # build says so. No certificate, password or key is read or stored by this script.
 #
-# Usage, from the repository root:  .\packaging\windows\build-installer.ps1 [-Version 0.1.0]
+# Builds per assembly (plan v2; added 2026-11-30, Work Order 000190). Verified
+# then, in the repository: the tags helper go run ./internal/assembly/cmd/tags
+# -build <name> prints the build's tags joined by commas (tested by
+# internal/assembly/cmd/tags); go build -tags takes a comma list (go help
+# buildconstraint); makensis takes /D<name>=<value> as this script already
+# passes VERSION and OUTFILE. Not run on any machine by its author.
+#
+# Usage, from the repository root:
+#   .\packaging\windows\build-installer.ps1 -Build clinic [-Version 0.1.0] [-Product Bedstone]
+# -Build is neutral, clinic or property; client, server and setup are each built
+# with that build's tags, and the installer is out\Bedstone-<Build>-Setup-<Version>.exe.
+# -Product is the working name the installer shows (branding comes later).
 
 param(
+    [Parameter(Mandatory = $true)][ValidateSet("neutral", "clinic", "property")][string]$Build,
+    [string]$Product = "Bedstone",
     [string]$Version = "0.1.0",
     [string]$PgDir = "C:\Program Files\PostgreSQL\18",
     [string]$Makensis = "C:\Program Files (x86)\NSIS\makensis.exe",
@@ -51,17 +64,21 @@ New-Item -ItemType Directory -Force $stage, $out | Out-Null
 
 Push-Location $root
 try {
+    Step "tags of the $Build build (from the Go assembly)"
+    $tags = (& go run ./internal/assembly/cmd/tags -build $Build)
+    if ($LASTEXITCODE -ne 0 -or -not $tags) { throw "tags helper failed" }
+    Write-Host "tags: $tags"
     $env:CGO_ENABLED = "0"
     $env:GOOS = "windows"
     $env:GOARCH = "amd64"
     Step "build Bedstone.exe"
-    & go build -tags production -trimpath -buildvcs=false -ldflags "-s -w -H windowsgui" -o (Join-Path $stage "Bedstone.exe") ./client
+    & go build -tags "production,$tags" -trimpath -buildvcs=false -ldflags "-s -w -H windowsgui" -o (Join-Path $stage "Bedstone.exe") ./client
     if ($LASTEXITCODE -ne 0) { throw "go build client failed" }
     Step "build bedstone-server.exe"
-    & go build -trimpath -buildvcs=false -ldflags "-s -w -H windowsgui" -o (Join-Path $stage "bedstone-server.exe") ./cmd/server
+    & go build -tags $tags -trimpath -buildvcs=false -ldflags "-s -w -H windowsgui" -o (Join-Path $stage "bedstone-server.exe") ./cmd/server
     if ($LASTEXITCODE -ne 0) { throw "go build server failed" }
     Step "build bedstone-setup.exe"
-    & go build -trimpath -buildvcs=false -ldflags "-s -w" -o (Join-Path $stage "bedstone-setup.exe") ./cmd/bedstone-setup
+    & go build -tags $tags -trimpath -buildvcs=false -ldflags "-s -w" -o (Join-Path $stage "bedstone-setup.exe") ./cmd/bedstone-setup
     if ($LASTEXITCODE -ne 0) { throw "go build setup failed" }
 } finally {
     Pop-Location
@@ -92,10 +109,10 @@ foreach ($dll in @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll")) {
 }
 
 Step "pack the installer"
-$outFile = Join-Path $out "Bedstone-Setup-$Version.exe"
+$outFile = Join-Path $out "Bedstone-$Build-Setup-$Version.exe"
 Push-Location $here
 try {
-    & $Makensis /V2 "/DVERSION=$Version" "/DOUTFILE=$outFile" bedstone.nsi
+    & $Makensis /V2 "/DVERSION=$Version" "/DOUTFILE=$outFile" "/DPRODUCT=$Product" bedstone.nsi
     if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
 } finally {
     Pop-Location

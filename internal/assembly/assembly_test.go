@@ -195,8 +195,8 @@ func TestServerLinksOnlyItsLayer(t *testing.T) {
 	}
 }
 
-// The server and the window each vet and build with every assembly's
-// full tag set.
+// The server, the window and the installer's setup each vet and build
+// with every assembly's full tag set.
 func TestAssembliesBuild(t *testing.T) {
 	if testing.Short() {
 		t.Skip("-short: the assembly builds are skipped")
@@ -205,7 +205,7 @@ func TestAssembliesBuild(t *testing.T) {
 	out := t.TempDir()
 	for _, a := range cases() {
 		tags := strings.Join(a.tags, ",")
-		for _, pkg := range []string{"./cmd/server", "./client"} {
+		for _, pkg := range []string{"./cmd/server", "./client", "./cmd/bedstone-setup"} {
 			run(t, goTool, root, "vet", "-tags", tags, pkg)
 			run(t, goTool, root, "build", "-tags", tags, "-o", filepath.Join(out, a.name+"-"+filepath.Base(pkg)+".exe"), pkg)
 		}
