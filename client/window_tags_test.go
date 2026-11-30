@@ -59,6 +59,7 @@ var moduleWords = map[string]string{
 	"portal": "m_portal", "property": "m_property", "scanning": "m_scanning", "scanpdf": "m_property",
 	"stafftime": "m_stafftime", "tasks": "m_tasks", "visit": "m_videovisits", "videovisits": "m_videovisits",
 	"telehealth": "m_videovisits", "scheduling": "m_scheduling", "customers": "m_customers",
+	"clinical": "m_clinical",
 }
 
 // TestWindowFilesTagged: a file named for a module carries that module's

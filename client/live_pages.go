@@ -62,6 +62,11 @@ const liveLayout = `{{define "layout"}}<!DOCTYPE html>
   </fieldset>
 {{end}}`
 
+// livePageParts are templates modules add to a core page: definitions
+// that fill its {{block}} slots (the chart's chart_main_parts and
+// chart_side_parts), appended after the page when it is parsed.
+var livePageParts = map[string][]string{}
+
 var livePages = map[string]string{
 	"signin": `{{define "content"}}<form class="signin" method="post" action="/signin">
   <picture><source media="(prefers-color-scheme: light)" srcset="/brand/lockup.svg"><img class="lockup" src="/brand/lockup-reverse.svg" alt="New Mill"></picture>
@@ -101,7 +106,7 @@ var livePages = map[string]string{
   <div class="card"><b>{{.Data.Discharged}}</b>discharged</div>
   <div class="card"><b>{{.Data.Archived}}</b>archived</div>
 </div>
-{{if .Data.Pending}}<p class="notice">{{.Data.Pending}} care-team change(s) waiting for the audit log. They take effect once recorded.</p>{{end}}
+{{range .Data.Notices}}<p class="notice">{{.}}</p>{{end}}
 {{if .Data.CanCreate}}<p><a class="button" href="/clients/new">New client</a></p>{{end}}
 <table>
   <thead><tr><th>Name</th><th>Date of birth</th><th>Status</th></tr></thead>
@@ -127,27 +132,7 @@ var livePages = map[string]string{
 </header>
 <div class="chart">
   <div class="chart-main">
-    <section class="panel">
-      <h2>Session notes</h2>
-      {{if $d.NotesError}}<p class="empty">{{$d.NotesError}}</p>{{else}}
-      {{if $d.CanWrite}}<form class="record" method="post" action="/clients/{{$c.ID}}/notes">
-        <div class="row"><label>Session date <input type="date" name="session_date" value="{{$d.Today}}"></label></div>
-        <label>Note <textarea name="body" rows="8"></textarea></label>
-        <button type="submit">Save note</button>
-        <span class="hint">A saved note cannot be changed. Correct it with an addendum.</span>
-      </form>{{end}}
-      {{range $d.Notes}}<article class="note">
-        <header>{{.SessionDate}} · {{.Author}} · saved {{stamp .CreatedAt}}</header>
-        <p class="body">{{.Body}}</p>
-        {{range .Addendums}}<div class="addendum"><header>Addendum · {{.Author}} · {{stamp .CreatedAt}}</header><p class="body">{{.Body}}</p></div>{{end}}
-        {{if $d.CanWrite}}<details class="add"><summary>Add an addendum</summary><form class="record" method="post" action="/clients/{{$c.ID}}/notes">
-          <input type="hidden" name="amends" value="{{.ID}}"><input type="hidden" name="session_date" value="{{.SessionDate}}">
-          <label>Addendum <textarea name="body" rows="3"></textarea></label>
-          <button type="submit">Save addendum</button>
-        </form></details>{{end}}
-      </article>{{else}}<p class="empty">No notes yet.</p>{{end}}
-      {{end}}
-    </section>
+    {{block "chart_main_parts" .}}{{end}}
     <section class="panel">
       <details class="details-panel"{{if not $d.CanWrite}} open{{end}}>
         <summary><h2>Details</h2></summary>
@@ -165,19 +150,7 @@ var livePages = map[string]string{
       <ul class="list">{{range $d.Upcoming}}<li><span>{{day .Start}}, {{clock .Start}}</span> <span class="pill {{.Status}}">{{.Status}}</span></li>{{else}}<li class="empty">Nothing in the next 30 days.</li>{{end}}</ul>
       <p><a href="/schedule">Open the schedule</a></p>
     </section>
-    <section class="panel">
-      <h2>Care team</h2>
-      {{if $d.TeamError}}<p class="empty">{{$d.TeamError}}</p>{{end}}
-      <ul class="list">
-      {{range $d.Team}}<li><span>{{.Name}}{{if .Pending}} <span class="pill pending">waiting for the audit log</span>{{end}}</span>
-        {{if $d.IsAdmin}}<form class="inline" method="post" action="/clients/{{$c.ID}}/care-team/end"><input type="hidden" name="member_id" value="{{.ID}}"><button type="submit" class="quiet">Remove</button></form>{{end}}</li>
-      {{else}}<li class="empty">No one yet.</li>{{end}}
-      </ul>
-      {{if $d.IsAdmin}}<form class="stack" method="post" action="/clients/{{$c.ID}}/care-team">
-        <select name="clinician_id">{{range $d.Clinicians}}<option value="{{.ID}}">{{.DisplayName}}</option>{{end}}</select>
-        <button type="submit">Add to care team</button>
-      </form>{{end}}
-    </section>
+    {{block "chart_side_parts" .}}{{end}}
     {{if $d.IsAdmin}}<section class="panel">
       <h2>Status</h2>
       <form class="stack" method="post" action="/clients/{{$c.ID}}/status">

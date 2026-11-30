@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -49,12 +48,6 @@ type liveAPI interface {
 	CreateClient(ctx context.Context, rec coreclient.ClientRecord) (string, error)
 	UpdateClient(ctx context.Context, rec coreclient.ClientRecord) error
 	SetClientStatus(ctx context.Context, id, status string) error
-	Notes(ctx context.Context, clientID string) ([]coreclient.Note, error)
-	WriteNote(ctx context.Context, clientID, kind, amends, sessionDate, body string) (string, error)
-	CareTeam(ctx context.Context, clientID string) ([]coreclient.Member, error)
-	AddToCareTeam(ctx context.Context, clientID, clinicianID string) (string, error)
-	EndCareTeam(ctx context.Context, memberID string) error
-	PendingCareTeam(ctx context.Context) ([]coreclient.Member, error)
 	ScheduleRange(ctx context.Context, clinicianID string, from, to time.Time) (coreclient.Schedule, error)
 	Book(ctx context.Context, clinicianID, clientID, typeID string, start, end time.Time) (coreclient.Appointment, error)
 	Move(ctx context.Context, id string, start, end time.Time) (coreclient.Appointment, error)
@@ -155,7 +148,7 @@ func newLiveHandler(api liveAPI, loc *time.Location) *liveHandler {
 		},
 	}
 	for name, body := range livePages {
-		h.tmpl[name] = template.Must(template.New(name).Funcs(funcs).Parse(liveLayout + body))
+		h.tmpl[name] = template.Must(template.New(name).Funcs(funcs).Parse(liveLayout + body + strings.Join(livePageParts[name], "")))
 	}
 	return h
 }
@@ -263,10 +256,10 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		limit := int64(4096)
-		if strings.HasSuffix(r.URL.Path, "/notes") || strings.HasPrefix(r.URL.Path, "/signin/key") || strings.HasPrefix(r.URL.Path, "/keys/") {
+		if strings.HasPrefix(r.URL.Path, "/signin/key") || strings.HasPrefix(r.URL.Path, "/keys/") {
 			limit = 160 << 10
 		}
-		if l := moduleBodyLimit(r.URL.Path); l > limit {
+		if l := max(moduleBodyLimit(r.URL.Path), chartBodyLimit(r.URL.Path)); l > limit {
 			limit = l
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
@@ -500,7 +493,7 @@ func (h *liveHandler) fail(w http.ResponseWriter, r *http.Request, err error) {
 type clientsView struct {
 	Clients                      []coreclient.ClientSummary
 	Active, Discharged, Archived int
-	Pending                      int
+	Notices                      []string // the chart parts' notices (chartPart.ListNotice)
 	CanCreate                    bool
 }
 
@@ -522,9 +515,7 @@ func (h *liveHandler) clientsPage(w http.ResponseWriter, r *http.Request) {
 			v.Archived++
 		}
 	}
-	if pending, err := h.api.PendingCareTeam(r.Context()); err == nil {
-		v.Pending = len(pending)
-	}
+	v.Notices = chartNotices(h, r)
 	h.render(w, r, "clients", pageView{Title: "Clients", Me: me, Nav: "clients", Notice: r.URL.Query().Get("notice"), Data: v})
 }
 
@@ -579,24 +570,10 @@ func (h *liveHandler) newClient(w http.ResponseWriter, r *http.Request) {
 	redirect(w, "/clients/"+url.PathEscape(id)+"?notice=Saved.")
 }
 
-type memberView struct {
-	coreclient.Member
-	Name string
-}
-
-type noteView struct {
-	coreclient.Note
-	Author    string
-	Addendums []noteView
-}
-
 type chartView struct {
-	Client      coreclient.ClientRecord
-	Team        []memberView
-	TeamError   string
-	Notes       []noteView
-	NotesError  string
-	Clinicians  []coreclient.Staff
+	Client coreclient.ClientRecord
+	// Parts is each chart part's data, by its name (chartPart.Load).
+	Parts       map[string]any
 	IsAdmin     bool
 	CanEdit     bool
 	CanWrite    bool
@@ -642,28 +619,18 @@ func (h *liveHandler) clientRoutes(w http.ResponseWriter, r *http.Request, rest 
 		err = h.api.UpdateClient(ctx, rec)
 	case "status":
 		err = h.api.SetClientStatus(ctx, id, r.FormValue("status"))
-	case "notes":
-		kind := "session"
-		amends := strings.TrimSpace(r.FormValue("amends"))
-		if amends != "" {
-			kind = "addendum"
-		}
-		body := strings.TrimSpace(r.FormValue("body"))
-		if body == "" {
-			h.chart(w, r, id, "Write the note first.", "")
+	default:
+		act := chartAction(action)
+		if act == nil {
+			writePlain(w, http.StatusNotFound, "not found\n")
 			return
 		}
-		_, err = h.api.WriteNote(ctx, id, kind, amends, strings.TrimSpace(r.FormValue("session_date")), body)
-		notice = "Note saved. It cannot be changed; add an addendum to correct it."
-	case "care-team":
-		_, err = h.api.AddToCareTeam(ctx, id, r.FormValue("clinician_id"))
-		notice = "Added to the care team."
-	case "care-team/end":
-		err = h.api.EndCareTeam(ctx, r.FormValue("member_id"))
-		notice = "Removed from the care team."
-	default:
-		writePlain(w, http.StatusNotFound, "not found\n")
-		return
+		var formErr string
+		notice, formErr, err = act(h, r, id)
+		if formErr != "" {
+			h.chart(w, r, id, formErr, "")
+			return
+		}
 	}
 	if err != nil {
 		if h.signedOutOn(err) {
@@ -687,25 +654,7 @@ func (h *liveHandler) chart(w http.ResponseWriter, r *http.Request, id, errMsg, 
 	v := chartView{Client: rec, IsAdmin: me.Role == "admin", CanEdit: me.Role == "admin" || me.Role == "front_desk" || me.Role == "clinician",
 		CanWrite: me.Role == "clinician", Today: h.clock().In(h.loc).Format("2006-01-02")}
 	staff, _ := h.api.Staff(ctx)
-	names := map[string]string{}
-	for _, s := range staff {
-		names[s.ID] = s.DisplayName
-		if s.Role == "clinician" {
-			v.Clinicians = append(v.Clinicians, s)
-		}
-	}
-	if team, err := h.api.CareTeam(ctx, id); err == nil {
-		for _, m := range team {
-			v.Team = append(v.Team, memberView{Member: m, Name: nameOr(names, m.ClinicianID)})
-		}
-	} else {
-		v.TeamError = friendly(err)
-	}
-	if notes, err := h.api.Notes(ctx, id); err == nil {
-		v.Notes = threadNotes(notes, names)
-	} else {
-		v.NotesError = friendly(err)
-	}
+	v.Parts = chartPartsData(h, r, chartIn{ID: id, Me: me, Staff: staff})
 	now := h.clock()
 	if sched, err := h.api.ScheduleRange(ctx, "", now.Add(-24*time.Hour), now.Add(30*24*time.Hour)); err == nil {
 		for _, a := range sched.Appointments {
@@ -731,28 +680,6 @@ func displayName(c coreclient.ClientRecord) string {
 		return c.PreferredName + " (" + c.LegalName + ")"
 	}
 	return c.LegalName
-}
-
-// threadNotes puts each addendum under the note it amends, newest note
-// first.
-func threadNotes(list []coreclient.Note, names map[string]string) []noteView {
-	byID := map[string]int{}
-	var out []noteView
-	for _, n := range list {
-		if n.Kind == "session" {
-			byID[n.ID] = len(out)
-			out = append(out, noteView{Note: n, Author: nameOr(names, n.AuthorUserID)})
-		}
-	}
-	for _, n := range list {
-		if n.Kind == "addendum" {
-			if i, ok := byID[n.AmendsNoteID]; ok {
-				out[i].Addendums = append(out[i].Addendums, noteView{Note: n, Author: nameOr(names, n.AuthorUserID)})
-			}
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
-	return out
 }
 
 // --- schedule.
