@@ -138,11 +138,8 @@ func TestLinksOverPostgres(t *testing.T) {
 	ctx := context.Background()
 	s := setup(ctx, t)
 	now := time.Now()
-	f := portalfixtures.SampleForm(s.tenantA, now)
-	if err := s.store.InsertForm(ctx, f); err != nil {
-		t.Fatal(err)
-	}
-	l, tok := portalfixtures.Link(s.tenantA, portalfixtures.NewID(), f.ID, s.staffA, now, time.Hour)
+	ref := portalfixtures.NewID()
+	l, tok := portalfixtures.Link(s.tenantA, portalfixtures.NewID(), ref, s.staffA, now, time.Hour)
 	if err := s.store.InsertLink(ctx, l); err != nil {
 		t.Fatalf("InsertLink: %v", err)
 	}
@@ -177,7 +174,7 @@ func TestLinksOverPostgres(t *testing.T) {
 		t.Fatalf("%d concurrent uses won", wins.Load())
 	}
 
-	l2, _ := portalfixtures.Link(s.tenantA, portalfixtures.NewID(), f.ID, s.staffA, now, time.Hour)
+	l2, _ := portalfixtures.Link(s.tenantA, portalfixtures.NewID(), ref, s.staffA, now, time.Hour)
 	if err := s.store.InsertLink(ctx, l2); err != nil {
 		t.Fatal(err)
 	}
@@ -216,61 +213,6 @@ func TestLinksOverPostgres(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestSubmissionsOverPostgres(t *testing.T) {
-	ctx := context.Background()
-	s := setup(ctx, t)
-	now := time.Now()
-	client := portalfixtures.NewID()
-	f := portalfixtures.SampleForm(s.tenantA, now)
-	if err := s.store.InsertForm(ctx, f); err != nil {
-		t.Fatalf("InsertForm: %v", err)
-	}
-	gotForm, err := s.store.FormByID(ctx, s.tenantA, f.ID)
-	if err != nil || len(gotForm.Fields) != len(f.Fields) || gotForm.Name != f.Name {
-		t.Fatalf("FormByID: %v", err)
-	}
-	if _, err := s.store.FormByID(ctx, s.tenantB, f.ID); !errors.Is(err, portal.ErrNotFound) {
-		t.Fatalf("clinic B reads form: %v", err)
-	}
-	l, _ := portalfixtures.Link(s.tenantA, client, f.ID, s.staffA, now, time.Hour)
-	if err := s.store.InsertLink(ctx, l); err != nil {
-		t.Fatal(err)
-	}
-	sub := portal.Submission{ID: portalfixtures.NewID(), TenantID: s.tenantA, LinkID: l.ID, ClientID: client, FormID: f.ID,
-		FormVersion: 1, Answers: portalfixtures.SampleAnswers(), SubmittedAt: now, Synthetic: true}
-	var wins atomic.Int32
-	var wg sync.WaitGroup
-	for i := 0; i < 8; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			c := sub
-			c.ID = portalfixtures.NewID()
-			if s.store.Submit(ctx, c) == nil {
-				wins.Add(1)
-			}
-		}()
-	}
-	wg.Wait()
-	if wins.Load() != 1 {
-		t.Fatalf("%d concurrent submissions won", wins.Load())
-	}
-	list, err := s.store.SubmissionsForClient(ctx, s.tenantA, client)
-	if err != nil || len(list) != 1 || list[0].Answers["preferred_name"] != "SYNTH Sam" {
-		t.Fatalf("list: %v", err)
-	}
-	if other, _ := s.store.SubmissionsForClient(ctx, s.tenantB, client); len(other) != 0 {
-		t.Fatal("clinic B lists a submission of clinic A")
-	}
-	var raw []byte
-	err = tenancy.WithTenant(ctx, s.pool, s.tenantA, func(ctx context.Context, tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT answers_enc FROM portal_submissions WHERE id = $1`, list[0].ID).Scan(&raw)
-	})
-	if err != nil || bytes.Contains(raw, []byte("SYNTH")) {
-		t.Fatalf("answers stored in the clear or unreadable: %v", err)
 	}
 }
 
@@ -343,19 +285,14 @@ func TestCompleteLinkOverPostgres(t *testing.T) {
 	s := setup(ctx, t)
 	now := time.Now()
 	client := portalfixtures.NewID()
-	f := portalfixtures.SampleForm(s.tenantA, now)
-	if err := s.store.InsertForm(ctx, f); err != nil {
-		t.Fatal(err)
-	}
-	l, _ := portalfixtures.Link(s.tenantA, client, f.ID, s.staffA, now, time.Hour)
+	ref := portalfixtures.NewID()
+	l, _ := portalfixtures.Link(s.tenantA, client, ref, s.staffA, now, time.Hour)
 	if err := s.store.InsertLink(ctx, l); err != nil {
 		t.Fatal(err)
 	}
-	sub := portal.Submission{ID: portalfixtures.NewID(), TenantID: s.tenantA, LinkID: l.ID, ClientID: client, FormID: f.ID,
-		FormVersion: 1, Answers: portalfixtures.SampleAnswers(), SubmittedAt: now, Synthetic: true}
 	boom := errors.New("SYNTH write failed")
 	err := s.store.CompleteLink(ctx, s.tenantA, l.ID, now, func(ctx context.Context, tx pgx.Tx) error {
-		if err := s.store.InsertSubmission(ctx, tx, sub); err != nil {
+		if _, err := tx.Exec(ctx, `SELECT 1`); err != nil {
 			return err
 		}
 		return boom
@@ -366,19 +303,15 @@ func TestCompleteLinkOverPostgres(t *testing.T) {
 	if got, _ := s.store.LinkByID(ctx, s.tenantA, l.ID); got.UsedAt != nil {
 		t.Fatal("a failing write used the link")
 	}
-	if list, _ := s.store.SubmissionsForClient(ctx, s.tenantA, client); len(list) != 0 {
-		t.Fatal("a failing write kept its row")
-	}
 	var wins atomic.Int32
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			c := sub
-			c.ID = portalfixtures.NewID()
 			if s.store.CompleteLink(ctx, s.tenantA, l.ID, now, func(ctx context.Context, tx pgx.Tx) error {
-				return s.store.InsertSubmission(ctx, tx, c)
+				_, err := tx.Exec(ctx, `SELECT 1`)
+				return err
 			}) == nil {
 				wins.Add(1)
 			}
@@ -411,53 +344,36 @@ func TestCompleteLinkOverPostgres(t *testing.T) {
 	}
 }
 
-// TestMigration8006OverPostgres: an intake link made before 8006 comes
-// through it as a portal.intake link with the birth-date verifier, its
-// client as subject and its form as ref; 8006's down file takes it back.
-func TestMigration8006OverPostgres(t *testing.T) {
+// TestMigration8007OverPostgres: 8007 drops the portal's intake tables;
+// its down file brings them back empty, and up drops them again.
+func TestMigration8007OverPostgres(t *testing.T) {
 	ctx := context.Background()
 	s := setup(ctx, t)
-	now := time.Now()
-	f := portalfixtures.SampleForm(s.tenantA, now)
-	if err := s.store.InsertForm(ctx, f); err != nil {
-		t.Fatal(err)
+	tables := func() int {
+		var n int
+		if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM pg_tables WHERE schemaname = 'public'
+			AND tablename IN ('portal_forms', 'portal_submissions')`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := tables(); n != 0 {
+		t.Fatalf("%d intake tables after 8007", n)
 	}
 	merged, err := migrate.Merge(coremigrations.FS, portalmigrations.FS)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if done, err := migrate.Down(ctx, s.pool, merged); err != nil || !done {
-		t.Fatalf("down 8006: %v", err)
+		t.Fatalf("down 8007: %v", err)
 	}
-	old, _ := portalfixtures.Link(s.tenantA, portalfixtures.NewID(), f.ID, s.staffA, now, time.Hour)
-	err = tenancy.WithTenant(ctx, s.pool, s.tenantA, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO portal_links (id, tenant_id, client_id, form_id, purpose, token_hash, created_by,
-			created_at, expires_at, failed_checks, synthetic) VALUES ($1, $2, $3, $4, 'intake', $5, $6, $7, $8, 0, true)`,
-			old.ID, old.TenantID, old.SubjectID, old.RefID, old.TokenHash, old.CreatedBy, now, now.Add(time.Hour))
-		return err
-	})
-	if err != nil {
-		t.Fatalf("link in the 8002 shape: %v", err)
+	if n := tables(); n != 2 {
+		t.Fatalf("%d intake tables after 8007 down", n)
 	}
 	if err := migrate.Up(ctx, s.pool, merged); err != nil {
-		t.Fatalf("up 8006 over a link: %v", err)
+		t.Fatalf("up 8007: %v", err)
 	}
-	got, err := s.store.LinkByTokenHash(ctx, s.tenantA, old.TokenHash)
-	if err != nil || got.Purpose != portal.PurposeIntake || got.Verify != portal.VerifyBirthDate ||
-		got.SubjectID != old.SubjectID || got.RefID != f.ID {
-		t.Fatalf("link after 8006: %v", err)
-	}
-	if done, err := migrate.Down(ctx, s.pool, merged); err != nil || !done {
-		t.Fatalf("down 8006 over an intake link: %v", err)
-	}
-	var purpose, client string
-	err = tenancy.WithTenant(ctx, s.pool, s.tenantA, func(ctx context.Context, tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT purpose, client_id::text FROM portal_links WHERE id = $1`, old.ID).Scan(&purpose, &client)
-	})
-	if err != nil || purpose != "intake" || client != old.SubjectID {
-		t.Fatalf("link after 8006 down: %v %q", err, purpose)
-	}
-	if err := migrate.Up(ctx, s.pool, merged); err != nil {
-		t.Fatalf("up 8006 again: %v", err)
+	if n := tables(); n != 0 {
+		t.Fatalf("%d intake tables after 8007 up again", n)
 	}
 }

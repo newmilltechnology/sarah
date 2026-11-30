@@ -143,9 +143,9 @@ func TestMakeLinkFor(t *testing.T) {
 			t.Errorf("baseline %s: %v", name, err)
 		}
 	}
-	// Intake's CheckRef: a form of another clinic is refused.
-	if _, _, err := e.svc.MakeLink(ctx, e.staff, e.client, e.otherFm.ID, 0); err != portal.ErrBadRequest {
-		t.Fatalf("intake with another clinic's form: %v", err)
+	// The purpose's CheckRef: a ref it does not know is refused.
+	if _, _, err := e.svc.MakeLinkFor(ctx, e.staff, e.purpose, e.client, portalfixtures.NewID(), 0); err != portal.ErrBadRequest {
+		t.Fatalf("unknown ref: %v", err)
 	}
 }
 
@@ -156,19 +156,14 @@ func completeEnv(t *testing.T) (*env, portal.Link) {
 	return e, l
 }
 
-// TestCompleteAllOrNothing: a failing write leaves the link open and keeps
-// no submission; a write that works uses it; a second Complete is refused
+// TestCompleteAllOrNothing: a failing write leaves the link open and
+// audits no use; a write that works uses it; a second Complete is refused
 // without running its write.
 func TestCompleteAllOrNothing(t *testing.T) {
 	e, l := completeEnv(t)
 	ctx := context.Background()
 	boom := errors.New("SYNTH write failed")
-	sub := portal.Submission{ID: portalfixtures.NewID(), TenantID: e.tenant, LinkID: l.ID, ClientID: e.client, FormID: e.form.ID,
-		FormVersion: e.form.Version, Answers: portalfixtures.SampleAnswers(), SubmittedAt: e.clock.Now(), Synthetic: true}
 	err := e.svc.Complete(ctx, l, func(tx pgx.Tx) error {
-		if err := e.store.InsertSubmission(ctx, tx, sub); err != nil {
-			return err
-		}
 		return boom
 	})
 	if !errors.Is(err, boom) {
@@ -177,13 +172,10 @@ func TestCompleteAllOrNothing(t *testing.T) {
 	if got, _ := e.store.LinkByID(ctx, e.tenant, l.ID); got.UsedAt != nil {
 		t.Fatal("failing write used the link")
 	}
-	if subs, _ := e.store.SubmissionsForClient(ctx, e.tenant, e.client); len(subs) != 0 {
-		t.Fatal("failing write kept its submission")
-	}
 	if len(e.outcomes(e.tenant, portal.AuditLinkUsed)) != 0 {
 		t.Fatal("failing write audited a use")
 	}
-	if err := e.svc.Complete(ctx, l, func(tx pgx.Tx) error { return e.store.InsertSubmission(ctx, tx, sub) }); err != nil {
+	if err := e.svc.Complete(ctx, l, func(pgx.Tx) error { return nil }); err != nil {
 		t.Fatalf("Complete: %v", err)
 	}
 	if got, _ := e.store.LinkByID(ctx, e.tenant, l.ID); got.UsedAt == nil {

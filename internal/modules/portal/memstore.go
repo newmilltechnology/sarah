@@ -20,17 +20,10 @@ import (
 type MemoryStore struct {
 	key []byte
 
-	mu          sync.Mutex
-	links       []Link
-	held        map[string]bool // link ids a CompleteLink holds while its fn runs
-	forms       []Form
-	submissions []memSubmission
-	bookings    []memBooking
-}
-
-type memSubmission struct {
-	s      Submission // Answers is nil here
-	sealed []byte
+	mu       sync.Mutex
+	links    []Link
+	held     map[string]bool // link ids a CompleteLink holds while its fn runs
+	bookings []memBooking
 }
 
 type memBooking struct {
@@ -61,16 +54,6 @@ func copyLink(l Link) Link {
 		l.RevokedAt = timePtr(*l.RevokedAt)
 	}
 	return l
-}
-
-func copyForm(f Form) Form {
-	fields := make([]FormField, len(f.Fields))
-	for i, fd := range f.Fields {
-		fd.Options = append([]string(nil), fd.Options...)
-		fields[i] = fd
-	}
-	f.Fields = fields
-	return f
 }
 
 // InsertLink implements LinkStore.
@@ -213,13 +196,6 @@ func (m *MemoryStore) CompleteLink(ctx context.Context, tenantID, id string, now
 	defer m.mu.Unlock()
 	delete(m.held, id)
 	if err != nil {
-		kept := m.submissions[:0]
-		for _, ms := range m.submissions {
-			if !(ms.s.TenantID == tenantID && ms.s.LinkID == id) {
-				kept = append(kept, ms)
-			}
-		}
-		m.submissions = kept
 		return err
 	}
 	i := m.linkIndex(tenantID, id)
@@ -242,137 +218,6 @@ func (m *MemoryStore) RevokeLink(ctx context.Context, tenantID, id string, now t
 		m.links[i].RevokedAt = timePtr(micro(now))
 	}
 	return nil
-}
-
-// InsertForm implements FormStore.
-func (m *MemoryStore) InsertForm(ctx context.Context, f Form) error {
-	f, err := CheckForm(f)
-	if err != nil {
-		return err
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, have := range m.forms {
-		if have.ID == f.ID || (have.TenantID == f.TenantID && have.Name == f.Name && have.Version == f.Version) {
-			return ErrDuplicate
-		}
-	}
-	m.forms = append(m.forms, f)
-	return nil
-}
-
-// FormByID implements FormStore.
-func (m *MemoryStore) FormByID(ctx context.Context, tenantID, id string) (Form, error) {
-	if !ids.IsUUID(tenantID) || !ids.IsUUID(id) {
-		return Form{}, ErrInvalid
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, f := range m.forms {
-		if f.TenantID == tenantID && f.ID == id {
-			return copyForm(f), nil
-		}
-	}
-	return Form{}, ErrNotFound
-}
-
-// Submit implements SubmissionStore.
-func (m *MemoryStore) Submit(ctx context.Context, s Submission) error {
-	s, err := CheckSubmission(s)
-	if err != nil {
-		return err
-	}
-	return m.CompleteLink(ctx, s.TenantID, s.LinkID, s.SubmittedAt, func(ctx context.Context, tx pgx.Tx) error {
-		return m.InsertSubmission(ctx, tx, s)
-	})
-}
-
-// InsertSubmission implements SubmissionStore. tx is ignored: the link is
-// held by the CompleteLink that calls this.
-func (m *MemoryStore) InsertSubmission(ctx context.Context, _ pgx.Tx, s Submission) error {
-	s, err := CheckSubmission(s)
-	if err != nil {
-		return err
-	}
-	sealed, err := SealAnswers(m.key, s)
-	if err != nil {
-		return err
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	formOK := false
-	for _, f := range m.forms {
-		if f.TenantID == s.TenantID && f.ID == s.FormID && f.Version == s.FormVersion {
-			formOK = true
-		}
-	}
-	if !formOK {
-		return ErrNotFound
-	}
-	for _, have := range m.submissions {
-		if have.s.ID == s.ID {
-			return ErrDuplicate
-		}
-		if have.s.LinkID == s.LinkID {
-			return ErrLinkUnusable
-		}
-	}
-	i := m.linkIndex(s.TenantID, s.LinkID)
-	if i < 0 {
-		return ErrNotFound
-	}
-	if l := m.links[i]; l.SubjectID != s.ClientID || l.RefID != s.FormID || l.Purpose != PurposeIntake {
-		return ErrLinkUnusable
-	}
-	s.Answers = nil
-	m.submissions = append(m.submissions, memSubmission{s: s, sealed: sealed})
-	return nil
-}
-
-func (m *MemoryStore) open(ms memSubmission) (Submission, error) {
-	s := ms.s
-	a, err := OpenAnswers(m.key, ms.sealed, s.TenantID, s.ClientID, s.ID)
-	if err != nil {
-		return Submission{}, err
-	}
-	s.Answers = a
-	return s, nil
-}
-
-// SubmissionByID implements SubmissionStore.
-func (m *MemoryStore) SubmissionByID(ctx context.Context, tenantID, id string) (Submission, error) {
-	if !ids.IsUUID(tenantID) || !ids.IsUUID(id) {
-		return Submission{}, ErrInvalid
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, ms := range m.submissions {
-		if ms.s.TenantID == tenantID && ms.s.ID == id {
-			return m.open(ms)
-		}
-	}
-	return Submission{}, ErrNotFound
-}
-
-// SubmissionsForClient implements SubmissionStore.
-func (m *MemoryStore) SubmissionsForClient(ctx context.Context, tenantID, clientID string) ([]Submission, error) {
-	if !ids.IsUUID(tenantID) || !ids.IsUUID(clientID) {
-		return nil, ErrInvalid
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var out []Submission
-	for _, ms := range m.submissions {
-		if ms.s.TenantID == tenantID && ms.s.ClientID == clientID {
-			s, err := m.open(ms)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, s)
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].SubmittedAt.Before(out[j].SubmittedAt) })
-	return out, nil
 }
 
 // InsertBookingRequest implements BookingStore.
@@ -463,28 +308,6 @@ func (m *MemoryStore) DecideBookingRequest(ctx context.Context, tenantID, id, st
 		return nil
 	}
 	return ErrNotFound
-}
-
-// Forms implements FormStore.
-func (m *MemoryStore) Forms(ctx context.Context, tenantID string) ([]Form, error) {
-	if !ids.IsUUID(tenantID) {
-		return nil, ErrInvalid
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var out []Form
-	for _, f := range m.forms {
-		if f.TenantID == tenantID {
-			out = append(out, copyForm(f))
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].Name != out[j].Name {
-			return out[i].Name < out[j].Name
-		}
-		return out[i].Version < out[j].Version
-	})
-	return out, nil
 }
 
 // LinksForSubject implements LinkStore.

@@ -27,13 +27,13 @@ func (w *world) makePurposeLink(a authz.Actor, body map[string]any) (int, map[st
 	return rec.Code, out
 }
 
-// TestGenericLinksByRole: POST /v1/portal/links for intake is gated as the
-// intake route always was (intake's Authorize: admin and front desk, the
+// TestGenericLinksByRole: POST /v1/portal/links is gated by the purpose's
+// Authorize (here the portal's make-link rule: admin and front desk, the
 // client visible), answers the generic shape with a /portal/l/ path, and
 // the subject's list shows it, status only.
 func TestGenericLinksByRole(t *testing.T) {
 	w := newWorld(t)
-	intake := map[string]any{"purpose": portal.PurposeIntake, "subject_id": w.client, "ref_id": w.formID}
+	intake := map[string]any{"purpose": portalfixtures.SynthPurpose, "subject_id": w.client, "ref_id": w.formID}
 	for name, c := range map[string]struct {
 		a    authz.Actor
 		want int
@@ -46,34 +46,28 @@ func TestGenericLinksByRole(t *testing.T) {
 			continue
 		}
 		path, _ := out["path"].(string)
-		if out["purpose"] != portal.PurposeIntake || out["subject_id"] != w.client || out["ref_id"] != w.formID ||
+		if out["purpose"] != portalfixtures.SynthPurpose || out["subject_id"] != w.client || out["ref_id"] != w.formID ||
 			!strings.HasPrefix(path, "/portal/l/") || out["url"] != "https://127.0.0.1:8444"+path {
 			t.Fatalf("%s: answer %v", name, out)
 		}
 	}
-	unseen := map[string]any{"purpose": portal.PurposeIntake, "subject_id": w.other, "ref_id": w.formID}
+	unseen := map[string]any{"purpose": portalfixtures.SynthPurpose, "subject_id": w.other, "ref_id": w.formID}
 	if code, _ := w.makePurposeLink(w.desk, unseen); code != 403 {
 		t.Fatalf("client the desk may not see: %d", code)
 	}
 
-	rec := w.call(w.desk, http.MethodGet, "/v1/portal/subjects/"+w.client+"/links?purpose="+portal.PurposeIntake, nil)
+	rec := w.call(w.desk, http.MethodGet, "/v1/portal/subjects/"+w.client+"/links?purpose="+portalfixtures.SynthPurpose, nil)
 	status(t, rec, 200, "subject links")
 	body := rec.Body.String()
-	if strings.Count(body, `"link_id"`) != 2 || !strings.Contains(body, `"purpose":"portal.intake"`) ||
+	if strings.Count(body, `"link_id"`) != 2 || !strings.Contains(body, `"purpose":"portal.synth"`) ||
 		strings.Contains(body, "/portal/") || strings.Contains(body, "token") {
 		t.Fatalf("subject links: %s", body)
 	}
 	status(t, w.call(w.desk, http.MethodGet, "/v1/portal/subjects/"+w.client+"/links", nil), 200, "every purpose")
-	status(t, w.call(w.onTeam, http.MethodGet, "/v1/portal/subjects/"+w.client+"/links?purpose="+portal.PurposeIntake, nil), 403, "clinician list")
+	status(t, w.call(w.onTeam, http.MethodGet, "/v1/portal/subjects/"+w.client+"/links?purpose="+portalfixtures.SynthPurpose, nil), 403, "clinician list")
 	status(t, w.call(w.desk, http.MethodGet, "/v1/portal/subjects/"+w.client+"/links?purpose=synth.nothing", nil), 400, "unknown purpose list")
 	status(t, w.call(w.desk, http.MethodGet, "/v1/portal/subjects/not-a-uuid/links", nil), 404, "bad subject")
 
-	// The old intake route lists the same links in its own shape.
-	rec = w.call(w.desk, http.MethodGet, "/v1/portal/clients/"+w.client+"/links", nil)
-	status(t, rec, 200, "client links")
-	if strings.Count(rec.Body.String(), `"form_id":"`+w.formID+`"`) != 2 {
-		t.Fatalf("client links: %s", rec.Body.String())
-	}
 }
 
 // TestGenericLinkRefusals: an unknown purpose, a bad body and a ref the
@@ -83,11 +77,11 @@ func TestGenericLinkRefusals(t *testing.T) {
 	for name, body := range map[string]map[string]any{
 		"unknown purpose":    {"purpose": "synth.nothing", "subject_id": w.client},
 		"malformed purpose":  {"purpose": "intake", "subject_id": w.client, "ref_id": w.formID},
-		"bad subject":        {"purpose": portal.PurposeIntake, "subject_id": "x", "ref_id": w.formID},
-		"bad ref":            {"purpose": portal.PurposeIntake, "subject_id": w.client, "ref_id": "x"},
-		"form not in clinic": {"purpose": portal.PurposeIntake, "subject_id": w.client, "ref_id": portalfixtures.NewID()},
-		"no form":            {"purpose": portal.PurposeIntake, "subject_id": w.client},
-		"lifetime too long":  {"purpose": portal.PurposeIntake, "subject_id": w.client, "ref_id": w.formID, "lifetime_days": 31},
+		"bad subject":        {"purpose": portalfixtures.SynthPurpose, "subject_id": "x", "ref_id": w.formID},
+		"bad ref":            {"purpose": portalfixtures.SynthPurpose, "subject_id": w.client, "ref_id": "x"},
+		"form not in clinic": {"purpose": portalfixtures.SynthPurpose, "subject_id": w.client, "ref_id": portalfixtures.NewID()},
+		"no form":            {"purpose": portalfixtures.SynthPurpose, "subject_id": w.client},
+		"lifetime too long":  {"purpose": portalfixtures.SynthPurpose, "subject_id": w.client, "ref_id": w.formID, "lifetime_days": 31},
 	} {
 		rec := w.call(w.admin, http.MethodPost, "/v1/portal/links", body)
 		if rec.Code != 400 || rec.Body.String() != `{"error":"`+string(phiguard.ErrInvalid)+`"}`+"\n" {
@@ -99,63 +93,39 @@ func TestGenericLinkRefusals(t *testing.T) {
 // TestRevokeByPurposeOp: revoking goes by the link's purpose's Authorize.
 func TestRevokeByPurposeOp(t *testing.T) {
 	w := newWorld(t)
-	_, out := w.makePurposeLink(w.desk, map[string]any{"purpose": portal.PurposeIntake, "subject_id": w.client, "ref_id": w.formID})
+	_, out := w.makePurposeLink(w.desk, map[string]any{"purpose": portalfixtures.SynthPurpose, "subject_id": w.client, "ref_id": w.formID})
 	id, _ := out["link_id"].(string)
 	status(t, w.call(w.onTeam, http.MethodPost, "/v1/portal/links/"+id+"/revoke", nil), 403, "clinician revoke")
 	status(t, w.call(w.admin, http.MethodPost, "/v1/portal/links/"+id+"/revoke", nil), 204, "admin revoke")
 }
 
 // TestLinksWhileListenerOff: with the public listener off, the staff routes
-// still answer, but making a link answers 503 portal_off, on the generic
-// route and on the window's.
+// still answer, but making a link answers 503 portal_off.
 func TestLinksWhileListenerOff(t *testing.T) {
 	lis := &portalapi.Listener{}
 	w := newWorldWith(t, func(_ *world, in *Inputs) { in.Listener = lis })
 	off := `{"error":"` + portalapi.CodePortalOff + `"}` + "\n"
-	rec := w.call(w.desk, http.MethodPost, "/v1/portal/links", map[string]any{"purpose": portal.PurposeIntake, "subject_id": w.client, "ref_id": w.formID})
+	rec := w.call(w.desk, http.MethodPost, "/v1/portal/links", map[string]any{"purpose": portalfixtures.SynthPurpose, "subject_id": w.client, "ref_id": w.formID})
 	if rec.Code != http.StatusServiceUnavailable || rec.Body.String() != off {
 		t.Fatalf("generic make while off: %d %s", rec.Code, rec.Body.String())
 	}
-	rec = w.call(w.desk, http.MethodPost, "/v1/portal/clients/"+w.client+"/links", map[string]any{"form_id": w.formID})
-	if rec.Code != http.StatusServiceUnavailable || rec.Body.String() != off {
-		t.Fatalf("intake make while off: %d %s", rec.Code, rec.Body.String())
-	}
-	status(t, w.call(w.desk, http.MethodGet, "/v1/portal/forms", nil), 200, "forms while off")
-	status(t, w.call(w.desk, http.MethodGet, "/v1/portal/clients/"+w.client+"/links", nil), 200, "links while off")
-	// A link made before the listener stopped (here, straight through the
-	// service, which does not ask the listener) is listed with public_on
-	// false, so the window can say it cannot open.
-	if _, _, err := w.built.Service.MakeLink(context.Background(), w.desk, w.client, w.formID, 0); err != nil {
-		t.Fatal(err)
-	}
-	rec = w.call(w.desk, http.MethodGet, "/v1/portal/clients/"+w.client+"/links", nil)
-	if body := rec.Body.String(); !strings.Contains(body, `"state":"open"`) || !strings.Contains(body, `"public_on":false`) {
-		t.Fatalf("links while off: %s", body)
-	}
+	status(t, w.call(w.desk, http.MethodGet, "/v1/portal/subjects/"+w.client+"/links", nil), 200, "links while off")
 	lis.Start("https://127.0.0.1:8555/")
 	code, out := w.makeLink(w.desk)
-	if code != 201 || !strings.HasPrefix(out["url"].(string), "https://127.0.0.1:8555/portal/intake/") {
+	if code != 201 || !strings.HasPrefix(out["url"].(string), "https://127.0.0.1:8555/portal/l/") {
 		t.Fatalf("make once on: %d %v", code, out)
 	}
-	rec = w.call(w.desk, http.MethodGet, "/v1/portal/clients/"+w.client+"/links", nil)
-	if body := rec.Body.String(); strings.Contains(body, `"public_on":false`) || strings.Count(body, `"public_on":true`) != 2 {
-		t.Fatalf("links once on: %s", body)
-	}
-	if links, _ := w.built.Service.LinksFor(context.Background(), w.desk, w.client, nil); len(links) != 2 {
+	if links, _ := w.built.Service.LinksFor(context.Background(), w.desk, w.client, nil); len(links) != 1 {
 		t.Fatal("link not stored")
 	}
 }
 
-// TestBuildRegistersIntake: Build's registry holds intake and stays open
-// for other modules until frozen.
-func TestBuildRegistersIntake(t *testing.T) {
+// TestBuildLeavesRegistryOpen: Build's registry stays open for the
+// modules' purposes until frozen.
+func TestBuildLeavesRegistryOpen(t *testing.T) {
 	w := newWorld(t)
-	p, ok := w.built.Purposes.Lookup(portal.PurposeIntake)
-	if !ok || p.Verify != portal.VerifyBirthDate || p.Shows != phiguard.P2 || p.Authorize == nil || p.CheckRef == nil {
-		t.Fatal("intake purpose")
-	}
-	if w.built.Purposes.Frozen() {
-		t.Fatal("frozen by Build")
+	if _, ok := w.built.Purposes.Lookup(portalfixtures.SynthPurpose); !ok || w.built.Purposes.Frozen() {
+		t.Fatal("registry closed by Build")
 	}
 }
 

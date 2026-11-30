@@ -46,14 +46,10 @@ func TestRoleGateMatrix(t *testing.T) {
 		admin, desk, onTeam, offTeam bool
 	}
 	cases := map[portal.StaffOp]want{
-		portal.OpMakeLink:        {true, true, false, false},
-		portal.OpRevokeLink:      {true, true, false, false},
-		portal.OpListSubmissions: {true, true, true, false},
-		portal.OpReadSubmission:  {true, false, true, false},
-		portal.OpListForms:       {true, true, true, true},
-		portal.OpAddForm:         {true, false, false, false},
-		portal.OpListBookings:    {true, true, false, false},
-		portal.OpDecideBooking:   {true, true, false, false},
+		portal.OpMakeLink:      {true, true, false, false},
+		portal.OpRevokeLink:    {true, true, false, false},
+		portal.OpListBookings:  {true, true, false, false},
+		portal.OpDecideBooking: {true, true, false, false},
 	}
 	for op, w := range cases {
 		for name, c := range map[string]struct {
@@ -70,7 +66,7 @@ func TestRoleGateMatrix(t *testing.T) {
 		}
 	}
 	// A client the actor cannot see.
-	for _, op := range []portal.StaffOp{portal.OpMakeLink, portal.OpReadSubmission, portal.OpListSubmissions} {
+	for _, op := range []portal.StaffOp{portal.OpMakeLink, portal.OpRevokeLink} {
 		if got, _ := g.Allow(ctx, admin, op, other); got {
 			t.Errorf("%s on an unseen client allowed", op)
 		}
@@ -87,7 +83,7 @@ func TestRoleGateMatrix(t *testing.T) {
 		"no mfa":   {TenantID: tenant, UserID: admin.UserID, Role: authz.RoleAdmin},
 		"no user":  {TenantID: tenant, Role: authz.RoleAdmin, MFAVerified: true},
 	} {
-		if got, _ := g.Allow(ctx, a, portal.OpListForms, ""); got {
+		if got, _ := g.Allow(ctx, a, portal.OpListBookings, ""); got {
 			t.Errorf("%s allowed", name)
 		}
 	}
@@ -100,88 +96,35 @@ func TestRoleGateMatrix(t *testing.T) {
 	}
 }
 
+// The role gate decides who may revoke a link: the front desk may, a
+// clinician may not.
 func TestServiceWithRoleGate(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	member := portalfixtures.NewID()
 	fc := fakeClients{visible: map[string]bool{e.client: true}, team: map[string]bool{e.client: true}, member: member}
+	g := portal.RoleGate{Clients: fc}
+	purposes := portal.NewPurposes()
+	if err := purposes.Register(portalfixtures.SynthPurposeDef(func(ctx context.Context, a authz.Actor, subjectID, _ string) error {
+		if ok, err := g.Allow(ctx, a, portal.OpRevokeLink, subjectID); err != nil || !ok {
+			return portal.ErrForbidden
+		}
+		return nil
+	}, nil)); err != nil {
+		t.Fatal(err)
+	}
 	svc, err := portal.NewService(portal.Config{Store: e.store, BirthDates: portalfixtures.BirthDates{e.client: e.birth},
-		Gate: portal.RoleGate{Clients: fc}, Writer: e.writer(), Clock: e.clock.Now, Settings: e.set})
+		Gate: g, Writer: e.writer(), Clock: e.clock.Now, Settings: e.set, Purposes: purposes})
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, l := e.link()
 	desk := authz.Actor{TenantID: e.tenant, UserID: portalfixtures.NewID(), Role: authz.RoleFrontDesk, MFAVerified: true}
 	clin := authz.Actor{TenantID: e.tenant, UserID: member, Role: authz.RoleClinician, MFAVerified: true}
-	tok, _, err := svc.MakeLink(ctx, desk, e.client, e.form.ID, 0)
-	if err != nil {
-		t.Fatalf("front desk make link: %v", err)
+	if err := svc.RevokeLink(ctx, clin, l.ID); err != portal.ErrForbidden {
+		t.Fatalf("clinician revoke: %v", err)
 	}
-	if _, _, err := svc.MakeLink(ctx, clin, e.client, e.form.ID, 0); err != portal.ErrForbidden {
-		t.Fatalf("clinician make link: %v", err)
-	}
-	sub, err := svc.Submit(ctx, e.tenant, tok, e.birth, portalfixtures.SampleAnswers())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.Submission(ctx, desk, sub.ID); err != portal.ErrForbidden {
-		t.Fatalf("front desk read answers: %v", err)
-	}
-	if list, err := svc.SubmissionStatuses(ctx, desk, e.client); err != nil || len(list) != 1 {
-		t.Fatalf("front desk status: %v", err)
-	}
-	if got, err := svc.Submission(ctx, clin, sub.ID); err != nil || got.Answers["preferred_name"] == "" {
-		t.Fatalf("clinician on team read: %v", err)
-	}
-	if _, err := svc.AddForm(ctx, desk, portalfixtures.SampleForm(e.tenant, e.clock.Now())); err != portal.ErrForbidden {
-		t.Fatalf("front desk add form: %v", err)
-	}
-	admin := authz.Actor{TenantID: e.tenant, UserID: portalfixtures.NewID(), Role: authz.RoleAdmin, MFAVerified: true}
-	f := portalfixtures.SampleForm(e.tenant, e.clock.Now())
-	f.Version = 2
-	added, err := svc.AddForm(ctx, admin, f)
-	if err != nil || !added.Synthetic || added.TenantID != e.tenant {
-		t.Fatalf("admin add form: %v", err)
-	}
-	if _, err := svc.AddForm(ctx, admin, f); !errors.Is(err, portal.ErrBadRequest) {
-		t.Fatalf("repeat version: %v", err)
-	}
-	forms, err := svc.Forms(ctx, clin)
-	if err != nil || len(forms) != 2 || forms[1].Version != 2 {
-		t.Fatalf("forms: %v %d", err, len(forms))
-	}
-}
-
-func TestEnsureFormIsIdempotent(t *testing.T) {
-	e := newEnv(t)
-	ctx := context.Background()
-	svc, err := portal.NewService(portal.Config{Store: e.store, BirthDates: portalfixtures.BirthDates{},
-		Gate: portal.RoleGate{}, Writer: e.writer(), Clock: e.clock.Now, Settings: e.set})
-	if err != nil {
-		t.Fatal(err)
-	}
-	admin := authz.Actor{TenantID: e.tenant, UserID: portalfixtures.NewID(), Role: authz.RoleAdmin, MFAVerified: true}
-	// newEnv already put the sample form in the clinic: nothing is added.
-	got, err := svc.EnsureForm(ctx, admin, portalfixtures.SampleForm(e.tenant, e.clock.Now()))
-	if err != nil || got.ID != e.form.ID {
-		t.Fatalf("existing form not returned: %v", err)
-	}
-	other := portalfixtures.NewID()
-	oa := authz.Actor{TenantID: other, UserID: portalfixtures.NewID(), Role: authz.RoleAdmin, MFAVerified: true}
-	first, err := svc.EnsureForm(ctx, oa, portalfixtures.SampleForm(other, e.clock.Now()))
-	if err != nil || !first.Synthetic || first.Name != portalfixtures.SampleFormName {
-		t.Fatalf("first: %v", err)
-	}
-	again, err := svc.EnsureForm(ctx, oa, portalfixtures.SampleForm(other, e.clock.Now()))
-	if err != nil || again.ID != first.ID {
-		t.Fatal("second run added another form")
-	}
-	if forms, _ := svc.Forms(ctx, oa); len(forms) != 1 {
-		t.Fatalf("%d forms", len(forms))
-	}
-	desk := authz.Actor{TenantID: other, UserID: portalfixtures.NewID(), Role: authz.RoleFrontDesk, MFAVerified: true}
-	f := portalfixtures.SampleForm(other, e.clock.Now())
-	f.Version = 9
-	if _, err := svc.EnsureForm(ctx, desk, f); err != portal.ErrForbidden {
-		t.Fatalf("front desk: %v", err)
+	if err := svc.RevokeLink(ctx, desk, l.ID); err != nil {
+		t.Fatalf("front desk revoke: %v", err)
 	}
 }

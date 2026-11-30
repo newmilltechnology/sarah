@@ -108,15 +108,6 @@ func Routes(svc *portal.Service, c Config) []Route {
 		{"POST /v1/portal/links", a.purposeLinkMake},
 		{"GET /v1/portal/subjects/{id}/links", a.subjectLinksList},
 		{"POST /v1/portal/links/{id}/revoke", a.linkRevoke},
-		// Clinical layer (plan v2): the forms, intake links and submissions
-		// routes are intake and move there; wording left as is. The two
-		// client link routes are the window's, thin wrappers over intake.
-		{"GET /v1/portal/forms", a.formsList},
-		{"POST /v1/portal/forms", a.formAdd},
-		{"POST /v1/portal/clients/{id}/links", a.linkMake},
-		{"GET /v1/portal/clients/{id}/links", a.linksList},
-		{"GET /v1/portal/clients/{id}/submissions", a.submissionsList},
-		{"GET /v1/portal/submissions/{id}", a.submissionGet},
 		// Booking requests: the neutral portal.
 		{"GET /v1/portal/booking-requests", a.bookingsList},
 		{"POST /v1/portal/booking-requests/{id}/confirm", a.bookingConfirm},
@@ -183,102 +174,7 @@ func readJSON(w http.ResponseWriter, r *http.Request, limit int64, v any) bool {
 
 // --- forms.
 
-type formJSON struct {
-	ID        string             `json:"id,omitempty"`
-	Name      string             `json:"name"`
-	Version   int                `json:"version"`
-	Fields    []portal.FormField `json:"fields"`
-	CreatedAt *time.Time         `json:"created_at,omitempty"`
-}
-
-func formToJSON(f portal.Form) formJSON {
-	at := f.CreatedAt
-	return formJSON{ID: f.ID, Name: f.Name, Version: f.Version, Fields: f.Fields, CreatedAt: &at}
-}
-
-func (a *api) formsList(w http.ResponseWriter, r *http.Request, actor authz.Actor) {
-	forms, err := a.svc.Forms(r.Context(), actor)
-	if err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	out := make([]formJSON, 0, len(forms))
-	for _, f := range forms {
-		out = append(out, formToJSON(f))
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-func (a *api) formAdd(w http.ResponseWriter, r *http.Request, actor authz.Actor) {
-	var in formJSON
-	if !readJSON(w, r, formBody, &in) {
-		return
-	}
-	if in.ID != "" || in.CreatedAt != nil {
-		writeError(w, http.StatusBadRequest, phiguard.ErrInvalid)
-		return
-	}
-	f, err := a.svc.AddForm(r.Context(), actor, portal.Form{Name: in.Name, Version: in.Version, Fields: in.Fields})
-	if err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, formToJSON(f))
-}
-
 // --- links.
-
-type linkBody struct {
-	FormID       string `json:"form_id"`
-	LifetimeDays int    `json:"lifetime_days,omitempty"`
-}
-
-type linkJSON struct {
-	LinkID    string    `json:"link_id"`
-	ClientID  string    `json:"client_id"`
-	FormID    string    `json:"form_id"`
-	ExpiresAt time.Time `json:"expires_at"`
-	// Path and URL carry the token: shown once, to copy to the client.
-	Path string `json:"path"`
-	URL  string `json:"url,omitempty"`
-}
-
-// IntakePath is the path of a link's intake page.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-func IntakePath(tenantID, token string) string {
-	return "/portal/intake/" + portal.LinkRef(tenantID, token)
-}
-
-func (a *api) linkMake(w http.ResponseWriter, r *http.Request, actor authz.Actor) {
-	clientID, ok := pathID(w, r)
-	if !ok {
-		return
-	}
-	var in linkBody
-	if !readJSON(w, r, smallBody, &in) {
-		return
-	}
-	if in.LifetimeDays < 0 || in.LifetimeDays > int(portal.MaxLinkLifetime/(24*time.Hour)) {
-		writeError(w, http.StatusBadRequest, phiguard.ErrInvalid)
-		return
-	}
-	on, base := a.publicState()
-	if !on {
-		writePortalOff(w)
-		return
-	}
-	token, l, err := a.svc.MakeLink(r.Context(), actor, clientID, in.FormID, time.Duration(in.LifetimeDays)*24*time.Hour)
-	if err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	out := linkJSON{LinkID: l.ID, ClientID: l.SubjectID, FormID: l.RefID, ExpiresAt: l.ExpiresAt,
-		Path: IntakePath(l.TenantID, token)}
-	if base != "" {
-		out.URL = base + out.Path
-	}
-	writeJSON(w, http.StatusCreated, out)
-}
 
 // writePortalOff answers a link asked for while the public listener is off.
 func writePortalOff(w http.ResponseWriter) {
@@ -358,7 +254,7 @@ type subjectLinkJSON struct {
 
 // subjectLinksList lists a subject's links, status only, of one purpose
 // (?purpose=, gated by its Authorize) or of every purpose (gated as the
-// intake list always was, OpRevokeLink).
+// portal's list always was, OpRevokeLink).
 func (a *api) subjectLinksList(w http.ResponseWriter, r *http.Request, actor authz.Actor) {
 	subjectID, ok := pathID(w, r)
 	if !ok {
@@ -407,52 +303,6 @@ func (a *api) linkRevoke(w http.ResponseWriter, r *http.Request, actor authz.Act
 }
 
 // --- submissions.
-
-type statusJSON struct {
-	ID          string    `json:"id"`
-	ClientID    string    `json:"client_id"`
-	FormID      string    `json:"form_id"`
-	FormVersion int       `json:"form_version"`
-	SubmittedAt time.Time `json:"submitted_at"`
-}
-
-type submissionJSON struct {
-	statusJSON
-	Answers map[string]string `json:"answers"`
-}
-
-func (a *api) submissionsList(w http.ResponseWriter, r *http.Request, actor authz.Actor) {
-	clientID, ok := pathID(w, r)
-	if !ok {
-		return
-	}
-	list, err := a.svc.SubmissionStatuses(r.Context(), actor, clientID)
-	if err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	out := make([]statusJSON, 0, len(list))
-	for _, s := range list {
-		out = append(out, statusJSON{ID: s.ID, ClientID: s.ClientID, FormID: s.FormID, FormVersion: s.FormVersion, SubmittedAt: s.SubmittedAt})
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-func (a *api) submissionGet(w http.ResponseWriter, r *http.Request, actor authz.Actor) {
-	id, ok := pathID(w, r)
-	if !ok {
-		return
-	}
-	s, err := a.svc.Submission(r.Context(), actor, id)
-	if err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, submissionJSON{
-		statusJSON: statusJSON{ID: s.ID, ClientID: s.ClientID, FormID: s.FormID, FormVersion: s.FormVersion, SubmittedAt: s.SubmittedAt},
-		Answers:    map[string]string(s.Answers),
-	})
-}
 
 // --- booking requests.
 
@@ -526,40 +376,4 @@ func (a *api) bookingDecline(w http.ResponseWriter, r *http.Request, actor authz
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-type linkStatusJSON struct {
-	LinkID    string    `json:"link_id"`
-	ClientID  string    `json:"client_id"`
-	FormID    string    `json:"form_id"`
-	CreatedAt time.Time `json:"created_at"`
-	ExpiresAt time.Time `json:"expires_at"`
-	// State is open, used, locked, revoked or expired.
-	State string `json:"state"`
-	// PublicOn is whether the portal's public listener runs, so the link
-	// can be reached: status only, the same on every row.
-	PublicOn bool `json:"public_on"`
-}
-
-func (a *api) linksList(w http.ResponseWriter, r *http.Request, actor authz.Actor) {
-	clientID, ok := pathID(w, r)
-	if !ok {
-		return
-	}
-	// The client's intake links, gated as they always were.
-	on, _ := a.publicState()
-	list, err := a.svc.LinksFor(r.Context(), actor, clientID, nil)
-	if err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	out := make([]linkStatusJSON, 0, len(list))
-	for _, l := range list {
-		if l.Purpose != portal.PurposeIntake {
-			continue
-		}
-		out = append(out, linkStatusJSON{LinkID: l.ID, ClientID: l.SubjectID, FormID: l.RefID, CreatedAt: l.CreatedAt,
-			ExpiresAt: l.ExpiresAt, State: openState(l.State), PublicOn: on})
-	}
-	writeJSON(w, http.StatusOK, out)
 }

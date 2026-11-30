@@ -20,7 +20,6 @@ var tokenLen = base64.RawURLEncoding.EncodedLen(TokenBytes)
 // NewToken returns a fresh link token, 32 bytes from crypto/rand in base64url
 // without padding, and its hash, the only part that may be stored. The token
 // goes to the caller once and is never kept.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
 func NewToken() (token string, hash []byte, err error) {
 	raw := make([]byte, TokenBytes)
 	if _, err := rand.Read(raw); err != nil {

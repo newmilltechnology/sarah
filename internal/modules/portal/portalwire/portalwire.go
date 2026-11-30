@@ -26,7 +26,6 @@ import (
 // module's Reader, as the staff member asking: the Reader checks and audits
 // the read in the core, so a client the staff member may not see is never
 // confirmed to exist.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
 type Clients struct {
 	Reader custapi.Reader
 	// CareTeam is the clinical layer's care-team check; nil (no clinical
@@ -97,7 +96,6 @@ var BirthJob = authz.SystemJob{Name: "portal"}
 // BirthDates checks the date of birth a person gave through the customers
 // module, as BirthJob. The person filling in a form has no staff session;
 // the customers module audits the check, and the portal audits the try.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
 type BirthDates struct {
 	Clients BirthVerifier
 }
@@ -143,8 +141,8 @@ type Inputs struct {
 // Built is the portal, ready to serve.
 type Built struct {
 	Service *portal.Service
-	// Purposes is the link purpose registry, intake registered. Other
-	// modules register theirs before it is frozen; freeze it before Public
+	// Purposes is the link purpose registry. Modules
+	// register theirs before it is frozen; freeze it before Public
 	// serves.
 	Purposes *portal.Purposes
 	// Routes are the staff routes, for the core server to mount.
@@ -153,8 +151,9 @@ type Built struct {
 	Public *portalweb.Server
 }
 
-// Build makes the portal's Service, its purpose registry with intake in
-// it, its staff routes and its public pages (the link pages, and booking
+// Build makes the portal's Service, its purpose registry (each module
+// registers its own), its staff routes and its public pages (the link
+// pages, and booking
 // when Openings is set).
 func Build(in Inputs) (Built, error) {
 	purposes := portal.NewPurposes()
@@ -170,11 +169,7 @@ func Build(in Inputs) (Built, error) {
 		return Built{}, errors.New("portalwire: the client reader and birth-date check are required")
 	}
 	public := portalweb.NewServer(in.Clock)
-	sections, err := portalpages.IntakeSections(svc, purposes, in.Clock)
-	if err != nil {
-		return Built{}, err
-	}
-	for _, sec := range sections {
+	for _, sec := range portalpages.NewLinks(svc, purposes, in.Clock).Sections() {
 		if err := public.Mount(sec); err != nil {
 			return Built{}, err
 		}

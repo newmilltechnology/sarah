@@ -24,11 +24,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/audit/pgstore"
-	"newmill-platform/internal/authz"
 	"newmill-platform/internal/customerweb"
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/module"
@@ -36,7 +33,6 @@ import (
 	portalm "newmill-platform/internal/modules/portal"
 	portalmigrations "newmill-platform/internal/modules/portal/migrations"
 	"newmill-platform/internal/modules/portal/portalapi"
-	"newmill-platform/internal/modules/portal/portalfixtures"
 	"newmill-platform/internal/modules/portal/portalpg"
 	"newmill-platform/internal/modules/portal/portalwire"
 	"newmill-platform/internal/modules/scheduling/availpg"
@@ -46,8 +42,6 @@ import (
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/modules/scheduling/slots"
 	"newmill-platform/internal/server"
-	"newmill-platform/internal/settings"
-	"newmill-platform/internal/settings/pgsettings"
 	"newmill-platform/internal/wire/customers"
 	"newmill-platform/internal/wire/wireutil"
 )
@@ -243,41 +237,4 @@ func serve(ctx context.Context, srv *http.Server, certs string) {
 		_ = srv.Shutdown(shutdownCtx)
 	}()
 	_ = srv.ListenAndServeTLS(filepath.Join(certs, "cert.pem"), filepath.Join(certs, "key.pem"))
-}
-
-// PortalSampleForm puts the synthetic "SYNTH Sample intake" form in the
-// clinic of a, an admin, through the portal's service (audited), once:
-// running it again changes nothing. Clinical layer (plan v2): intake,
-// moves there; wording left as is. mods names the build's modules so its
-// settings declarations are all registered.
-func PortalSampleForm(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, a authz.Actor, mods []module.Module) error {
-	registry := settings.NewRegistry()
-	for _, defs := range module.Settings(mods) {
-		if err := registry.Register(defs...); err != nil {
-			return errors.New("module settings")
-		}
-	}
-	store, err := portalpg.New(pool, fieldKey)
-	if err != nil {
-		return errors.New("portal store")
-	}
-	svc, err := portalm.NewService(portalm.Config{
-		Store: store, BirthDates: noBirthDates{}, Gate: portalm.RoleGate{},
-		Writer: audit.NewWriter(pgstore.New(pool)), Settings: &settings.Settings{Registry: registry, Store: pgsettings.New(pool)},
-	})
-	if err != nil {
-		return errors.New("portal service")
-	}
-	if _, err := svc.EnsureForm(ctx, a, portalfixtures.SampleForm(a.TenantID, time.Now())); err != nil {
-		return errors.New("sample form")
-	}
-	return nil
-}
-
-// noBirthDates is the BirthDates of a portal service that checks no link
-// (PortalSampleForm only puts a form): every check is refused.
-type noBirthDates struct{}
-
-func (noBirthDates) VerifyBirthDate(context.Context, string, string, time.Time) (bool, error) {
-	return false, portalm.ErrNoBirthDate
 }

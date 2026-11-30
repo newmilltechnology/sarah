@@ -55,8 +55,9 @@ var insertOnly = map[string]bool{"portal_forms": true, "portal_submissions": tru
 
 // alterOnly names the versions that change an existing table and create none
 // (8005 renames a column to its neutral name, plan v2; 8006 makes links
-// generic: subject, ref, purpose key and verifier).
-var alterOnly = map[int64]bool{8005: true, 8006: true}
+// generic: subject, ref, purpose key and verifier; 8007 drops the intake
+// tables).
+var alterOnly = map[int64]bool{8005: true, 8006: true, 8007: true}
 
 func loadMigrations(t *testing.T) []migrate.Migration {
 	t.Helper()
@@ -286,7 +287,7 @@ func TestMergesWithCoreMigrations(t *testing.T) {
 	for _, mig := range loadMigrations(t) {
 		own = append(own, mig.Version)
 	}
-	if wantOwn := []int64{minVersion, minVersion + 1, minVersion + 2, minVersion + 3, minVersion + 4, minVersion + 5}; !slices.Equal(own, wantOwn) {
+	if wantOwn := []int64{minVersion, minVersion + 1, minVersion + 2, minVersion + 3, minVersion + 4, minVersion + 5, minVersion + 6}; !slices.Equal(own, wantOwn) {
 		t.Fatalf("this module's versions = %v, want %v", own, wantOwn)
 	}
 

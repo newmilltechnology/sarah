@@ -17,11 +17,11 @@ import (
 	"newmill-platform/internal/phiguard"
 )
 
-// TestIntakeOnLinkPath runs intake end to end on the generic path,
-// /portal/l/{ref}, and shows the old path opens the same link.
-func TestIntakeOnLinkPath(t *testing.T) {
+// TestBirthCheckedLinkOnBothPaths: a link whose purpose asks for the date
+// of birth opens its page on the generic path, /portal/l/{ref}, once the
+// right date is given; the old path opens the same link.
+func TestBirthCheckedLinkOnBothPaths(t *testing.T) {
 	h := newHarness(t)
-	h.prefix = LinkPrefix
 	u, _ := h.link()
 	old := strings.Replace(u, LinkPrefix, IntakePrefix, 1)
 	c := h.browser()
@@ -36,19 +36,16 @@ func TestIntakeOnLinkPath(t *testing.T) {
 	if r.code != http.StatusSeeOther || !strings.Contains(strings.Join(r.hdr.Values("Set-Cookie"), "\n"), "Path="+LinkPrefix) {
 		t.Fatalf("birth post: %d", r.code)
 	}
-	if r := do(t, c, http.MethodGet, u, nil); r.code != 200 || !strings.Contains(r.body, "SYNTH What brings you in?") {
-		t.Fatalf("form page: %d", r.code)
+	if r := do(t, c, http.MethodGet, u, nil); r.code != 200 || !strings.Contains(r.body, "SYNTH page") {
+		t.Fatalf("purpose page: %d", r.code)
 	}
-	if r := do(t, c, http.MethodPost, u, answersForm(csrf)); r.code != 200 || !strings.Contains(r.body, "Thank you") {
-		t.Fatalf("submit: %d", r.code)
-	}
-	if subs, _ := h.store.SubmissionsForClient(context.Background(), h.tenant, h.client); len(subs) != 1 {
-		t.Fatal("submission not stored")
-	}
-	for _, p := range []string{u, old} {
-		if r := do(t, c, http.MethodGet, p, nil); r.code != http.StatusNotFound {
-			t.Fatalf("used link: %d", r.code)
-		}
+	// A wrong date looks like any refusal.
+	c2 := h.browser()
+	u2, _ := h.link()
+	do(t, c2, http.MethodGet, u2, nil)
+	csrf2 := csrfOf(t, c2, u2)
+	if r := do(t, c2, http.MethodPost, u2, url.Values{"csrf": {csrf2}, "step": {"birth"}, "birth_date": {"1988-07-04"}}); r.code == http.StatusSeeOther {
+		t.Fatal("a wrong date of birth opened the link")
 	}
 }
 

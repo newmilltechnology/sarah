@@ -2,23 +2,18 @@
 // from home, through single-use links and booking requests, never through
 // accounts.
 //
-// It holds four things, each with a memory store here and a PostgreSQL store
-// in portalpg. Links and booking requests are the neutral base; forms and
-// submissions are intake: plan v2 moves them to the clinical layer, so their
-// clinic wording is left as is and marked "Clinical layer (plan v2)".
+// It holds two things, each with a memory store here and a PostgreSQL store
+// in portalpg; both are the neutral base. Intake moved to the forms module
+// (plan v2): a clinic sends an intake form as a forms.sign link, and the
+// portal's own forms and submissions are gone (migration 8007).
 //
 //   - Links: a single-use link for one subject and one registered purpose
-//     ("<module>.<name>", see Purposes; the portal registers portal.intake
-//     itself for now). The token is 32 bytes from crypto/rand, base64url
+//     ("<module>.<name>", see Purposes; modules register theirs, such as
+//     forms.sign). The token is 32 bytes from crypto/rand, base64url
 //     without padding, handed to the caller once; only its SHA-256 hash is
 //     stored. A link expires, is used once (Complete, all or nothing), locks
 //     after a number of wrong birth-date answers when its verifier asks for
 //     one, and can be revoked.
-//   - Forms: a clinic's intake form definitions, by name and version, with
-//     ordered fields; Validate checks a submission's answers against one.
-//   - Submissions: a client's answers to a form, sealed with the field key
-//     (internal/fieldcrypt) as one blob. Submitting uses the link; one
-//     submission per link.
 //   - Booking requests: a requester's ask for a slot, name and contact sealed;
 //     staff confirm or decline. Nothing is booked here.
 //
@@ -40,11 +35,6 @@ import (
 	"newmill-platform/internal/phiguard"
 )
 
-// PurposeIntake is the intake purpose's registered key: a client fills in
-// an intake form. The portal registers it itself for now; the clinical layer
-// takes it later (plan v2).
-const PurposeIntake = "portal.intake"
-
 // Link verifiers: what a person proves before a link's pages open. A link
 // copies its purpose's verifier when it is made.
 const (
@@ -55,6 +45,10 @@ const (
 	// subject, honouring portal.birthdate_check; wrong tries lock the link.
 	VerifyBirthDate = "birth_date"
 )
+
+// DateLayout is the form of a date the link pages read (the date of
+// birth).
+const DateLayout = "2006-01-02"
 
 // ValidVerify reports a known verifier.
 func ValidVerify(v string) bool { return v == VerifyNone || v == VerifyBirthDate }
@@ -102,8 +96,8 @@ var (
 
 // Link is one single-use link for one subject and one registered purpose.
 // TokenHash is the SHA-256 of the token's 32 random bytes; the token itself
-// is never stored. SubjectID is who the link is for (for intake, the
-// client); RefID is what it is about, a uuid or "" (for intake, the form);
+// is never stored. SubjectID is who the link is for (a customer, for
+// forms.sign); RefID is what it is about, a uuid or "" (the response);
 // Verify is the purpose's verifier, copied when the link is made.
 type Link struct {
 	ID           string

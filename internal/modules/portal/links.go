@@ -3,7 +3,6 @@ package portal
 import (
 	"context"
 	"errors"
-	"net/http"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -11,80 +10,18 @@ import (
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/ids"
-	"newmill-platform/internal/modules/portal/portalweb"
-	"newmill-platform/internal/phiguard"
 )
 
-// intakeBase is the intake purpose without its pages: what making,
-// listing and revoking an intake link need.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-func (s *Service) intakeBase() Purpose {
-	return Purpose{
-		Key: PurposeIntake, Label: "Intake form", Verify: VerifyBirthDate, Shows: phiguard.P2,
-		MaxLifetime: MaxLinkLifetime, Authorize: s.authorizeIntake, CheckRef: s.checkIntakeRef,
-	}
-}
-
-// IntakePurpose is the intake purpose, portal.intake, with serve as its
-// pages and policy as what they may do: a client confirms their date of
-// birth (portal.birthdate_check) and fills in the clinic's form the link
-// names. It shows P2. Its Authorize is the staff gate's OpMakeLink rule
-// (admin and front desk, the client visible to them); its CheckRef wants the
-// link's ref to be a form of the staff member's clinic.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-func (s *Service) IntakePurpose(serve func(http.ResponseWriter, *http.Request, Opened), policy portalweb.Policy) Purpose {
-	p := s.intakeBase()
-	p.Serve, p.Policy = serve, policy
-	return p
-}
-
-// authorizeIntake is intake's Authorize: the gate's OpMakeLink rule for the
-// client. No gate refuses.
-func (s *Service) authorizeIntake(ctx context.Context, a authz.Actor, subjectID, _ string) error {
-	if s.gate == nil {
-		return ErrForbidden
-	}
-	ok, err := s.gate.Allow(ctx, a, OpMakeLink, subjectID)
-	switch {
-	case err != nil:
-		return ErrInternal
-	case !ok:
-		return ErrForbidden
-	}
-	return nil
-}
-
-// checkIntakeRef is intake's CheckRef: the ref is a form of the actor's
-// clinic. The form is read within the tenant, never through a foreign key.
-func (s *Service) checkIntakeRef(ctx context.Context, a authz.Actor, subjectID, refID string) error {
-	if !ids.IsUUID(subjectID) || !ids.IsUUID(refID) {
-		return ErrBadRequest
-	}
-	_, err := s.store.FormByID(ctx, a.TenantID, refID)
-	switch {
-	case err == nil:
-		return nil
-	case errors.Is(err, ErrNotFound), errors.Is(err, ErrInvalid):
-		return ErrBadRequest
-	default:
-		return ErrInternal
-	}
-}
-
-// purposeFor is the purpose of links with key: the registered one, or
-// intake when no registry is given.
+// purposeFor is the purpose of links with key: the registered one.
 func (s *Service) purposeFor(key string) (Purpose, bool) {
 	if p, ok := s.purposes.Lookup(key); ok {
 		return p, true
-	}
-	if key == PurposeIntake && s.purposes == nil {
-		return s.intakeBase(), true
 	}
 	return Purpose{}, false
 }
 
 // linkObject is the audit object type of an event about link l: its
-// purpose key (portal.intake, ...), so the chain says what kind of link
+// purpose key (forms.sign, ...), so the chain says what kind of link
 // was touched. A link whose purpose is not a valid key keeps ObjectLink.
 // Events before a link is known (an unknown token, a refused make) carry
 // ObjectLink too.
@@ -124,14 +61,6 @@ func (s *Service) authorizeLink(ctx context.Context, a authz.Actor, p Purpose, s
 	default:
 		return deny(OutcomeError, ErrInternal)
 	}
-}
-
-// MakeLink makes a single-use intake link for clientID to the clinic's form
-// formID and returns its token, once, with the link: MakeLinkFor with the
-// intake purpose. A form the clinic does not have is ErrBadRequest.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-func (s *Service) MakeLink(ctx context.Context, a authz.Actor, clientID, formID string, lifetime time.Duration) (string, Link, error) {
-	return s.MakeLinkFor(ctx, a, s.intakeBase(), clientID, formID, lifetime)
 }
 
 // MakeLinkFor makes a single-use link of purpose p for subjectID about
@@ -248,7 +177,6 @@ func (s *Service) Check(ctx context.Context, tenantID, token string) (Link, erro
 // CheckBirthDate checks token as Check does, then the date of birth the
 // client gave against the one on file, by year, month and day, as
 // VerifyBirthDate does.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
 func (s *Service) CheckBirthDate(ctx context.Context, tenantID, token string, birthDate time.Time) (Link, error) {
 	return s.checkBirthDate(ctx, tenantID, token, birthDate, s.clock())
 }
@@ -370,74 +298,6 @@ func (s *Service) Complete(ctx context.Context, l Link, write func(tx pgx.Tx) er
 	}
 }
 
-// Submit checks token and the date of birth as CheckBirthDate does, then
-// submits answers on the link as SubmitOn does, completing the link.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-func (s *Service) Submit(ctx context.Context, tenantID, token string, birthDate time.Time, answers Answers) (Submission, error) {
-	l, err := s.checkBirthDate(ctx, tenantID, token, birthDate, s.clock())
-	if err != nil {
-		return Submission{}, err
-	}
-	return s.SubmitOn(ctx, l, answers, func(ctx context.Context, write func(tx pgx.Tx) error) error {
-		return s.Complete(ctx, l, write)
-	})
-}
-
-// SubmitOn checks answers against the form of intake link l, then stores
-// them sealed through complete (an Opened's Complete), which uses the link
-// in the same transaction: one submission per link. The submission is
-// audited before the transaction commits; nothing is stored if that record
-// cannot be written. Answers that fail the form are ErrBadRequest; call
-// Form.Validate first to learn which field. A link that is not an intake
-// link, or no longer open, is ErrLinkRefused.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-func (s *Service) SubmitOn(ctx context.Context, l Link, answers Answers, complete func(ctx context.Context, write func(tx pgx.Tx) error) error) (Submission, error) {
-	tenantID := l.TenantID
-	subID, err := ids.NewUUID()
-	if err != nil {
-		return Submission{}, ErrInternal
-	}
-	deny := func(outcome string, ret error) (Submission, error) {
-		_ = s.record(ctx, event(tenantID, "", AuditSubmissionStored, ObjectSubmission, subID, outcome))
-		return Submission{}, ret
-	}
-	if l.Purpose != PurposeIntake || complete == nil {
-		return deny(OutcomeDenied, ErrLinkRefused)
-	}
-	form, err := s.store.FormByID(ctx, tenantID, l.RefID)
-	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalid) {
-		return deny(OutcomeDenied, ErrBadRequest)
-	}
-	if err != nil {
-		return deny(OutcomeError, ErrInternal)
-	}
-	clean, err := form.Validate(answers)
-	if err != nil {
-		return deny(OutcomeDenied, ErrBadRequest)
-	}
-	sub, err := CheckSubmission(Submission{
-		ID: subID, TenantID: tenantID, LinkID: l.ID, ClientID: l.SubjectID, FormID: form.ID,
-		FormVersion: form.Version, Answers: clean, SubmittedAt: s.clock(), Synthetic: true,
-	})
-	if err != nil {
-		return deny(OutcomeDenied, ErrBadRequest)
-	}
-	err = complete(ctx, func(tx pgx.Tx) error {
-		if err := s.store.InsertSubmission(ctx, tx, sub); err != nil {
-			return err
-		}
-		return s.record(ctx, event(tenantID, "", AuditSubmissionStored, ObjectSubmission, subID, OutcomeAllowed))
-	})
-	switch {
-	case err == nil:
-		return sub, nil
-	case err == ErrLinkRefused, errors.Is(err, ErrLinkUnusable):
-		return deny(OutcomeDenied, ErrLinkRefused)
-	default:
-		return deny(OutcomeError, ErrInternal)
-	}
-}
-
 // RevokeLink revokes the clinic's link linkID. Only an actor who passes the
 // portal's baseline and the link's purpose's Authorize for its subject and
 // ref revokes it; a link whose purpose this build does not register cannot
@@ -470,18 +330,6 @@ func (s *Service) RevokeLink(ctx context.Context, a authz.Actor, linkID string) 
 		return ErrInternal
 	}
 	return nil
-}
-
-// LinkForm returns the form of an intake link that Check, CheckBirthDate or
-// Submit returned, for the page that shows it. The form is clinic
-// configuration, not PHI; reading it is not audited.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-func (s *Service) LinkForm(ctx context.Context, l Link) (Form, error) {
-	f, err := s.store.FormByID(ctx, l.TenantID, l.RefID)
-	if err != nil {
-		return Form{}, ErrInternal
-	}
-	return f, nil
 }
 
 // LinkStatus is what staff see of a link: never its token or hash.

@@ -13,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"newmill-platform/internal/allmigrations"
-	allwiring "newmill-platform/internal/assembly/all"
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/authz"
@@ -21,7 +20,6 @@ import (
 	"newmill-platform/internal/modules/customers/custfixtures"
 	"newmill-platform/internal/tenancy"
 	"newmill-platform/internal/testdb"
-	portalwiring "newmill-platform/internal/wire/portal"
 )
 
 func chicago(t *testing.T) *time.Location {
@@ -125,19 +123,15 @@ func TestSeedClinicOverPostgres(t *testing.T) {
 		tally[e.Action+"/"+e.Outcome]++
 	}
 	if tally["care_team.add/allowed"] != teamCount || tally["scheduling.appointment.book/allowed"] != 30 ||
-		tally["client_note.write/allowed"] != 3 || tally["portal_form.added/allowed"] != 1 {
+		tally["client_note.write/allowed"] != 3 {
 		t.Fatalf("chain tally = %v", tally)
 	}
-	// Seeding the form again changes nothing.
-	admin := authz.Actor{TenantID: clinicID, UserID: people[0].id, Role: authz.RoleAdmin, MFAVerified: true}
-	if err := portalwiring.PortalSampleForm(ctx, pool, key, admin, allwiring.Modules()); err != nil {
-		t.Fatalf("second sample form: %v", err)
-	}
+	// The clinical layer's sample intake is a forms template.
 	var forms int
 	if err := tenancy.WithTenant(ctx, pool, clinicID, func(ctx context.Context, tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT count(*) FROM portal_forms WHERE tenant_id = $1 AND synthetic`, clinicID).Scan(&forms)
+		return tx.QueryRow(ctx, `SELECT count(*) FROM forms_templates WHERE tenant_id = $1`, clinicID).Scan(&forms)
 	}); err != nil || forms != 1 {
-		t.Fatalf("sample forms = %d, %v", forms, err)
+		t.Fatalf("intake templates = %d, %v", forms, err)
 	}
 }
 

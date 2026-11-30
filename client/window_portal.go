@@ -4,9 +4,8 @@ package main
 
 import "net/http"
 
-// The portal module's window pages (live_portal.go): intake links, answers
-// and appointment requests. It moves into its module's own build-tagged
-// file when the builds are split (plan v2 step 7).
+// The portal module's window pages (live_portal.go): appointment
+// requests.
 func init() {
 	registerWindow(windowModule{
 		Name: "portal", Show: notPropertyBuild,

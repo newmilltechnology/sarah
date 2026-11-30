@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"newmill-platform/internal/modules/portal"
 	"newmill-platform/internal/modules/portal/portalfixtures"
 )
@@ -19,9 +21,13 @@ func TestLinkAuditObject(t *testing.T) {
 	ctx := context.Background()
 	setVal(t, e.set, e.tenant, portal.SettingLockAfterTries, "3")
 
-	// Used: the right date, then the answers.
+	// Used: the right date, then a write that works.
 	usedTok, used := e.link()
-	if _, err := e.svc.Submit(ctx, e.tenant, usedTok, e.birth, portalfixtures.SampleAnswers()); err != nil {
+	checked, err := e.svc.CheckBirthDate(ctx, e.tenant, usedTok, e.birth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.Complete(ctx, checked, func(pgx.Tx) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.svc.Check(ctx, e.tenant, usedTok); err != portal.ErrLinkRefused {
@@ -43,7 +49,7 @@ func TestLinkAuditObject(t *testing.T) {
 	if _, err := e.svc.Check(ctx, e.tenant, "SYNTH-unknown-token"); err != portal.ErrLinkRefused {
 		t.Fatalf("unknown token: %v", err)
 	}
-	if _, _, err := e.svc.MakeLink(ctx, e.staff, e.client, portalfixtures.NewID(), 0); err != portal.ErrBadRequest {
+	if _, _, err := e.svc.MakeLinkFor(ctx, e.staff, e.purpose, e.client, portalfixtures.NewID(), 0); err != portal.ErrBadRequest {
 		t.Fatalf("bad ref: %v", err)
 	}
 	if _, err := e.svc.Links(ctx, e.staff, e.client); err != nil {
@@ -59,7 +65,7 @@ func TestLinkAuditObject(t *testing.T) {
 		}
 		switch {
 		case known[ev.ObjectID]:
-			if ev.ObjectType != portal.PurposeIntake {
+			if ev.ObjectType != portalfixtures.SynthPurpose {
 				t.Errorf("%s %s on a known link: object type %q", ev.Action, ev.Outcome, ev.ObjectType)
 			}
 			seen[ev.Action]++

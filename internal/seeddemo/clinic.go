@@ -11,16 +11,25 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	clinicassembly "newmill-platform/internal/assembly/clinic"
+	"newmill-platform/internal/audit"
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/ids"
+	"newmill-platform/internal/module"
+	"newmill-platform/internal/modules/clinical/clinicallayer"
 	"newmill-platform/internal/modules/clinical/notes"
 	"newmill-platform/internal/modules/customers"
 	"newmill-platform/internal/modules/customers/custapi"
 	"newmill-platform/internal/modules/customers/custfixtures"
+	"newmill-platform/internal/modules/forms/formsvc"
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
+	"newmill-platform/internal/server"
+	"newmill-platform/internal/settings"
+	"newmill-platform/internal/settings/pgsettings"
 	"newmill-platform/internal/wire/clinicwire"
-	portalwiring "newmill-platform/internal/wire/portal"
+	documentswire "newmill-platform/internal/wire/documents"
+	formswire "newmill-platform/internal/wire/forms"
+	"newmill-platform/internal/wire/wireutil"
 )
 
 // The synthetic clinic: the clinic build's seed.
@@ -148,8 +157,8 @@ func seedClinic(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, loc *t
 		}
 	}
 
-	if err := portalwiring.PortalSampleForm(ctx, pool, fieldKey, adminActor, clinicassembly.Modules()); err != nil {
-		return "", nil, errors.New("portal sample form")
+	if err := intakeTemplate(ctx, pool, fieldKey, relay, adminActor); err != nil {
+		return "", nil, errors.New("intake template: " + err.Error())
 	}
 
 	// The chain must verify after all of it.
@@ -177,4 +186,43 @@ func ClinicWith(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, loc *t
 		return "", "", err
 	}
 	return id, credentialsText("clinic", id, people), nil
+}
+
+// intakeTemplate puts the clinical layer's sample intake template in the
+// clinic as a published forms template, through the forms module's own
+// wiring, so it is audited as staff making it would be. Intake moved out
+// of the portal (plan v2): a clinic sends it as a forms.sign link.
+func intakeTemplate(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, relay *audit.Relay, admin authz.Actor) error {
+	registry := settings.NewRegistry()
+	if err := registry.Register(settings.CoreDefs()...); err != nil {
+		return errors.New("core settings")
+	}
+	for _, defs := range module.Settings(clinicassembly.Modules()) {
+		if err := registry.Register(defs...); err != nil {
+			return errors.New("module settings")
+		}
+	}
+	deps := server.Deps{Relay: relay}
+	c := &module.Context{Pool: pool, FieldKey: fieldKey, Deps: &deps,
+		Settings: &settings.Settings{Registry: registry, Store: pgsettings.New(pool)}}
+	for _, m := range []module.Module{documentswire.Module(), formswire.Module()} {
+		if err := m.Data(c); err != nil {
+			return errors.New("forms services")
+		}
+	}
+	svc, ok := module.Get[*formsvc.Service](c, wireutil.ServiceForms)
+	if !ok {
+		return errors.New("no forms service")
+	}
+	t, err := svc.CreateTemplate(ctx, admin, clinicallayer.IntakeTemplateName)
+	if err != nil {
+		return errors.New("create")
+	}
+	if _, err := svc.SaveDraft(ctx, admin, t.ID, clinicallayer.IntakeDefinition()); err != nil {
+		return errors.New("draft")
+	}
+	if _, err := svc.Publish(ctx, admin, t.ID); err != nil {
+		return errors.New("publish")
+	}
+	return nil
 }

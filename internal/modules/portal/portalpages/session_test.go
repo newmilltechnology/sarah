@@ -21,16 +21,13 @@ func (h *harness) verified(t *testing.T, c *http.Client, u string) string {
 	return csrf
 }
 
-// refusedSubmit posts the answers to u with c and wants the date-of-birth
-// page back, no submission stored and the link of tok still open.
+// refusedSubmit posts to u with c and wants the date-of-birth
+// page back and the link of tok still open.
 func (h *harness) refusedSubmit(t *testing.T, c *http.Client, u, csrf, tok, what string) {
 	t.Helper()
-	r := do(t, c, http.MethodPost, u, answersForm(csrf))
-	if r.code != 200 || !strings.Contains(r.body, "Date of birth") || strings.Contains(r.body, "Thank you") {
+	r := do(t, c, http.MethodPost, u, url.Values{"csrf": {csrf}, "step": {"submit"}})
+	if r.code != 200 || !strings.Contains(r.body, "Date of birth") || strings.Contains(r.body, "SYNTH page") {
 		t.Fatalf("%s: %d", what, r.code)
-	}
-	if subs, _ := h.store.SubmissionsForClient(context.Background(), h.tenant, h.client); len(subs) != 0 {
-		t.Fatalf("%s: a submission was stored", what)
 	}
 	if _, err := h.svc.Check(context.Background(), h.tenant, tok); err != nil {
 		t.Fatalf("%s: the link was used: %v", what, err)
@@ -38,8 +35,8 @@ func (h *harness) refusedSubmit(t *testing.T, c *http.Client, u, csrf, tok, what
 }
 
 // TestSubmitOnExpiredSession: a session past its 30 minutes no longer
-// opens the form: a submit on it gets the date-of-birth page, stores
-// nothing and leaves the link open, on /portal/l/ and on the /portal/intake/
+// opens the purpose's page: a post on it gets the date-of-birth page,
+// and leaves the link open, on /portal/l/ and on the /portal/intake/
 // alias alike.
 func TestSubmitOnExpiredSession(t *testing.T) {
 	for _, prefix := range []string{LinkPrefix, IntakePrefix} {
@@ -51,7 +48,7 @@ func TestSubmitOnExpiredSession(t *testing.T) {
 			csrf := h.verified(t, c, u)
 			// Just inside the 30 minutes the form still opens.
 			h.skew.Store(int64(sessionMaxAge - time.Second))
-			if r := do(t, c, http.MethodGet, u, nil); r.code != 200 || !strings.Contains(r.body, "SYNTH What brings you in?") {
+			if r := do(t, c, http.MethodGet, u, nil); r.code != 200 || !strings.Contains(r.body, "SYNTH page") {
 				t.Fatalf("form inside 30 minutes: %d", r.code)
 			}
 			h.skew.Store(int64(sessionMaxAge + time.Minute))

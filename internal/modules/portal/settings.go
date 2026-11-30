@@ -32,17 +32,15 @@ func Settings() []settings.Def {
 			Label: "Customers can ask for appointments",
 			Help:  "Shows open slots on the portal so a customer can ask for one. A request never books by itself: staff confirm or decline every request.",
 		},
-		// Clinical layer (plan v2): the date-of-birth check and the intake
-		// link settings below move there with the intake forms.
 		{
 			Key: SettingBirthDateCheck, Kind: settings.Bool, Default: "true",
 			Label: "Ask for date of birth before a form opens",
-			Help:  "The client must enter the date of birth on file before an intake link opens. Wrong tries count toward locking the link.",
+			Help:  "The client must enter the date of birth on file before a link opens. Wrong tries count toward locking the link.",
 		},
 		{
 			Key: SettingLinkLifetimeDays, Kind: settings.Int, Min: 1, Max: 30, Default: "7",
 			Label: "Days a link stays open",
-			Help:  "How many days a new intake link works before it expires, from 1 to 30.",
+			Help:  "How many days a new link works before it expires, from 1 to 30.",
 		},
 		{
 			Key: SettingLockAfterTries, Kind: settings.Int, Min: 3, Max: 10, Default: "5",
@@ -62,7 +60,7 @@ func settingInt(ctx context.Context, s *settings.Settings, tenantID, key string)
 }
 
 // linkLifetime is the clinic's link lifetime, portal.link_lifetime_days.
-// Clinical layer (plan v2), with the intake links.
+
 func (s *Service) linkLifetime(ctx context.Context, tenantID string) (time.Duration, error) {
 	days, err := settingInt(ctx, s.settings, tenantID, SettingLinkLifetimeDays)
 	if err != nil {
@@ -100,7 +98,7 @@ func (s *Service) SelfBookingEnabled(ctx context.Context, tenantID string) bool 
 
 // BirthDateCheckOn reports whether the clinic asks for the date of birth
 // before a form opens, portal.birthdate_check. A setting that cannot be read
-// is on. Clinical layer (plan v2), with the intake forms.
+// is on.
 func (s *Service) BirthDateCheckOn(ctx context.Context, tenantID string) bool {
 	on, err := s.settings.Bool(ctx, tenantID, SettingBirthDateCheck)
 	return err != nil || on

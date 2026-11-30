@@ -11,7 +11,6 @@ import (
 // so this package never reaches into the Client Record module. Both answer
 // false, not an error, for a client that does not exist or that the actor
 // may not see.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
 type ClientAccess interface {
 	// ClientVisible reports whether the client exists in the actor's clinic
 	// and the actor may see it.
@@ -25,13 +24,7 @@ type ClientAccess interface {
 // disabled, has not passed MFA or lacks ids.
 //
 //	make link, revoke link       admin, front desk (client visible)
-//	list submissions (status)    admin, front desk (client visible); clinician on the care team
-//	read submission (answers)    admin (client visible); clinician on the care team
-//	list forms                   admin, front desk, clinician
-//	add form                     admin
 //	list, decide booking requests admin, front desk
-//
-// Clinical layer (plan v2): intake, moves there; wording left as is.
 type RoleGate struct {
 	Clients ClientAccess
 }
@@ -55,14 +48,10 @@ func roles(rs ...authz.Role) map[authz.Role]bool {
 }
 
 var rules = map[StaffOp]rule{
-	OpMakeLink:        {roles: roles(authz.RoleAdmin, authz.RoleFrontDesk), visible: true},
-	OpRevokeLink:      {roles: roles(authz.RoleAdmin, authz.RoleFrontDesk), visible: true},
-	OpListSubmissions: {roles: roles(authz.RoleAdmin, authz.RoleFrontDesk), visible: true, careTeam: true},
-	OpReadSubmission:  {roles: roles(authz.RoleAdmin), visible: true, careTeam: true},
-	OpListForms:       {roles: roles(authz.RoleAdmin, authz.RoleFrontDesk, authz.RoleClinician)},
-	OpAddForm:         {roles: roles(authz.RoleAdmin)},
-	OpListBookings:    {roles: roles(authz.RoleAdmin, authz.RoleFrontDesk)},
-	OpDecideBooking:   {roles: roles(authz.RoleAdmin, authz.RoleFrontDesk)},
+	OpMakeLink:      {roles: roles(authz.RoleAdmin, authz.RoleFrontDesk), visible: true},
+	OpRevokeLink:    {roles: roles(authz.RoleAdmin, authz.RoleFrontDesk), visible: true},
+	OpListBookings:  {roles: roles(authz.RoleAdmin, authz.RoleFrontDesk)},
+	OpDecideBooking: {roles: roles(authz.RoleAdmin, authz.RoleFrontDesk)},
 }
 
 // Allow implements StaffGate.

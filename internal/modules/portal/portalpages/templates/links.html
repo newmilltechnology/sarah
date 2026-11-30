@@ -1,0 +1,30 @@
+{{/* The link pages' shared screens: the date-of-birth check and the refusals. */}}
+{{define "birth"}}
+<h1>Confirm it's you</h1>
+<p>Your clinic sent you this link to fill in a form before your visit. To open it, enter your date of birth.</p>
+{{if .Failed}}<p class="notice error" role="alert">We couldn't open the form with that date. Check it and try again. If it still doesn't open, ask your clinic for a new link.</p>{{end}}
+<form method="post" autocomplete="off">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="step" value="birth">
+<div class="field">
+<label for="birth_date">Date of birth</label>
+<input type="date" id="birth_date" name="birth_date" required>
+</div>
+<button type="submit">Continue</button>
+</form>
+{{end}}
+
+{{define "cantuse"}}
+<h1>This link isn't available</h1>
+<p>It may have been used already, expired or been closed. Ask your clinic for a new link.</p>
+{{end}}
+
+{{define "expired"}}
+<h1>This page expired</h1>
+<p>Go back, reload the page and try again.</p>
+{{end}}
+
+{{define "problem"}}
+<h1>Something went wrong</h1>
+<p>Please try again in a moment. If it keeps happening, contact your clinic.</p>
+{{end}}

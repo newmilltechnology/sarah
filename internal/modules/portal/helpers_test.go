@@ -50,8 +50,8 @@ func (g *gate) Allow(_ context.Context, a authz.Actor, op portal.StaffOp, _ stri
 
 func allowAll() *gate {
 	return &gate{allow: map[portal.StaffOp]bool{
-		portal.OpMakeLink: true, portal.OpRevokeLink: true, portal.OpReadSubmission: true,
-		portal.OpListSubmissions: true, portal.OpDecideBooking: true, portal.OpListBookings: true,
+		portal.OpMakeLink: true, portal.OpRevokeLink: true,
+		portal.OpDecideBooking: true, portal.OpListBookings: true,
 	}}
 }
 
@@ -68,8 +68,8 @@ type env struct {
 	client  string
 	staff   authz.Actor
 	birth   time.Time
-	form    portal.Form
-	otherFm portal.Form
+	ref     string // a ref the synthetic purpose accepts in the clinic
+	purpose portal.Purpose
 }
 
 func fieldKey(t *testing.T) []byte {
@@ -101,7 +101,6 @@ func setVal(t *testing.T, s *settings.Settings, tenant, key, v string) {
 // clinic and for the other clinic.
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	ctx := context.Background()
 	e := &env{
 		t: t, clock: &clock{now: time.Date(2026, 11, 20, 15, 0, 0, 0, time.UTC)}, gate: allowAll(),
 		tenant: portalfixtures.NewID(), other: portalfixtures.NewID(), client: portalfixtures.NewID(),
@@ -117,19 +116,31 @@ func newEnv(t *testing.T) *env {
 	e.set = newSettings(t)
 	setVal(t, e.set, e.tenant, portal.SettingEnabled, "true")
 	setVal(t, e.set, e.other, portal.SettingEnabled, "true")
+	e.ref = portalfixtures.NewID()
+	purposes := portal.NewPurposes()
+	e.purpose = portalfixtures.SynthPurposeDef(func(ctx context.Context, a authz.Actor, subjectID, _ string) error {
+		ok, err := e.gate.Allow(ctx, a, portal.OpMakeLink, subjectID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return portal.ErrForbidden
+		}
+		return nil
+	}, func(_ context.Context, a authz.Actor, _, refID string) error {
+		if a.TenantID != e.tenant || refID != e.ref {
+			return portal.ErrBadRequest
+		}
+		return nil
+	})
+	if err := purposes.Register(e.purpose); err != nil {
+		t.Fatal(err)
+	}
 	e.svc, err = portal.NewService(portal.Config{
 		Store: store, BirthDates: portalfixtures.BirthDates{e.client: e.birth}, Gate: e.gate,
-		Writer: audit.NewWriter(e.chain), Clock: e.clock.Now, Settings: e.set,
+		Writer: audit.NewWriter(e.chain), Clock: e.clock.Now, Settings: e.set, Purposes: purposes,
 	})
 	if err != nil {
-		t.Fatal(err)
-	}
-	e.form = portalfixtures.SampleForm(e.tenant, e.clock.Now())
-	if err := store.InsertForm(ctx, e.form); err != nil {
-		t.Fatal(err)
-	}
-	e.otherFm = portalfixtures.SampleForm(e.other, e.clock.Now())
-	if err := store.InsertForm(ctx, e.otherFm); err != nil {
 		t.Fatal(err)
 	}
 	return e
@@ -138,7 +149,7 @@ func newEnv(t *testing.T) *env {
 // link makes a link through the service.
 func (e *env) link() (string, portal.Link) {
 	e.t.Helper()
-	tok, l, err := e.svc.MakeLink(context.Background(), e.staff, e.client, e.form.ID, 0)
+	tok, l, err := e.svc.MakeLinkFor(context.Background(), e.staff, e.purpose, e.client, e.ref, 0)
 	if err != nil {
 		e.t.Fatalf("MakeLink: %v", err)
 	}

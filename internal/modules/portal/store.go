@@ -43,41 +43,6 @@ type LinkStore interface {
 	RevokeLink(ctx context.Context, tenantID, id string, now time.Time) error
 }
 
-// FormStore keeps form definitions. A saved form never changes.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-type FormStore interface {
-	// InsertForm saves a form that passes CheckForm. A second form with the
-	// same clinic, name and version, or the same id, is ErrDuplicate.
-	InsertForm(ctx context.Context, f Form) error
-	// FormByID returns the clinic's form with that id.
-	FormByID(ctx context.Context, tenantID, id string) (Form, error)
-	// Forms returns every form of the clinic, by name then version.
-	Forms(ctx context.Context, tenantID string) ([]Form, error)
-}
-
-// SubmissionStore keeps submissions, sealed.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-type SubmissionStore interface {
-	// Submit uses the submission's link at SubmittedAt and saves the
-	// submission, all or nothing: CompleteLink with InsertSubmission. The
-	// link must be the clinic's, for the submission's client, form and
-	// intake, and usable (else ErrLinkUnusable); the form must be the
-	// clinic's at the submission's version (else ErrNotFound). One
-	// submission per link.
-	Submit(ctx context.Context, s Submission) error
-	// InsertSubmission saves the submission on tx, the transaction of a
-	// CompleteLink for its link (nil over the memory store). The link must
-	// be the clinic's, for the submission's client and form and for intake
-	// (else ErrLinkUnusable); the form must be the clinic's at the
-	// submission's version (else ErrNotFound). One submission per link.
-	InsertSubmission(ctx context.Context, tx pgx.Tx, s Submission) error
-	// SubmissionByID returns the clinic's submission with its answers opened.
-	SubmissionByID(ctx context.Context, tenantID, id string) (Submission, error)
-	// SubmissionsForClient returns the client's submissions, oldest first,
-	// answers opened.
-	SubmissionsForClient(ctx context.Context, tenantID, clientID string) ([]Submission, error)
-}
-
 // BookingStore keeps booking requests, the requester sealed.
 type BookingStore interface {
 	// InsertBookingRequest saves a request that passes CheckBookingRequest.
@@ -98,8 +63,6 @@ type BookingStore interface {
 // concurrent use.
 type Store interface {
 	LinkStore
-	FormStore
-	SubmissionStore
 	BookingStore
 }
 

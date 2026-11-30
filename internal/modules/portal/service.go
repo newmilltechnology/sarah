@@ -3,7 +3,6 @@ package portal
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"newmill-platform/internal/audit"
@@ -21,18 +20,12 @@ const (
 	AuditLinkUsed         = "portal_link.used"
 	AuditLinkRevoked      = "portal_link.revoked"
 	AuditLinkList         = "portal_link.list"
-	AuditSubmissionStored = "portal_submission.stored"
-	AuditSubmissionRead   = "portal_submission.read"
 	AuditBookingRequested = "portal_booking_request.made"
 	AuditBookingDecided   = "portal_booking_request.decided"
-	AuditSubmissionList   = "portal_submission.list"
 	AuditBookingList      = "portal_booking_request.list"
-	AuditFormAdded        = "portal_form.added"
-	ObjectForm            = "portal_form"
 
-	ObjectLink       = "portal_link"
-	ObjectSubmission = "portal_submission"
-	ObjectBooking    = "portal_booking_request"
+	ObjectLink    = "portal_link"
+	ObjectBooking = "portal_booking_request"
 
 	OutcomeAllowed  = "allowed"
 	OutcomeDenied   = "denied"
@@ -46,7 +39,6 @@ const (
 // by year, month and day, so this package never reaches into the customers
 // module and never sees the date on file. A client with no date on file (or
 // none at all) is ErrNoBirthDate.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
 type BirthDates interface {
 	VerifyBirthDate(ctx context.Context, tenantID, clientID string, birthDate time.Time) (bool, error)
 }
@@ -60,20 +52,12 @@ type StaffOp string
 
 // The staff operations the gate is asked about.
 const (
-	OpMakeLink       StaffOp = "portal.make_link"
-	OpRevokeLink     StaffOp = "portal.revoke_link"
-	OpReadSubmission StaffOp = "portal.read_submission"
-	OpDecideBooking  StaffOp = "portal.decide_booking"
-	// OpListSubmissions lists a client's submissions by status only: ids
-	// and times, never answers.
-	OpListSubmissions StaffOp = "portal.list_submissions"
+	OpMakeLink      StaffOp = "portal.make_link"
+	OpRevokeLink    StaffOp = "portal.revoke_link"
+	OpDecideBooking StaffOp = "portal.decide_booking"
 	// OpListBookings lists the business's booking requests, requester
 	// included.
 	OpListBookings StaffOp = "portal.list_bookings"
-	// OpListForms lists the clinic's forms, to pick one for a link.
-	OpListForms StaffOp = "portal.list_forms"
-	// OpAddForm adds a form version to the clinic.
-	OpAddForm StaffOp = "portal.add_form"
 )
 
 // StaffGate decides whether a staff actor may do op for a client (empty for
@@ -99,7 +83,7 @@ type Config struct {
 	// confirmation.
 	Booker Booker
 	// Purposes is the build's link purposes, for revoking a link by its
-	// purpose; nil knows intake only.
+	// purpose; nil knows none.
 	Purposes *Purposes
 }
 
@@ -173,32 +157,6 @@ func (s *Service) gateStaff(ctx context.Context, a authz.Actor, op StaffOp, clie
 		return ErrForbidden
 	}
 	return nil
-}
-
-// Submission returns the clinic's submission id, answers opened, to an actor
-// the gate allows for its client. Every read is audited; a read that cannot
-// be audited returns nothing.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-func (s *Service) Submission(ctx context.Context, a authz.Actor, id string) (Submission, error) {
-	if !ids.IsUUID(a.TenantID) {
-		return Submission{}, ErrForbidden
-	}
-	sub, err := s.store.SubmissionByID(ctx, a.TenantID, id)
-	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalid) {
-		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditSubmissionRead, ObjectSubmission, "", OutcomeNotFound))
-		return Submission{}, ErrMissing
-	}
-	if err != nil {
-		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditSubmissionRead, ObjectSubmission, "", OutcomeError))
-		return Submission{}, ErrInternal
-	}
-	if err := s.gateStaff(ctx, a, OpReadSubmission, sub.ClientID, AuditSubmissionRead, ObjectSubmission, sub.ID); err != nil {
-		return Submission{}, err
-	}
-	if err := s.record(ctx, event(a.TenantID, a.UserID, AuditSubmissionRead, ObjectSubmission, sub.ID, OutcomeAllowed)); err != nil {
-		return Submission{}, err
-	}
-	return sub, nil
 }
 
 // RequestBooking saves a requester's ask for a slot with one of the business's
@@ -347,47 +305,6 @@ func (s *Service) ConfirmBooking(ctx context.Context, a authz.Actor, id, custome
 	return b, nil
 }
 
-// SubmissionStatus is what staff who may not read answers see of a
-// submission: that it came in, and when.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-type SubmissionStatus struct {
-	ID          string
-	ClientID    string
-	FormID      string
-	FormVersion int
-	SubmittedAt time.Time
-}
-
-// SubmissionStatuses lists the clinic's submissions for clientID, oldest
-// first, without answers, to an actor the gate allows OpListSubmissions for
-// that client. The list is audited.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-func (s *Service) SubmissionStatuses(ctx context.Context, a authz.Actor, clientID string) ([]SubmissionStatus, error) {
-	if !ids.IsUUID(a.TenantID) {
-		return nil, ErrForbidden
-	}
-	if !ids.IsUUID(clientID) {
-		return nil, ErrBadRequest
-	}
-	if err := s.gateStaff(ctx, a, OpListSubmissions, clientID, AuditSubmissionList, ObjectSubmission, ""); err != nil {
-		return nil, err
-	}
-	subs, err := s.store.SubmissionsForClient(ctx, a.TenantID, clientID)
-	if err != nil {
-		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditSubmissionList, ObjectSubmission, "", OutcomeError))
-		return nil, ErrInternal
-	}
-	if err := s.record(ctx, event(a.TenantID, a.UserID, AuditSubmissionList, ObjectSubmission, "", OutcomeAllowed)); err != nil {
-		return nil, err
-	}
-	out := make([]SubmissionStatus, 0, len(subs))
-	for _, sub := range subs {
-		out = append(out, SubmissionStatus{ID: sub.ID, ClientID: sub.ClientID, FormID: sub.FormID,
-			FormVersion: sub.FormVersion, SubmittedAt: sub.SubmittedAt})
-	}
-	return out, nil
-}
-
 // BookingRequests lists the business's booking requests with status (empty
 // for all), oldest first, requester included, to an actor the gate allows
 // OpListBookings. The list is audited.
@@ -410,76 +327,4 @@ func (s *Service) BookingRequests(ctx context.Context, a authz.Actor, status str
 		return nil, err
 	}
 	return list, nil
-}
-
-// Forms lists the clinic's forms, by name then version, to an actor the
-// gate allows OpListForms.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-func (s *Service) Forms(ctx context.Context, a authz.Actor) ([]Form, error) {
-	if !ids.IsUUID(a.TenantID) {
-		return nil, ErrForbidden
-	}
-	ok, err := s.allowed(ctx, a, OpListForms, "")
-	if err != nil {
-		return nil, ErrInternal
-	}
-	if !ok {
-		return nil, ErrForbidden
-	}
-	forms, err := s.store.Forms(ctx, a.TenantID)
-	if err != nil {
-		return nil, ErrInternal
-	}
-	return forms, nil
-}
-
-// AddForm saves a new form version for the actor's clinic, by an actor the
-// gate allows OpAddForm. ID, TenantID, CreatedAt and Synthetic are set here.
-// A form that fails CheckForm, or repeats a name and version, is
-// ErrBadRequest.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-func (s *Service) AddForm(ctx context.Context, a authz.Actor, f Form) (Form, error) {
-	id, err := ids.NewUUID()
-	if err != nil {
-		return Form{}, ErrInternal
-	}
-	if err := s.gateStaff(ctx, a, OpAddForm, "", AuditFormAdded, ObjectForm, id); err != nil {
-		return Form{}, err
-	}
-	f.ID, f.TenantID, f.CreatedAt, f.Synthetic = id, a.TenantID, s.clock(), true
-	f, err = CheckForm(f)
-	if err != nil {
-		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditFormAdded, ObjectForm, id, OutcomeDenied))
-		return Form{}, ErrBadRequest
-	}
-	if err := s.record(ctx, event(a.TenantID, a.UserID, AuditFormAdded, ObjectForm, id, OutcomeAllowed)); err != nil {
-		return Form{}, err
-	}
-	if err := s.store.InsertForm(ctx, f); err != nil {
-		outcome, ret := OutcomeError, error(ErrInternal)
-		if errors.Is(err, ErrDuplicate) {
-			outcome, ret = OutcomeDenied, ErrBadRequest
-		}
-		_ = s.record(ctx, event(a.TenantID, a.UserID, AuditFormAdded, ObjectForm, id, outcome))
-		return Form{}, ret
-	}
-	return f, nil
-}
-
-// EnsureForm adds f to the actor's clinic unless the clinic already has a
-// form with its name and version, which it then returns unchanged. It is
-// AddForm made safe to repeat, for seeding.
-// Clinical layer (plan v2): intake, moves there; wording left as is.
-func (s *Service) EnsureForm(ctx context.Context, a authz.Actor, f Form) (Form, error) {
-	forms, err := s.Forms(ctx, a)
-	if err != nil {
-		return Form{}, err
-	}
-	name := strings.TrimSpace(f.Name)
-	for _, have := range forms {
-		if have.Name == name && have.Version == f.Version {
-			return have, nil
-		}
-	}
-	return s.AddForm(ctx, a, f)
 }

@@ -14,60 +14,24 @@ import (
 )
 
 const (
-	fakeForm    = "6c6c6c6c-0000-4000-8000-0000000000f1"
-	fakeLink    = "6c6c6c6c-0000-4000-8000-0000000000b1"
 	fakeRequest = "6c6c6c6c-0000-4000-8000-0000000000b2"
-	fakeSub     = "6c6c6c6c-0000-4000-8000-0000000000b3"
-	fakeAddress = "https://127.0.0.1:8444/portal/intake/SYNTH-ref.SYNTH-token"
 )
 
 // portalFake is the window's fake server with the portal routes on.
 type portalFake struct {
 	*fakeAPI
 	off        bool
-	linksOff   bool // the server runs the staff side but not the public pages
 	confirmErr error
 }
 
-func (p *portalFake) PortalForms(ctx context.Context) ([]coreclient.PortalForm, error) {
-	if p.off {
-		return nil, &coreclient.APIError{Status: 404, Code: "not_found"}
-	}
-	return []coreclient.PortalForm{{ID: fakeForm, Name: "SYNTH Sample intake", Version: 1, Fields: []coreclient.PortalFormField{
-		{Key: "reason", Label: "SYNTH What brings you in?", Kind: "longtext", Required: true},
-		{Key: "prior", Label: "SYNTH Seen a therapist before?", Kind: "yesno"},
-	}}}, nil
-}
-func (p *portalFake) MakePortalLink(ctx context.Context, clientID, formID string, days int) (coreclient.PortalLink, error) {
-	p.log("link:" + clientID + ":" + formID)
-	if p.linksOff {
-		return coreclient.PortalLink{}, &coreclient.APIError{Status: 503, Code: "portal_off"}
-	}
-	return coreclient.PortalLink{LinkID: fakeLink, ClientID: clientID, FormID: formID,
-		ExpiresAt: time.Date(2026, 11, 30, 18, 0, 0, 0, time.UTC), URL: fakeAddress}, nil
-}
-func (p *portalFake) PortalLinks(ctx context.Context, clientID string) ([]coreclient.PortalLinkStatus, error) {
-	on := !p.linksOff
-	return []coreclient.PortalLinkStatus{
-		{LinkID: fakeLink, ClientID: clientID, FormID: fakeForm, State: "open", PublicOn: &on, CreatedAt: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC), ExpiresAt: time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)},
-		{LinkID: "old", ClientID: clientID, FormID: fakeForm, State: "used", PublicOn: &on},
-	}, nil
-}
 func (p *portalFake) RevokePortalLink(ctx context.Context, linkID string) error {
 	p.log("revoke:" + linkID)
 	return nil
 }
-func (p *portalFake) PortalSubmissions(ctx context.Context, clientID string) ([]coreclient.PortalSubmissionStatus, error) {
-	return []coreclient.PortalSubmissionStatus{{ID: fakeSub, ClientID: clientID, FormID: fakeForm, FormVersion: 1, SubmittedAt: time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)}}, nil
-}
-func (p *portalFake) PortalSubmission(ctx context.Context, id string) (coreclient.PortalSubmission, error) {
-	if p.role == "front_desk" {
-		return coreclient.PortalSubmission{}, &coreclient.APIError{Status: 403, Code: "forbidden"}
-	}
-	return coreclient.PortalSubmission{PortalSubmissionStatus: coreclient.PortalSubmissionStatus{ID: id, ClientID: fakeClient, FormID: fakeForm, FormVersion: 1},
-		Answers: map[string]string{"reason": "SYNTH <b>answer</b>", "extra": "SYNTH extra"}}, nil
-}
 func (p *portalFake) PortalBookingRequests(ctx context.Context, status string) ([]coreclient.PortalBookingRequest, error) {
+	if p.off {
+		return nil, &coreclient.APIError{Status: 404, Code: "not_found"}
+	}
 	start := time.Date(2026, 11, 25, 15, 0, 0, 0, time.UTC)
 	return []coreclient.PortalBookingRequest{{ID: fakeRequest, StaffID: fakeClinician, AppointmentTypeID: fakeType, Start: start, End: start.Add(50 * time.Minute),
 		RequesterName: "SYNTH Requester", RequesterContact: "SYNTH-requester@example.invalid", Status: "pending"}}, nil
@@ -99,7 +63,7 @@ func TestPortalPageOff(t *testing.T) {
 	h, p := signedInPortal(t, "admin")
 	p.off = true
 	rec := send(h, http.MethodGet, "/portal", nil)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "portal is off") || strings.Contains(rec.Body.String(), "Make link") {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "portal is off") || strings.Contains(rec.Body.String(), "Appointment requests") {
 		t.Fatalf("off page = %d", rec.Code)
 	}
 	if !strings.Contains(rec.Body.String(), `href="/portal">Portal</a>`) {
@@ -109,121 +73,6 @@ func TestPortalPageOff(t *testing.T) {
 	hp, _ := signedIn(t, "admin")
 	if body := send(hp, http.MethodGet, "/portal", nil).Body.String(); !strings.Contains(body, "portal is off") {
 		t.Fatal("no-portal API not shown as off")
-	}
-}
-
-func TestPortalFrontDesk(t *testing.T) {
-	h, p := signedInPortal(t, "front_desk")
-	rec := send(h, http.MethodGet, "/portal?client="+fakeClient, nil)
-	body := rec.Body.String()
-	for _, want := range []string{"SYNTH Sample intake (version 1)", "Make link", "Close link", "pill active\">open", "pill confirmed\">used",
-		"Forms sent back", "pill confirmed\">received", "Appointment requests", "SYNTH Requester", "SYNTH-requester@example.invalid", "SYNTH Session"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("front desk page lacks %q", want)
-		}
-	}
-	if strings.Contains(body, "Read answers") {
-		t.Fatal("front desk offered the answers")
-	}
-	if csp := rec.Header().Get("Content-Security-Policy"); strings.Contains(csp, "unsafe") || rec.Header().Get("Cache-Control") != "no-store" {
-		t.Fatal("headers")
-	}
-	if strings.Contains(body, " onclick=") || strings.Contains(body, " onsubmit=") || strings.Contains(body, "<script>") {
-		t.Fatal("inline script on the page")
-	}
-
-	// Make a link: post, redirect, get. The address is shown on one GET only.
-	loc := makeLink(t, h)
-	rec = send(h, http.MethodGet, loc, nil)
-	body = rec.Body.String()
-	if rec.Code != 200 || !strings.Contains(body, fakeAddress) || !strings.Contains(body, `data-copy="portal-link"`) ||
-		!strings.Contains(body, "30 Nov 2026 18:00") || !strings.Contains(body, `<script src="/portal/copy.js" defer></script>`) {
-		t.Fatalf("made link page = %d", rec.Code)
-	}
-	if body := send(h, http.MethodGet, "/portal?client="+fakeClient, nil).Body.String(); strings.Contains(body, "SYNTH-token") {
-		t.Fatal("the link is shown again")
-	}
-	if rec := send(h, http.MethodPost, "/portal/links", url.Values{"client_id": {fakeClient}, "form_id": {fakeForm}, "days": {"31"}}); !strings.Contains(rec.Body.String(), "1 to 30") {
-		t.Fatal("bad days accepted")
-	}
-	// Close a link.
-	rec = send(h, http.MethodPost, "/portal/links/"+fakeLink+"/revoke", url.Values{"client_id": {fakeClient}})
-	if loc := rec.Header().Get("Location"); rec.Code != http.StatusSeeOther || !strings.Contains(loc, "notice=revoked") || !strings.Contains(loc, "client="+fakeClient) {
-		t.Fatalf("revoke went to %q", loc)
-	}
-	if body := send(h, http.MethodGet, "/portal?client="+fakeClient+"&notice=revoked", nil).Body.String(); !strings.Contains(body, "will not open again") {
-		t.Fatal("revoke notice")
-	}
-	calls := strings.Join(p.calls, ",")
-	for _, want := range []string{"link:" + fakeClient + ":" + fakeForm, "revoke:" + fakeLink} {
-		if !strings.Contains(calls, want) {
-			t.Errorf("calls %s lack %s", calls, want)
-		}
-	}
-}
-
-// makeLink posts the make-link form and returns where it was sent: a 303 to
-// the client's GET page whose address holds a one-time id, never the link.
-func makeLink(t *testing.T, h *liveHandler) string {
-	t.Helper()
-	rec := send(h, http.MethodPost, "/portal/links", url.Values{"client_id": {fakeClient}, "form_id": {fakeForm}})
-	loc := rec.Header().Get("Location")
-	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(loc, "/portal?client="+fakeClient+"&made=") {
-		t.Fatalf("make link = %d to %q", rec.Code, loc)
-	}
-	if strings.Contains(loc, "SYNTH-token") || strings.Contains(loc, "SYNTH-ref") || strings.Contains(rec.Body.String(), "SYNTH-token") {
-		t.Fatal("the link went into the address or the redirect")
-	}
-	for _, c := range rec.Result().Cookies() {
-		if strings.Contains(c.Value, "SYNTH") {
-			t.Fatal("the link went into a cookie")
-		}
-	}
-	return loc
-}
-
-func TestPortalMadeLinkShownOnce(t *testing.T) {
-	h, p := signedInPortal(t, "front_desk")
-	loc := makeLink(t, h)
-	if body := send(h, http.MethodGet, loc, nil).Body.String(); !strings.Contains(body, fakeAddress) || strings.Contains(body, "shown once and cannot") {
-		t.Fatal("first GET does not show the link")
-	}
-	// A refresh: the client's links and a quiet note, no address, no new link.
-	body := send(h, http.MethodGet, loc, nil).Body.String()
-	if strings.Contains(body, "SYNTH-token") || !strings.Contains(body, "shown once and cannot be shown again") || !strings.Contains(body, "Close link") {
-		t.Fatal("refresh shows the link or drops the client's links")
-	}
-	if n := strings.Count(strings.Join(p.calls, ","), "link:"); n != 1 {
-		t.Fatalf("%d links made", n)
-	}
-
-	// An unknown or malformed id shows nothing.
-	for _, id := range []string{"00112233445566778899aabbccddeeff", "SYNTH<script>", "zz"} {
-		body := send(h, http.MethodGet, "/portal?client="+fakeClient+"&made="+url.QueryEscape(id), nil).Body.String()
-		if strings.Contains(body, "SYNTH-token") || strings.Contains(body, "SYNTH<script>") || strings.Contains(body, "SYNTH&lt;script") {
-			t.Fatalf("id %q showed something", id)
-		}
-	}
-
-	// Never shown within two minutes: gone.
-	now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
-	h.clock = func() time.Time { return now }
-	loc = makeLink(t, h)
-	now = now.Add(madeLinkTTL)
-	if body := send(h, http.MethodGet, loc, nil).Body.String(); strings.Contains(body, "SYNTH-token") {
-		t.Fatal("an expired link was shown")
-	}
-
-	// Another client's page, or another window, does not get it.
-	loc = makeLink(t, h)
-	other := strings.Replace(loc, "client="+fakeClient, "client=SYNTH-other", 1)
-	if body := send(h, http.MethodGet, other, nil).Body.String(); strings.Contains(body, "SYNTH-token") {
-		t.Fatal("shown on another client's page")
-	}
-	loc = makeLink(t, h)
-	h2, _ := signedInPortal(t, "front_desk")
-	if body := send(h2, http.MethodGet, loc, nil).Body.String(); strings.Contains(body, "SYNTH-token") {
-		t.Fatal("shown in another window")
 	}
 }
 
@@ -259,31 +108,6 @@ func TestPortalBookingDecisions(t *testing.T) {
 	calls := strings.Join(p.calls, ",")
 	if !strings.Contains(calls, "confirm:"+fakeRequest+":"+fakeClient) || !strings.Contains(calls, "decline:"+fakeRequest) {
 		t.Fatalf("calls = %s", calls)
-	}
-}
-
-func TestPortalClinicianAnswers(t *testing.T) {
-	h, _ := signedInPortal(t, "clinician")
-	body := send(h, http.MethodGet, "/portal?client="+fakeClient, nil).Body.String()
-	if strings.Contains(body, "Make link") || strings.Contains(body, "Appointment requests") || !strings.Contains(body, "Read answers") {
-		t.Fatal("clinician controls are wrong")
-	}
-	rec := send(h, http.MethodGet, "/portal/submissions/"+fakeSub, nil)
-	body = rec.Body.String()
-	if rec.Code != 200 || !strings.Contains(body, "SYNTH What brings you in?") || !strings.Contains(body, "SYNTH &lt;b&gt;answer&lt;/b&gt;") ||
-		!strings.Contains(body, "SYNTH Seen a therapist before?") || !strings.Contains(body, "no answer") || !strings.Contains(body, "SYNTH extra") {
-		t.Fatalf("answers page = %d", rec.Code)
-	}
-	if strings.Index(body, "What brings") > strings.Index(body, "Seen a therapist") {
-		t.Fatal("answers not in the form's order")
-	}
-	if strings.Contains(body, "<form") && strings.Contains(body, `name="reason"`) {
-		t.Fatal("answers are editable")
-	}
-	// Front desk is refused by the server.
-	hd, _ := signedInPortal(t, "front_desk")
-	if body := send(hd, http.MethodGet, "/portal/submissions/"+fakeSub, nil).Body.String(); !strings.Contains(body, "Your role may not do that") {
-		t.Fatal("front desk read answers")
 	}
 }
 
@@ -327,41 +151,18 @@ func TestSignOutForgetsHeldLinks(t *testing.T) {
 	}
 }
 
-// TestPortalLinksOff: a server running the portal's staff side with its
-// public pages off answers a new link with portal_off; the page says why
-// and shows no link.
-func TestPortalLinksOff(t *testing.T) {
-	h, p := signedInPortal(t, "front_desk")
-	p.linksOff = true
-	rec := send(h, http.MethodPost, "/portal/links", url.Values{"client_id": {fakeClient}, "form_id": {fakeForm}})
-	body := rec.Body.String()
-	if !strings.Contains(body, "public pages are off") || strings.Contains(body, fakeAddress) {
-		t.Fatalf("links-off page = %d", rec.Code)
+// The Portal page shows the waiting requests and points to Forms for
+// sending a form; it offers no intake links of its own.
+func TestPortalPageRequestsOnly(t *testing.T) {
+	h, _ := signedInPortal(t, "front_desk")
+	body := send(h, http.MethodGet, "/portal", nil).Body.String()
+	if !strings.Contains(body, "Appointment requests") || !strings.Contains(body, "SYNTH Requester") || !strings.Contains(body, "open it in Forms") {
+		t.Fatal("the portal page lacks its requests or the pointer to Forms")
 	}
-	if !strings.Contains(body, "SYNTH Sample intake (version 1)") {
-		t.Fatal("the rest of the page is not shown")
+	if strings.Contains(body, "Intake links") || strings.Contains(body, "Make link") {
+		t.Fatal("the portal page still offers intake links")
 	}
-}
-
-// TestPortalOpenLinkNote: while the server says its portal's public pages
-// are off, an open link in a client's list carries a quiet note that it
-// cannot be reached; a used link does not, and neither does any link once
-// the pages run or when the server does not say.
-func TestPortalOpenLinkNote(t *testing.T) {
-	const note = "Not reachable until the portal's public pages are turned on on this server."
-	h, p := signedInPortal(t, "front_desk")
-	p.linksOff = true
-	body := send(h, http.MethodGet, "/portal?client="+fakeClient, nil).Body.String()
-	if strings.Count(body, note) != 1 {
-		t.Fatalf("notes while off = %d", strings.Count(body, note))
-	}
-	p.linksOff = false
-	if body := send(h, http.MethodGet, "/portal?client="+fakeClient, nil).Body.String(); strings.Contains(body, note) {
-		t.Fatal("note shown while the public pages run")
-	}
-	off := false
-	if linkUnreachable(coreclient.PortalLinkStatus{State: "open"}) || linkUnreachable(coreclient.PortalLinkStatus{State: "used", PublicOn: &off}) ||
-		!linkUnreachable(coreclient.PortalLinkStatus{State: "open", PublicOn: &off}) {
-		t.Fatal("linkUnreachable")
+	if rec := send(h, http.MethodPost, "/portal/links", url.Values{"client_id": {fakeClient}}); rec.Code != http.StatusNotFound {
+		t.Fatalf("old make-link route = %d", rec.Code)
 	}
 }

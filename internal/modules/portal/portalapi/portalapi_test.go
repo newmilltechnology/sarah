@@ -32,13 +32,13 @@ func TestErrorsCarryCodesOnly(t *testing.T) {
 	}
 }
 
-func TestIntakePathAndRoutes(t *testing.T) {
+func TestLinkPathAndRoutes(t *testing.T) {
 	tenant := portalfixtures.NewID()
 	tok, _, _ := portal.NewToken()
-	p := IntakePath(tenant, tok)
-	gt, gk, ok := portal.ParseLinkRef(strings.TrimPrefix(p, "/portal/intake/"))
+	p := LinkPath(tenant, tok)
+	gt, gk, ok := portal.ParseLinkRef(strings.TrimPrefix(p, "/portal/l/"))
 	if !ok || gt != tenant || gk != tok {
-		t.Fatal("intake path does not parse back")
+		t.Fatal("link path does not parse back")
 	}
 	seen := map[string]bool{}
 	for _, r := range Routes(nil, Config{}) {

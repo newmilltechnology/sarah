@@ -19,7 +19,6 @@ import (
 const (
 	LinkPrefix = "/portal/l/"
 	// IntakePrefix is an alias of LinkPrefix.
-	// Clinical layer (plan v2): intake, moves there; wording left as is.
 	IntakePrefix = "/portal/intake/"
 )
 
@@ -71,9 +70,9 @@ func NewLinks(svc *portal.Service, purposes *portal.Purposes, clock func() time.
 }
 
 // Sections returns the link pages under LinkPrefix and IntakePrefix, each
-// limited per IP as intake always was.
+// limited per IP.
 func (h *Links) Sections() []portalweb.Section {
-	policy := portalweb.Policy{RatePerMinutePerIP: IntakeRatePerMinutePerIP}
+	policy := portalweb.Policy{RatePerMinutePerIP: RatePerMinutePerIP}
 	return []portalweb.Section{
 		{Prefix: LinkPrefix, Handler: h, Policy: policy},
 		{Prefix: IntakePrefix, Handler: h, Policy: policy},

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/ids"
@@ -133,3 +134,17 @@ func checkDecision(status, appointmentID string) bool {
 
 // CheckDecision is checkDecision for stores.
 func CheckDecision(status, appointmentID string) bool { return checkDecision(status, appointmentID) }
+
+// okText reports s non-empty, valid UTF-8, at most max runes and free of
+// control characters.
+func okText(s string, max int) bool {
+	if s == "" || !utf8.ValidString(s) || utf8.RuneCountInString(s) > max {
+		return false
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}

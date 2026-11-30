@@ -17,8 +17,8 @@ import (
 )
 
 // A link purpose is what a link is for: "<module>.<name>", registered by
-// the module that serves it (the portal registers portal.intake itself for
-// now). The registry is published to the modules after the portal as
+// the module that serves it (the forms module registers forms.sign). The
+// registry is published to the modules after the portal as
 // "portal.purposes" (module.Get[*portal.Purposes]); each registers its own
 // purposes in its Data hook, and the registry is frozen before the public
 // listener serves.

@@ -5,10 +5,8 @@ import "newmill-platform/internal/phiguard"
 // Field name prefixes used with phiguard: the prefix for its type plus the
 // field name in snake_case.
 const (
-	linkPrefix       = "portal.link."
-	formPrefix       = "portal.form."
-	submissionPrefix = "portal.submission."
-	bookingPrefix    = "portal.booking_request."
+	linkPrefix    = "portal.link."
+	bookingPrefix = "portal.booking_request."
 )
 
 type fieldSpec struct {
@@ -38,32 +36,6 @@ var linkFields = []fieldSpec{
 	{"synthetic", phiguard.P0},
 }
 
-// formFields are the fields of Form: clinic configuration, not PHI. Each
-// answer's own class is in its FormField.
-var formFields = []fieldSpec{
-	{"id", phiguard.P0},
-	{"tenant_id", phiguard.P0},
-	{"name", phiguard.P0},
-	{"version", phiguard.P0},
-	{"fields", phiguard.P0},
-	{"created_at", phiguard.P0},
-	{"synthetic", phiguard.P0},
-}
-
-// submissionFields are the fields of Submission. The answers blob takes the
-// intake default, P2; which client it is for is P1.
-var submissionFields = []fieldSpec{
-	{"id", phiguard.P0},
-	{"tenant_id", phiguard.P0},
-	{"link_id", phiguard.P0},
-	{"client_id", phiguard.P1},
-	{"form_id", phiguard.P0},
-	{"form_version", phiguard.P0},
-	{"answers", phiguard.P2},
-	{"submitted_at", phiguard.P1},
-	{"synthetic", phiguard.P0},
-}
-
 // bookingFields are the fields of BookingRequest: operational personal data (P1) as
 // Scheduling's appointments are, except the ids of the request and tenant,
 // the deciding staff member and the synthetic flag.
@@ -89,13 +61,11 @@ var fieldGroups = []struct {
 	fields []fieldSpec
 }{
 	{linkPrefix, linkFields},
-	{formPrefix, formFields},
-	{submissionPrefix, submissionFields},
 	{bookingPrefix, bookingFields},
 }
 
-// FieldNames returns every field name RegisterFields registers: links, forms,
-// submissions, then booking requests, each in declaration order. The caller
+// FieldNames returns every field name RegisterFields registers: links,
+// then booking requests, each in declaration order. The caller
 // gets a fresh slice.
 func FieldNames() []string {
 	var names []string

@@ -82,68 +82,6 @@ func TestCheckLink(t *testing.T) {
 	}
 }
 
-func TestCheckFormAndValidate(t *testing.T) {
-	f := portalfixtures.SampleForm(portalfixtures.NewID(), time.Now())
-	clean, err := portal.CheckForm(f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fd, _ := clean.Field("reason_for_visit"); fd.Class != phiguard.P2 {
-		t.Fatal("zero class did not become P2")
-	}
-	bads := []func(*portal.Form){
-		func(f *portal.Form) { f.Name = " " },
-		func(f *portal.Form) { f.Version = 0 },
-		func(f *portal.Form) { f.Fields = nil },
-		func(f *portal.Form) { f.Fields[0].Key = "Bad Key" },
-		func(f *portal.Form) { f.Fields[1].Key = f.Fields[0].Key },
-		func(f *portal.Form) { f.Fields[0].Kind = "file" },
-		func(f *portal.Form) { f.Fields[0].Options = []string{"x"} },
-		func(f *portal.Form) { f.Fields[4].Options = nil },
-		func(f *portal.Form) { f.Fields[4].Options = []string{"a", "a"} },
-		func(f *portal.Form) { f.Fields[0].Label = "bad\x00label" },
-		func(f *portal.Form) { f.Fields[0].Class = phiguard.Class(9) },
-	}
-	for i, m := range bads {
-		c := portalfixtures.SampleForm(f.TenantID, time.Now())
-		m(&c)
-		if _, err := portal.CheckForm(c); !errors.Is(err, portal.ErrInvalid) {
-			t.Errorf("bad form %d accepted", i)
-		}
-	}
-
-	if out, err := clean.Validate(portalfixtures.SampleAnswers()); err != nil || len(out) != 5 {
-		t.Fatalf("good answers: %v", err)
-	}
-	min := portal.Answers{"reason_for_visit": "  SYNTH x  ", "prior_therapy": portal.No, "last_seen": ""}
-	out, err := clean.Validate(min)
-	if err != nil || out["reason_for_visit"] != "SYNTH x" || len(out) != 2 {
-		t.Fatalf("trim/drop: %v %v", err, out)
-	}
-	cases := map[string]struct {
-		a       portal.Answers
-		key     string
-		problem string
-	}{
-		"unknown":  {portal.Answers{"reason_for_visit": "x", "prior_therapy": "yes", "nope": "x"}, "nope", portal.ProblemUnknownKey},
-		"badkey":   {portal.Answers{"reason_for_visit": "x", "prior_therapy": "yes", "<script>": "x"}, "?", portal.ProblemUnknownKey},
-		"required": {portal.Answers{"prior_therapy": "yes"}, "reason_for_visit", portal.ProblemRequired},
-		"yesno":    {portal.Answers{"reason_for_visit": "x", "prior_therapy": "maybe"}, "prior_therapy", portal.ProblemBadYesNo},
-		"date":     {portal.Answers{"reason_for_visit": "x", "prior_therapy": "no", "last_seen": "2024-02-30"}, "last_seen", portal.ProblemBadDate},
-		"choice":   {portal.Answers{"reason_for_visit": "x", "prior_therapy": "no", "contact_time": "Night"}, "contact_time", portal.ProblemBadChoice},
-		"control":  {portal.Answers{"reason_for_visit": "x", "prior_therapy": "no", "preferred_name": "a\nb"}, "preferred_name", portal.ProblemBadText},
-		"long":     {portal.Answers{"reason_for_visit": "x", "prior_therapy": "no", "preferred_name": strings.Repeat("a", portal.MaxTextRunes+1)}, "preferred_name", portal.ProblemTooLong},
-		"utf8":     {portal.Answers{"reason_for_visit": "\xff", "prior_therapy": "no"}, "reason_for_visit", portal.ProblemBadText},
-	}
-	for name, c := range cases {
-		_, err := clean.Validate(c.a)
-		var ae *portal.AnswerError
-		if !errors.As(err, &ae) || ae.Key != c.key || ae.Problem != c.problem || !errors.Is(err, portal.ErrInvalid) {
-			t.Errorf("%s: %v", name, err)
-		}
-	}
-}
-
 func TestBookingRequestChecks(t *testing.T) {
 	now := time.Now()
 	b := portalfixtures.BookingRequest(portalfixtures.NewID(), portalfixtures.NewID(), portalfixtures.NewID(), now.Add(time.Hour), now)
@@ -176,25 +114,6 @@ func TestBookingRequestChecks(t *testing.T) {
 
 func TestSealing(t *testing.T) {
 	key := fieldKey(t)
-	s := portal.Submission{ID: portalfixtures.NewID(), TenantID: portalfixtures.NewID(), ClientID: portalfixtures.NewID(),
-		Answers: portalfixtures.SampleAnswers()}
-	sealed, err := portal.SealAnswers(key, s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Contains(sealed, []byte("SYNTH")) {
-		t.Fatal("sealed blob holds plain text")
-	}
-	a, err := portal.OpenAnswers(key, sealed, s.TenantID, s.ClientID, s.ID)
-	if err != nil || a["preferred_name"] != "SYNTH Sam" {
-		t.Fatal("open failed")
-	}
-	if _, err := portal.OpenAnswers(key, sealed, s.TenantID, s.ClientID, portalfixtures.NewID()); err == nil {
-		t.Fatal("opened under another submission")
-	}
-	if _, err := portal.OpenAnswers(fieldKey(t), sealed, s.TenantID, s.ClientID, s.ID); err == nil {
-		t.Fatal("opened with another key")
-	}
 	b := portal.BookingRequest{ID: portalfixtures.NewID(), TenantID: portalfixtures.NewID(), RequesterName: "SYNTH N", RequesterContact: "SYNTH C"}
 	n, c, err := portal.SealRequester(key, b)
 	if err != nil {
@@ -211,14 +130,13 @@ func TestSealing(t *testing.T) {
 }
 
 func TestNothingPrintsData(t *testing.T) {
-	s := portal.Submission{ID: "SYNTH-id", Answers: portalfixtures.SampleAnswers()}
 	b := portal.BookingRequest{ID: "SYNTH-id", RequesterName: "SYNTH Secret Name", RequesterContact: "SYNTH-secret@example.invalid"}
 	l := portal.Link{ID: "SYNTH-id", SubjectID: "SYNTH-client", TokenHash: []byte("SYNTH-hash")}
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, nil))
-	log.Info("x", "s", s, "b", b, "l", l, "a", s.Answers)
-	out := fmt.Sprintf("%v %+v %#v %v %+v %#v %v %#v %v %s", s, s, s, b, b, b, l, l, s.Answers, buf.String())
-	for _, secret := range []string{"SYNTH Sam", "SYNTH Secret Name", "SYNTH-secret", "SYNTH-client", "SYNTH-hash", "Evening"} {
+	log.Info("x", "b", b, "l", l)
+	out := fmt.Sprintf("%v %+v %#v %v %#v %s", b, b, b, l, l, buf.String())
+	for _, secret := range []string{"SYNTH Secret Name", "SYNTH-secret", "SYNTH-client", "SYNTH-hash"} {
 		if strings.Contains(out, secret) {
 			t.Fatalf("printed output carries %q", secret)
 		}
@@ -271,7 +189,7 @@ func TestFieldsAndManifest(t *testing.T) {
 		}
 	}
 	for n, c := range map[string]phiguard.Class{
-		"portal.link.token_hash": phiguard.P3, "portal.submission.answers": phiguard.P2,
+		"portal.link.token_hash":                   phiguard.P3,
 		"portal.booking_request.requester_contact": phiguard.P1, "portal.link.subject_id": phiguard.P1,
 	} {
 		if got, _ := phiguard.ClassOf(n); got != c {
@@ -295,17 +213,14 @@ func TestMemoryStoreLinks(t *testing.T) {
 	}
 	tenant, other := portalfixtures.NewID(), portalfixtures.NewID()
 	now := time.Now()
-	f := portalfixtures.SampleForm(tenant, now)
-	if err := m.InsertForm(ctx, f); err != nil {
-		t.Fatal(err)
-	}
+	ref := portalfixtures.NewID()
 	// The store does not judge a link's ref: its purpose's CheckRef does,
 	// before the link is made (8006 dropped the foreign key to the forms).
 	bare, _ := portalfixtures.Link(tenant, portalfixtures.NewID(), "", portalfixtures.NewID(), now, time.Hour)
 	if err := m.InsertLink(ctx, bare); err != nil {
 		t.Fatalf("link with no ref: %v", err)
 	}
-	l, tok := portalfixtures.Link(tenant, portalfixtures.NewID(), f.ID, portalfixtures.NewID(), now, time.Hour)
+	l, tok := portalfixtures.Link(tenant, portalfixtures.NewID(), ref, portalfixtures.NewID(), now, time.Hour)
 	if err := m.InsertLink(ctx, l); err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +263,7 @@ func TestMemoryStoreLinks(t *testing.T) {
 		t.Fatal("failed check on used link")
 	}
 	// Lock after N.
-	l2, _ := portalfixtures.Link(tenant, portalfixtures.NewID(), f.ID, portalfixtures.NewID(), now, time.Hour)
+	l2, _ := portalfixtures.Link(tenant, portalfixtures.NewID(), ref, portalfixtures.NewID(), now, time.Hour)
 	_ = m.InsertLink(ctx, l2)
 	for i := 1; i <= 3; i++ {
 		n, locked, err := m.RecordFailedCheck(ctx, tenant, l2.ID, now, 3)
@@ -360,7 +275,7 @@ func TestMemoryStoreLinks(t *testing.T) {
 		t.Fatal("locked link used")
 	}
 	// Expired.
-	l3, _ := portalfixtures.Link(tenant, portalfixtures.NewID(), f.ID, portalfixtures.NewID(), now, time.Hour)
+	l3, _ := portalfixtures.Link(tenant, portalfixtures.NewID(), ref, portalfixtures.NewID(), now, time.Hour)
 	_ = m.InsertLink(ctx, l3)
 	if err := m.UseLink(ctx, tenant, l3.ID, now.Add(time.Hour)); !errors.Is(err, portal.ErrLinkUnusable) {
 		t.Fatal("expired link used")
@@ -377,49 +292,11 @@ func TestMemoryStoreLinks(t *testing.T) {
 	}
 }
 
-func TestMemoryStoreSubmissionsAndBookings(t *testing.T) {
+func TestMemoryStoreBookings(t *testing.T) {
 	ctx := context.Background()
 	m, _ := portal.NewMemoryStore(fieldKey(t))
-	tenant, other, client, staff := portalfixtures.NewID(), portalfixtures.NewID(), portalfixtures.NewID(), portalfixtures.NewID()
+	tenant, other, staff := portalfixtures.NewID(), portalfixtures.NewID(), portalfixtures.NewID()
 	now := time.Now()
-	f := portalfixtures.SampleForm(tenant, now)
-	if err := m.InsertForm(ctx, f); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.InsertForm(ctx, portal.Form{ID: portalfixtures.NewID(), TenantID: tenant, Name: f.Name, Version: 1, Fields: f.Fields, CreatedAt: now}); !errors.Is(err, portal.ErrDuplicate) {
-		t.Fatalf("same name and version: %v", err)
-	}
-	if _, err := m.FormByID(ctx, other, f.ID); !errors.Is(err, portal.ErrNotFound) {
-		t.Fatal("other clinic sees form")
-	}
-	l, _ := portalfixtures.Link(tenant, client, f.ID, staff, now, time.Hour)
-	_ = m.InsertLink(ctx, l)
-	sub := portal.Submission{ID: portalfixtures.NewID(), TenantID: tenant, LinkID: l.ID, ClientID: client, FormID: f.ID,
-		FormVersion: 1, Answers: portalfixtures.SampleAnswers(), SubmittedAt: now, Synthetic: true}
-	wrongClient := sub
-	wrongClient.ClientID = portalfixtures.NewID()
-	if err := m.Submit(ctx, wrongClient); !errors.Is(err, portal.ErrLinkUnusable) {
-		t.Fatalf("other client's link: %v", err)
-	}
-	if err := m.Submit(ctx, sub); err != nil {
-		t.Fatal(err)
-	}
-	again := sub
-	again.ID = portalfixtures.NewID()
-	if err := m.Submit(ctx, again); !errors.Is(err, portal.ErrLinkUnusable) {
-		t.Fatalf("second submission: %v", err)
-	}
-	if _, err := m.SubmissionByID(ctx, other, sub.ID); !errors.Is(err, portal.ErrNotFound) {
-		t.Fatal("other clinic reads submission")
-	}
-	if list, _ := m.SubmissionsForClient(ctx, other, client); len(list) != 0 {
-		t.Fatal("other clinic lists submission")
-	}
-	got, err := m.SubmissionByID(ctx, tenant, sub.ID)
-	if err != nil || got.Answers["contact_time"] != "SYNTH Evening" {
-		t.Fatal("submission round trip")
-	}
-
 	b := portalfixtures.BookingRequest(tenant, staff, portalfixtures.NewID(), now.Add(time.Hour), now)
 	if err := m.InsertBookingRequest(ctx, b); err != nil {
 		t.Fatal(err)
@@ -473,10 +350,9 @@ func TestLinksForSubjectIsolation(t *testing.T) {
 	m, _ := portal.NewMemoryStore(fieldKey(t))
 	tenant, other, client := portalfixtures.NewID(), portalfixtures.NewID(), portalfixtures.NewID()
 	now := time.Now()
-	f := portalfixtures.SampleForm(tenant, now)
-	_ = m.InsertForm(ctx, f)
+	ref := portalfixtures.NewID()
 	for i := 0; i < 2; i++ {
-		l, _ := portalfixtures.Link(tenant, client, f.ID, portalfixtures.NewID(), now.Add(time.Duration(i)*time.Minute), time.Hour)
+		l, _ := portalfixtures.Link(tenant, client, ref, portalfixtures.NewID(), now.Add(time.Duration(i)*time.Minute), time.Hour)
 		if err := m.InsertLink(ctx, l); err != nil {
 			t.Fatal(err)
 		}

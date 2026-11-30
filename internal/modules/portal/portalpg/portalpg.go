@@ -15,7 +15,6 @@ package portalpg
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -52,10 +51,6 @@ const (
 	insertLinkSQL = `INSERT INTO portal_links
 		(id, tenant_id, subject_id, ref_id, purpose, verify, token_hash, created_by, created_at, expires_at, failed_checks, synthetic)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 0, $11)`
-	// linkOfSubmissionSQL reads, inside a CompleteLink's transaction, the
-	// link a submission is made through: it must be marked used already.
-	linkOfSubmissionSQL = `SELECT subject_id::text, COALESCE(ref_id::text, ''), purpose FROM portal_links
-		WHERE tenant_id = $1 AND id = $2 AND used_at IS NOT NULL`
 	linkByHashSQL = `SELECT ` + linkCols + ` FROM portal_links WHERE tenant_id = $1 AND token_hash = $2`
 	linkByIDSQL   = `SELECT ` + linkCols + ` FROM portal_links WHERE tenant_id = $1 AND id = $2`
 	// usable is the condition every change to an open link carries.
@@ -71,18 +66,6 @@ const (
 	revokeSQL = `UPDATE portal_links SET revoked_at = COALESCE(revoked_at, $3)
 		WHERE tenant_id = $1 AND id = $2`
 
-	insertFormSQL = `INSERT INTO portal_forms (id, tenant_id, name, version, fields, created_at, synthetic)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)`
-	formByIDSQL = `SELECT name, version, fields, created_at, synthetic FROM portal_forms WHERE tenant_id = $1 AND id = $2`
-	formsSQL    = `SELECT id::text, name, version, fields, created_at, synthetic FROM portal_forms WHERE tenant_id = $1 ORDER BY name, version`
-	formOKSQL   = `SELECT EXISTS (SELECT 1 FROM portal_forms WHERE tenant_id = $1 AND id = $2 AND version = $3)`
-
-	insertSubmissionSQL = `INSERT INTO portal_submissions
-		(id, tenant_id, link_id, client_id, form_id, form_version, answers_enc, submitted_at, synthetic)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
-	submissionCols   = `id::text, link_id::text, client_id::text, form_id::text, form_version, answers_enc, submitted_at, synthetic`
-	submissionSQL    = `SELECT ` + submissionCols + ` FROM portal_submissions WHERE tenant_id = $1 AND id = $2`
-	submissionsSQL   = `SELECT ` + submissionCols + ` FROM portal_submissions WHERE tenant_id = $1 AND client_id = $2 ORDER BY submitted_at, id`
 	staffOKSQL       = `SELECT EXISTS (SELECT 1 FROM users WHERE tenant_id = $1 AND id = $2)`
 	insertBookingSQL = `INSERT INTO portal_booking_requests
 		(id, tenant_id, staff_id, appointment_type_id, starts_at, ends_at, requester_name_enc, requester_contact_enc,
@@ -284,160 +267,6 @@ func (s *Store) RevokeLink(ctx context.Context, tenantID, id string, now time.Ti
 	return classify(err, "revoke link")
 }
 
-// InsertForm implements portal.FormStore.
-func (s *Store) InsertForm(ctx context.Context, f portal.Form) error {
-	f, err := portal.CheckForm(f)
-	if err != nil {
-		return err
-	}
-	fields, err := json.Marshal(f.Fields)
-	if err != nil {
-		return portal.ErrInvalid
-	}
-	err = tenancy.WithTenant(ctx, s.pool, f.TenantID, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, insertFormSQL, f.ID, f.TenantID, f.Name, f.Version, fields, f.CreatedAt, f.Synthetic)
-		return err
-	})
-	return classify(err, "insert form")
-}
-
-// FormByID implements portal.FormStore.
-func (s *Store) FormByID(ctx context.Context, tenantID, id string) (portal.Form, error) {
-	if !ids.IsUUID(tenantID) || !ids.IsUUID(id) {
-		return portal.Form{}, portal.ErrInvalid
-	}
-	f := portal.Form{ID: id, TenantID: tenantID}
-	err := tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		var raw []byte
-		err := tx.QueryRow(ctx, formByIDSQL, tenantID, id).Scan(&f.Name, &f.Version, &raw, &f.CreatedAt, &f.Synthetic)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return portal.ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		if err := json.Unmarshal(raw, &f.Fields); err != nil {
-			return errors.New("portalpg: a form definition did not read")
-		}
-		return nil
-	})
-	if err != nil {
-		return portal.Form{}, classify(err, "form by id")
-	}
-	f.CreatedAt = f.CreatedAt.UTC()
-	return f, nil
-}
-
-// Submit implements portal.SubmissionStore: the link is used and the
-// submission saved in one transaction (CompleteLink with InsertSubmission).
-func (s *Store) Submit(ctx context.Context, sub portal.Submission) error {
-	sub, err := portal.CheckSubmission(sub)
-	if err != nil {
-		return err
-	}
-	return s.CompleteLink(ctx, sub.TenantID, sub.LinkID, sub.SubmittedAt, func(ctx context.Context, tx pgx.Tx) error {
-		return s.InsertSubmission(ctx, tx, sub)
-	})
-}
-
-// InsertSubmission implements portal.SubmissionStore, on tx, the
-// transaction of the CompleteLink that used the submission's link. It
-// writes the portal's own table only.
-func (s *Store) InsertSubmission(ctx context.Context, tx pgx.Tx, sub portal.Submission) error {
-	if tx == nil {
-		return portal.ErrInvalid
-	}
-	sub, err := portal.CheckSubmission(sub)
-	if err != nil {
-		return err
-	}
-	sealed, err := portal.SealAnswers(s.key, sub)
-	if err != nil {
-		return err
-	}
-	var formOK bool
-	if err := tx.QueryRow(ctx, formOKSQL, sub.TenantID, sub.FormID, sub.FormVersion).Scan(&formOK); err != nil {
-		return classify(err, "submission form")
-	}
-	if !formOK {
-		return portal.ErrNotFound
-	}
-	var subjectID, refID, purpose string
-	err = tx.QueryRow(ctx, linkOfSubmissionSQL, sub.TenantID, sub.LinkID).Scan(&subjectID, &refID, &purpose)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return portal.ErrLinkUnusable
-	}
-	if err != nil {
-		return classify(err, "submission link")
-	}
-	if subjectID != sub.ClientID || refID != sub.FormID || purpose != portal.PurposeIntake {
-		return portal.ErrLinkUnusable
-	}
-	_, err = tx.Exec(ctx, insertSubmissionSQL, sub.ID, sub.TenantID, sub.LinkID, sub.ClientID, sub.FormID,
-		sub.FormVersion, sealed, sub.SubmittedAt, sub.Synthetic)
-	return classify(err, "insert submission")
-}
-
-func (s *Store) scanSubmission(row pgx.Row, tenantID string) (portal.Submission, error) {
-	sub := portal.Submission{TenantID: tenantID}
-	var sealed []byte
-	if err := row.Scan(&sub.ID, &sub.LinkID, &sub.ClientID, &sub.FormID, &sub.FormVersion, &sealed, &sub.SubmittedAt, &sub.Synthetic); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return portal.Submission{}, portal.ErrNotFound
-		}
-		return portal.Submission{}, err
-	}
-	a, err := portal.OpenAnswers(s.key, sealed, tenantID, sub.ClientID, sub.ID)
-	if err != nil {
-		return portal.Submission{}, errors.New("portalpg: a submission did not open")
-	}
-	sub.Answers = a
-	sub.SubmittedAt = sub.SubmittedAt.UTC()
-	return sub, nil
-}
-
-// SubmissionByID implements portal.SubmissionStore.
-func (s *Store) SubmissionByID(ctx context.Context, tenantID, id string) (portal.Submission, error) {
-	if !ids.IsUUID(tenantID) || !ids.IsUUID(id) {
-		return portal.Submission{}, portal.ErrInvalid
-	}
-	var sub portal.Submission
-	err := tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		var err error
-		sub, err = s.scanSubmission(tx.QueryRow(ctx, submissionSQL, tenantID, id), tenantID)
-		return err
-	})
-	return sub, classify(err, "submission by id")
-}
-
-// SubmissionsForClient implements portal.SubmissionStore.
-func (s *Store) SubmissionsForClient(ctx context.Context, tenantID, clientID string) ([]portal.Submission, error) {
-	if !ids.IsUUID(tenantID) || !ids.IsUUID(clientID) {
-		return nil, portal.ErrInvalid
-	}
-	var out []portal.Submission
-	err := tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, submissionsSQL, tenantID, clientID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		out = nil
-		for rows.Next() {
-			sub, err := s.scanSubmission(rows, tenantID)
-			if err != nil {
-				return err
-			}
-			out = append(out, sub)
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		return nil, classify(err, "submissions for client")
-	}
-	return out, nil
-}
-
 // InsertBookingRequest implements portal.BookingStore. A staff member the
 // business does not have is ErrNotFound.
 func (s *Store) InsertBookingRequest(ctx context.Context, b portal.BookingRequest) error {
@@ -571,39 +400,6 @@ func (s *Store) DecideBookingRequest(ctx context.Context, tenantID, id, status, 
 		return portal.ErrBadTransition
 	})
 	return classify(err, "decide booking request")
-}
-
-// Forms implements portal.FormStore.
-func (s *Store) Forms(ctx context.Context, tenantID string) ([]portal.Form, error) {
-	if !ids.IsUUID(tenantID) {
-		return nil, portal.ErrInvalid
-	}
-	var out []portal.Form
-	err := tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, formsSQL, tenantID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		out = nil
-		for rows.Next() {
-			f := portal.Form{TenantID: tenantID}
-			var raw []byte
-			if err := rows.Scan(&f.ID, &f.Name, &f.Version, &raw, &f.CreatedAt, &f.Synthetic); err != nil {
-				return err
-			}
-			if err := json.Unmarshal(raw, &f.Fields); err != nil {
-				return errors.New("portalpg: a form definition did not read")
-			}
-			f.CreatedAt = f.CreatedAt.UTC()
-			out = append(out, f)
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		return nil, classify(err, "forms")
-	}
-	return out, nil
 }
 
 // LinksForSubject implements portal.LinkStore.
