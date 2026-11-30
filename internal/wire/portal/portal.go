@@ -9,9 +9,9 @@
 // {"error":"portal_off"}. The public listener stays off unless
 // NEWMILL_PORTAL_ADDR is set (127.0.0.1 only), read through the module
 // context's Env; the Jobs hook freezes the registry, and the Start hook
-// readies the listener, mounts the video visit, field and customer pages
-// on it, and serves it in its own goroutine until the server's context
-// ends.
+// readies the listener, mounts the pages modules contribute (Pages) and
+// the customer pages on it, and serves it in its own goroutine until the
+// server's context ends.
 package portal
 
 import (
@@ -29,12 +29,9 @@ import (
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/authz"
-	"newmill-platform/internal/build"
 	"newmill-platform/internal/customerweb"
-	"newmill-platform/internal/fieldweb"
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/module"
-	"newmill-platform/internal/modules/clinical/clinicalapi"
 	"newmill-platform/internal/modules/customers/custsvc"
 	portalm "newmill-platform/internal/modules/portal"
 	portalmigrations "newmill-platform/internal/modules/portal/migrations"
@@ -48,13 +45,10 @@ import (
 	"newmill-platform/internal/modules/scheduling/schedpg"
 	"newmill-platform/internal/modules/scheduling/schedsvc"
 	"newmill-platform/internal/modules/scheduling/slots"
-	"newmill-platform/internal/modules/videovisits/turnrelay"
 	"newmill-platform/internal/server"
 	"newmill-platform/internal/settings"
 	"newmill-platform/internal/settings/pgsettings"
 	"newmill-platform/internal/wire/customers"
-	"newmill-platform/internal/wire/property"
-	"newmill-platform/internal/wire/videovisits"
 	"newmill-platform/internal/wire/wireutil"
 )
 
@@ -93,7 +87,7 @@ func data(c *module.Context) error {
 		return errors.New("portal needs settings")
 	}
 	// The clinical layer's care-team check, when it is in the build.
-	team, _ := module.Get[clinicalapi.CareTeam](c, clinicalapi.ServiceCareTeamCheck)
+	team, _ := module.Get[portalwire.CareTeam](c, wireutil.ServiceCareTeamCheck)
 	store, err := portalpg.New(c.Pool, c.FieldKey)
 	if err != nil {
 		return errors.New("portal store")
@@ -140,14 +134,13 @@ func jobs(c *module.Context) []server.Job {
 }
 
 // start readies the portal's own public listener when NEWMILL_PORTAL_ADDR
-// is set, adds the routes that ride with it (telehealth's staff routes) to
-// the server's staff routes, and serves it until ctx ends. It refuses, and
-// the server does not start, when the address is not a 127.0.0.1
-// host:port, when the TURN relay the video visits need is misconfigured,
-// when the video visits' or the customers' pages will not build, and in a
-// property build when the field pages or the residents' account pages
-// will not build: the refusals the server's start made before the
-// listener moved here.
+// is set, adds the routes that ride with it to the server's staff routes,
+// and serves it until ctx ends. It refuses, and the server does not
+// start, when the address is not a 127.0.0.1 host:port, when the
+// customers' pages will not build, or when a module's contribution
+// (Pages) refuses: the video visits' when their TURN relay is
+// misconfigured or their pages will not build, property's when its field
+// or account pages will not.
 func start(ctx context.Context, c *module.Context) error {
 	pw, ok := module.Get[*portalWired](c, servicePortalWired)
 	if !ok {
@@ -160,32 +153,20 @@ func start(ctx context.Context, c *module.Context) error {
 	if !portalAddrOK(addr) {
 		return refuse(c, "portal_addr")
 	}
-	relay, err := videovisits.StartTurn(ctx, c.Env)
-	if err != nil {
-		return refuse(c, "turn_relay")
-	}
-	// Field workers sign in on the portal only in a property build. The
-	// customers' sign-in is built by the customers module's wiring: every
-	// build that carries the customers module, and whose customers module
-	// publishes a directory, gets it; a build without one gets no customer
-	// portal.
-	var field *fieldweb.Field
-	if c.Deps.Build == build.Property {
-		field, err = property.Field(c.Pool, c.FieldKey, c.Deps.Data.Files, c.Server.ClinicID, c.Settings)
-		if err != nil {
-			return refuse(c, "field_pages")
-		}
-	}
+	// The customers' sign-in is built by the customers module's wiring:
+	// every build that carries the customers module, and whose customers
+	// module publishes a directory, gets it; a build without one gets no
+	// customer portal.
 	customer, err := customers.Portal(c)
 	if err != nil {
 		return refuse(c, "customer_pages")
 	}
-	if c.Deps.Build == build.Property && customer != nil {
-		if err := property.AccountPages(c.Pool, c.FieldKey, customer, c.Settings); err != nil {
-			return refuse(c, "customer_pages")
-		}
+	in := PagesIn{PublicBaseURL: "https://" + addr, Customer: customer}
+	outs, err := contributions(ctx, c, in)
+	if err != nil {
+		return refuse(c, "module_pages")
 	}
-	routes, public, err := ready(c, pw, "https://"+addr, relay, field, customer)
+	routes, public, err := ready(c, pw, in.PublicBaseURL, outs, customer)
 	if err != nil {
 		return refuse(c, "portal")
 	}
@@ -207,40 +188,29 @@ func start(ctx context.Context, c *module.Context) error {
 
 // ready freezes the link purposes, tells the staff routes links can be
 // made and where people reach them (publicBaseURL), and returns the
-// listener's handler with the video visit, field and customer pages
-// mounted on it, and the routes that ride along with the listener
-// (telehealth's) for server.Deps.Data.Modules. relay, when not nil, is
-// the video visits' TURN relay.
-func ready(c *module.Context, pw *portalWired, publicBaseURL string, relay *turnrelay.Relay, field *fieldweb.Field, customer *customerweb.Portal) ([]server.ModuleRoute, http.Handler, error) {
-	if c == nil || c.Deps == nil || c.Settings == nil {
+// listener's handler with the modules' contributed sections mounted on
+// it (in pagesOrder) and then the
+// customer pages, and the routes that ride along with the listener for
+// server.Deps.Data.Modules.
+func ready(c *module.Context, pw *portalWired, publicBaseURL string, outs []PagesOut, customer *customerweb.Portal) ([]server.ModuleRoute, http.Handler, error) {
+	if c == nil || c.Deps == nil || c.Settings == nil || pw == nil {
 		return nil, nil, errors.New("portal needs the wired modules")
 	}
 	pw.built.Purposes.Freeze()
-	appts, err := schedpg.New(c.Pool)
-	if err != nil {
-		return nil, nil, errors.New("appointment store")
-	}
-	teleRoutes, teleSection, err := videovisits.Telehealth(c.Pool, appts, publicBaseURL, c.Settings, relay)
-	if err != nil {
-		return nil, nil, errors.New("telehealth")
-	}
 	public := pw.built.Public
-	if err := public.Mount(teleSection); err != nil {
-		return nil, nil, errors.New("telehealth page")
-	}
-	if field != nil {
-		if err := public.Mount(field.Section()); err != nil {
-			return nil, nil, errors.New("field pages")
+	var routes []server.ModuleRoute
+	for _, out := range outs {
+		for _, s := range out.Sections {
+			if err := public.Mount(s); err != nil {
+				return nil, nil, errors.New("module pages")
+			}
 		}
+		routes = append(routes, out.Routes...)
 	}
 	if customer != nil {
 		if err := public.Mount(customer.Section()); err != nil {
 			return nil, nil, errors.New("customer pages")
 		}
-	}
-	routes := make([]server.ModuleRoute, 0, len(teleRoutes))
-	for _, r := range teleRoutes {
-		routes = append(routes, server.ModuleRoute{Pattern: r.Pattern, Handler: r.Handler})
 	}
 	pw.listener.Start(publicBaseURL)
 	return routes, public, nil

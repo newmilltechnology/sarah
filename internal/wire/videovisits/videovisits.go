@@ -25,17 +25,48 @@ import (
 	"newmill-platform/internal/modules/videovisits/visitpg"
 	"newmill-platform/internal/modules/videovisits/visitsvc"
 	"newmill-platform/internal/modules/videovisits/visitweb"
+	"newmill-platform/internal/server"
 	"newmill-platform/internal/settings"
 	"newmill-platform/internal/tenancy"
+	portalw "newmill-platform/internal/wire/portal"
 	"newmill-platform/internal/wire/wireutil"
 )
 
 // Module is video visits, a neutral module: a host meets a guest on video
 // for a scheduled appointment. The clinical layer gives it its words (see
-// clinicalVideoWords). Its routes ride on the portal listener.
+// clinicalVideoWords). Its pages and their staff routes ride on the
+// portal listener: its Data hook hands them to the portal as a
+// contribution (portal.Pages), which the portal's Start hook calls when
+// the listener is on. A build without the portal never calls it.
 func Module() module.Module {
 	return module.Module{Name: "videovisits", Requires: []string{"scheduling"}, Migrations: telemigrations.FS,
-		Settings: videovisitsm.Settings}
+		Settings: videovisitsm.Settings, Data: func(c *module.Context) error {
+			return portalw.Provide(c, portalw.ServicePagesVideoVisits, pages)
+		}}
+}
+
+// pages is the video visits' part of the portal listener: it starts the
+// TURN relay when one is configured (refusing a half-set or malformed
+// one, which stops the server's start), and builds the visit page and
+// the clinician's staff routes.
+func pages(ctx context.Context, c *module.Context, in portalw.PagesIn) (portalw.PagesOut, error) {
+	relay, err := StartTurn(ctx, c.Env)
+	if err != nil {
+		return portalw.PagesOut{}, errors.New("turn relay")
+	}
+	appts, err := schedpg.New(c.Pool)
+	if err != nil {
+		return portalw.PagesOut{}, errors.New("appointment store")
+	}
+	staff, section, err := Telehealth(c.Pool, appts, in.PublicBaseURL, c.Settings, relay)
+	if err != nil {
+		return portalw.PagesOut{}, errors.New("telehealth")
+	}
+	routes := make([]server.ModuleRoute, 0, len(staff))
+	for _, r := range staff {
+		routes = append(routes, server.ModuleRoute{Pattern: r.Pattern, Handler: r.Handler})
+	}
+	return portalw.PagesOut{Sections: []portalweb.Section{section}, Routes: routes}, nil
 }
 
 // appointmentGetter is the one Scheduling store method video visits need.

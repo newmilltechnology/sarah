@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"newmill-platform/internal/module"
 	"newmill-platform/internal/modules/scheduling"
+	portalw "newmill-platform/internal/wire/portal"
 	"newmill-platform/internal/wire/wireutil"
 )
 
@@ -111,5 +113,21 @@ func TestTurnConfig(t *testing.T) {
 		} else if strings.Contains(err.Error(), bad) {
 			t.Errorf("error echoes the value of %s", k)
 		}
+	}
+}
+
+// The module hands the portal its pages, and they refuse a half-set TURN
+// relay before building anything, which stops the server's start.
+func TestPagesRefuseHalfTurn(t *testing.T) {
+	c := &module.Context{Env: mapEnv(map[string]string{"NEWMILL_TURN_LISTEN": "0.0.0.0:3478"})}
+	if err := Module().Data(c); err != nil {
+		t.Fatal(err)
+	}
+	p, ok := module.Get[portalw.Pages](c, portalw.ServicePagesVideoVisits)
+	if !ok {
+		t.Fatal("video visits published no portal pages")
+	}
+	if _, err := p(context.Background(), c, portalw.PagesIn{PublicBaseURL: "https://127.0.0.1:8444"}); err == nil {
+		t.Fatal("half a relay accepted")
 	}
 }

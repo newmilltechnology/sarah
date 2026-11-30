@@ -11,11 +11,15 @@ import (
 
 // Names under which the clinic modules publish their services.
 const (
-	ServiceCustomers      = "customers.service" // *custsvc.Service
-	ServiceNotes          = "clinical.notes"    // *notes.Service
-	ServiceCareTeam       = "clinical.careteam" // *careteam.Service
-	ServiceClaims         = "claims.service"    // *claimsvc.Service
-	ServiceClaimsCoverage = "claims.coverage"   // claimsvc.Filing: ClaimsWillBeFiled only
+	ServiceCustomers = "customers.service" // *custsvc.Service
+	ServiceNotes     = "clinical.notes"    // *notes.Service
+	ServiceCareTeam  = "clinical.careteam" // *careteam.Service
+	// ServiceCareTeamCheck is clinicalapi.ServiceCareTeamCheck, the clinical
+	// layer's care-team check, for wiring that reads it by shape and links
+	// no clinical package (wire/clinical checks the two agree).
+	ServiceCareTeamCheck  = "clinical.oncareteam"
+	ServiceClaims         = "claims.service"  // *claimsvc.Service
+	ServiceClaimsCoverage = "claims.coverage" // claimsvc.Filing: ClaimsWillBeFiled only
 
 	// Names under which the notifications module publishes its services.
 	// ServiceNotifications is the template registry (*notify.Registry):

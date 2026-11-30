@@ -1,5 +1,3 @@
-//go:build !neutral
-
 package main
 
 import (
@@ -20,17 +18,5 @@ func TestPortalListenerLocalOnly(t *testing.T) {
 	}
 	if err := preflightPortal(map[string]string{envPortalAddr: "127.0.0.1:8444"}); err != nil {
 		t.Fatalf("local address refused: %v", err)
-	}
-}
-
-// A half-configured TURN relay is refused at start-up, as before.
-func TestPortalPreflightRefusesHalfTurn(t *testing.T) {
-	env := map[string]string{envPortalAddr: "127.0.0.1:8444", envTurnListen: "0.0.0.0:3478"}
-	if err := preflightPortal(env); err == nil {
-		t.Fatal("half a relay accepted")
-	}
-	env[envTurnPublicIP], env[envTurnPorts] = "203.0.113.10", "49160-49200"
-	if err := preflightPortal(env); err != nil {
-		t.Fatalf("full relay refused: %v", err)
 	}
 }

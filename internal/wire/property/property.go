@@ -24,6 +24,7 @@ import (
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/module"
 	"newmill-platform/internal/modules/payments/processor"
+	"newmill-platform/internal/modules/portal/portalweb"
 	propertym "newmill-platform/internal/modules/property"
 	propmigrations "newmill-platform/internal/modules/property/migrations"
 	"newmill-platform/internal/modules/property/propapi"
@@ -38,6 +39,7 @@ import (
 	"newmill-platform/internal/switches"
 	"newmill-platform/internal/tenants/pgtenants"
 	"newmill-platform/internal/uploads"
+	portalw "newmill-platform/internal/wire/portal"
 )
 
 // Module is property management.
@@ -50,7 +52,7 @@ func Module() module.Module {
 			}
 			c.Deps.Data.Modules = append(c.Deps.Data.Modules, routes...)
 			c.Deps.Data.Uploads = append(c.Deps.Data.Uploads, kinds...)
-			return nil
+			return portalw.Provide(c, portalw.ServicePagesProperty, pages)
 		},
 		Jobs: func(c *module.Context) []server.Job {
 			// Until the assemblies replace NEWMILL_BUILD, property's jobs run in
@@ -327,4 +329,23 @@ func (l propertyLevels) Level(ctx context.Context, tenantID string) (switches.Le
 		return switches.Full, err
 	}
 	return t.Switches.NotificationContent, nil
+}
+
+// pages is property's part of the portal listener, in a property build
+// only: the field workers' sign-in and pages, and the residents' account
+// pages on the customer portal when the build has one.
+func pages(ctx context.Context, c *module.Context, in portalw.PagesIn) (portalw.PagesOut, error) {
+	if c.Deps.Build != build.Property {
+		return portalw.PagesOut{}, nil
+	}
+	field, err := Field(c.Pool, c.FieldKey, c.Deps.Data.Files, c.Server.ClinicID, c.Settings)
+	if err != nil {
+		return portalw.PagesOut{}, errors.New("field pages")
+	}
+	if in.Customer != nil {
+		if err := AccountPages(c.Pool, c.FieldKey, in.Customer, c.Settings); err != nil {
+			return portalw.PagesOut{}, errors.New("account pages")
+		}
+	}
+	return portalw.PagesOut{Sections: []portalweb.Section{field.Section()}}, nil
 }

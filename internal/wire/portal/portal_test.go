@@ -61,7 +61,7 @@ func TestPortalStartRefusals(t *testing.T) {
 		t.Fatal("a non-local portal address was not refused")
 	}
 	// ready refuses without settings.
-	if _, _, err := ready(&module.Context{}, &portalWired{}, "https://127.0.0.1:8444", nil, nil, nil); err == nil {
+	if _, _, err := ready(&module.Context{}, &portalWired{}, "https://127.0.0.1:8444", nil, nil); err == nil {
 		t.Fatal("Portal without wiring")
 	}
 }
