@@ -1,12 +1,16 @@
-//go:build !neutral
+//go:build !neutral && !a_neutral && !a_clinic && !a_property
 
 package main
 
 import (
 	"newmill-platform/internal/assembly/all"
+	"newmill-platform/internal/build"
 	"newmill-platform/internal/module"
 )
 
-// assembly is the modules this server is built with: every module, unless
-// built with -tags neutral (plan v2, 2026-11-22).
-func assembly() []module.Module { return all.Modules() }
+// The assembly this server is built with (plan v2, 2026-11-22): with no
+// assembly tag, every module, for development. It is the clinic product
+// on the Lite core.
+func assembly() []module.Module      { return all.Modules() }
+func assemblyProfile() build.Profile { return build.Clinic }
+func assemblyFull() bool             { return false }

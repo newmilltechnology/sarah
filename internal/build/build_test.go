@@ -8,7 +8,7 @@ import (
 )
 
 func TestParse(t *testing.T) {
-	for in, want := range map[string]Profile{"": Clinic, "clinic": Clinic, "property": Property} {
+	for in, want := range map[string]Profile{"": Clinic, "clinic": Clinic, "property": Property, "neutral": Neutral} {
 		if got, err := Parse(in); err != nil || got != want {
 			t.Errorf("Parse(%q) = %q, %v", in, got, err)
 		}
@@ -31,6 +31,8 @@ func TestRolesPerProfile(t *testing.T) {
 		{"", authz.RoleClinician, true}, {"", authz.RoleVendor, false},
 		{Property, authz.RoleMaintenanceTech, true}, {Property, authz.RoleVendor, true}, {Property, authz.RoleAdmin, true},
 		{Property, authz.RoleClinician, false}, {Property, authz.RoleFrontDesk, false},
+		{Neutral, authz.RoleFrontDesk, true}, {Neutral, authz.RoleAdmin, true},
+		{Neutral, authz.RoleClinician, false}, {Neutral, authz.RoleMaintenanceTech, false}, {Neutral, authz.RoleVendor, false},
 		{Profile("SYNTH"), authz.RoleAdmin, false},
 	}
 	for _, c := range cases {

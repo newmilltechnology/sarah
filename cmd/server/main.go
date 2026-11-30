@@ -17,7 +17,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"newmill-platform/internal/build"
 	"newmill-platform/internal/config"
 	"newmill-platform/internal/phiguard"
 	"newmill-platform/internal/server"
@@ -106,15 +105,16 @@ func run(ctx context.Context, opts options) error {
 	// Wire fills module.Context.Server from the configuration; the
 	// certificate folder is this command's flag, handed to it the same way.
 	m[envCertsDir] = opts.Certs
+	// The assembly decides the product: NEWMILL_BUILD is no longer read,
+	// and whatever the environment says is replaced by the assembly's
+	// profile, which the modules see as module.Context.Server.Build.
+	profile := assemblyProfile()
+	m[envBuild] = profile.Name()
 	wired, err := serverwire.Wire(pool, cfg.FieldKey, logger, mods, m)
 	if err != nil {
 		return err
 	}
 	deps := wired.Deps
-	profile, err := build.Parse(m["NEWMILL_BUILD"])
-	if err != nil {
-		return errors.New("NEWMILL_BUILD must be clinic or property")
-	}
 	deps.Build = profile
 	deps.DataDir = m[envDataDir]
 	// Uploads keep their sealed chunks in the data folder; without one, no
@@ -126,7 +126,7 @@ func run(ctx context.Context, opts options) error {
 		}
 		deps.Data.Files = files
 	}
-	deps.LockedSettings = lockedSettings(m["NEWMILL_LOCKED_SETTINGS"])
+	deps.LockedSettings = lockedFor(assemblyFull(), m["NEWMILL_LOCKED_SETTINGS"])
 	deps.Settings.Locks = deps.LockedSettings
 	if bm, ok := backupManager(m); ok {
 		deps.Backup = bm

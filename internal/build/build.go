@@ -1,6 +1,8 @@
 // Package build names the product a server is built as: the clinic product
-// or the property product (Nicky, 2026-11-20). One code base serves both; the
-// profile decides which staff roles an admin may give and which words and
+// or the property product (Nicky, 2026-11-20), or the neutral base that
+// carries neither industry layer (plan v2). One code base serves all three;
+// the assembly a server is built with gives its profile, and the profile
+// decides which staff roles an admin may give and which words and
 // pages the window shows. It never widens what a role may do.
 package build
 
@@ -13,22 +15,25 @@ import (
 // Profile is the product this server is.
 type Profile string
 
-// The two products.
+// The three products.
 const (
 	Clinic   Profile = "clinic"
 	Property Profile = "property"
+	Neutral  Profile = "neutral"
 )
 
 // ErrUnknown is returned by Parse for a value that names no product.
 var ErrUnknown = errors.New("build: unknown profile")
 
-// Parse reads NEWMILL_BUILD: empty is Clinic.
+// Parse reads a profile's name: empty is Clinic.
 func Parse(s string) (Profile, error) {
 	switch Profile(s) {
 	case "", Clinic:
 		return Clinic, nil
 	case Property:
 		return Property, nil
+	case Neutral:
+		return Neutral, nil
 	}
 	return "", ErrUnknown
 }
@@ -41,6 +46,10 @@ func (p Profile) StaffRoles() []authz.Role {
 		return []authz.Role{authz.RoleClinician, authz.RoleFrontDesk, authz.RoleAdmin}
 	case Property:
 		return []authz.Role{authz.RoleMaintenanceTech, authz.RoleVendor, authz.RoleAdmin}
+	case Neutral:
+		// authz has no neutral staff role; the front desk is the one clinic
+		// role that names no clinical work, so the neutral base offers it.
+		return []authz.Role{authz.RoleFrontDesk, authz.RoleAdmin}
 	}
 	return nil
 }
