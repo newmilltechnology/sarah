@@ -23,12 +23,14 @@ import (
 	"newmill-platform/internal/identity/session/pgsession"
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/module"
+	"newmill-platform/internal/modules/customers/custsvc"
 	"newmill-platform/internal/modules/payments/processor"
 	"newmill-platform/internal/modules/portal/portalweb"
 	propertym "newmill-platform/internal/modules/property"
 	propmigrations "newmill-platform/internal/modules/property/migrations"
 	"newmill-platform/internal/modules/property/propapi"
 	"newmill-platform/internal/modules/property/propfield"
+	"newmill-platform/internal/modules/property/proplayer"
 	"newmill-platform/internal/modules/property/proppg"
 	"newmill-platform/internal/modules/property/propresident"
 	"newmill-platform/internal/modules/property/propsvc"
@@ -44,9 +46,16 @@ import (
 
 // Module is property management.
 func Module() module.Module {
-	return module.Module{Name: "property", Requires: []string{"payments", "portal", "reminders"}, Migrations: propmigrations.FS,
+	return module.Module{Name: "property", Requires: []string{"customers", "payments", "portal", "reminders"}, Migrations: propmigrations.FS,
 		Settings: propertym.Settings, Data: func(c *module.Context) error {
-			routes, kinds, err := Routes(c.Pool, c.FieldKey, c.Settings)
+			// The property layer's words for a customer: a resident is a
+			// customer record (property step 6).
+			if reg, ok := module.Get[*custsvc.Registry](c, custsvc.ServiceRegistry); ok {
+				if err := proplayer.Register(reg); err != nil {
+					return errors.New("property layer registration")
+				}
+			}
+			routes, kinds, err := Routes(c.Pool, c.FieldKey, c.Settings, peopleOf(c))
 			if err != nil {
 				return err
 			}
@@ -60,7 +69,8 @@ func Module() module.Module {
 			if c.Deps.Build != build.Property {
 				return nil
 			}
-			return []server.Job{PropertyRentJob(c.Pool, *c.Deps), PropertyEraseJob(c.Pool, *c.Deps), PropertySendJob(c.Pool, *c.Deps)}
+			ppl := peopleOf(c)
+			return []server.Job{PropertyRentJob(c.Pool, *c.Deps, ppl), PropertyEraseJob(c.Pool, *c.Deps, ppl), PropertySendJob(c.Pool, *c.Deps, ppl)}
 		}}
 }
 
@@ -70,8 +80,8 @@ func Module() module.Module {
 // the build's locks apply. No card processor is chosen yet: card payments
 // stay off whatever the business's setting says, and the processor
 // refuses.
-func Routes(pool *pgxpool.Pool, fieldKey []byte, set *settings.Settings) ([]server.ModuleRoute, []uploads.Kind, error) {
-	svc, err := propertyService(pool, fieldKey, set)
+func Routes(pool *pgxpool.Pool, fieldKey []byte, set *settings.Settings, people propsvc.People) ([]server.ModuleRoute, []uploads.Kind, error) {
+	svc, err := propertyService(pool, fieldKey, set, people)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -82,7 +92,7 @@ func Routes(pool *pgxpool.Pool, fieldKey []byte, set *settings.Settings) ([]serv
 // listener of clinicID. files is the server's upload path (nil: no
 // uploads from the phone). set is the server's settings. A module adds
 // its phone pages here, one line each.
-func Field(pool *pgxpool.Pool, fieldKey []byte, files *uploads.Service, clinicID string, set *settings.Settings) (*fieldweb.Field, error) {
+func Field(pool *pgxpool.Pool, fieldKey []byte, files *uploads.Service, clinicID string, set *settings.Settings, people propsvc.People) (*fieldweb.Field, error) {
 	f, err := fieldweb.New(fieldweb.Deps{
 		Users:    pgusers.New(pool),
 		Sessions: session.NewManager(pgsession.New(pool), time.Now),
@@ -95,7 +105,7 @@ func Field(pool *pgxpool.Pool, fieldKey []byte, files *uploads.Service, clinicID
 	if err != nil {
 		return nil, errors.New("field pages")
 	}
-	if err := PropertyField(pool, fieldKey, f, set); err != nil {
+	if err := PropertyField(pool, fieldKey, f, set, people); err != nil {
 		return nil, errors.New("field pages")
 	}
 	return f, nil
@@ -104,11 +114,11 @@ func Field(pool *pgxpool.Pool, fieldKey []byte, files *uploads.Service, clinicID
 // PropertyField adds the maintenance tech's and vendor's phone pages to
 // the field layer f, and makes their job list the page a signed-in worker
 // lands on. The settings are read the way the staff routes read them.
-func PropertyField(pool *pgxpool.Pool, fieldKey []byte, f *fieldweb.Field, set *settings.Settings) error {
+func PropertyField(pool *pgxpool.Pool, fieldKey []byte, f *fieldweb.Field, set *settings.Settings, people propsvc.People) error {
 	if f == nil {
 		return errors.New("property: field layer is required")
 	}
-	svc, err := propertyService(pool, fieldKey, set)
+	svc, err := propertyService(pool, fieldKey, set, people)
 	if err != nil {
 		return err
 	}
@@ -128,11 +138,11 @@ func PropertyField(pool *pgxpool.Pool, fieldKey []byte, f *fieldweb.Field, set *
 // and makes the lease page home. The property module's pages keep their
 // content (its move onto the customers module is property's step 6); only
 // the paths they register under change. set is the server's settings.
-func AccountPages(pool *pgxpool.Pool, fieldKey []byte, p *customerweb.Portal, set *settings.Settings) error {
+func AccountPages(pool *pgxpool.Pool, fieldKey []byte, p *customerweb.Portal, set *settings.Settings, people propsvc.People) error {
 	if p == nil {
 		return errors.New("property: customer portal is required")
 	}
-	svc, err := propertyService(pool, fieldKey, set)
+	svc, err := propertyService(pool, fieldKey, set, people)
 	if err != nil {
 		return err
 	}
@@ -153,11 +163,11 @@ func AccountPages(pool *pgxpool.Pool, fieldKey []byte, p *customerweb.Portal, se
 // Service is the property service over pool with the build's settings,
 // for the synthetic seed (internal/seeddemo), which goes through the
 // service so every change is audited.
-func Service(pool *pgxpool.Pool, fieldKey []byte, set *settings.Settings) (*propsvc.Service, error) {
-	return propertyService(pool, fieldKey, set)
+func Service(pool *pgxpool.Pool, fieldKey []byte, set *settings.Settings, people propsvc.People) (*propsvc.Service, error) {
+	return propertyService(pool, fieldKey, set, people)
 }
 
-func propertyService(pool *pgxpool.Pool, fieldKey []byte, set *settings.Settings) (*propsvc.Service, error) {
+func propertyService(pool *pgxpool.Pool, fieldKey []byte, set *settings.Settings, people propsvc.People) (*propsvc.Service, error) {
 	if pool == nil || set == nil {
 		return nil, errors.New("property: pool and settings are required")
 	}
@@ -169,6 +179,9 @@ func propertyService(pool *pgxpool.Pool, fieldKey []byte, set *settings.Settings
 		noProcessor{}, propertyConfig{set: set}, time.Now)
 	if err != nil {
 		return nil, errors.New("property service")
+	}
+	if people != nil {
+		svc.SetPeople(people)
 	}
 	return svc, nil
 }
@@ -223,12 +236,12 @@ const PropertyRentEvery = time.Hour
 // lease's rent and late fees for the business's calendar date. The server
 // runs on the business's own machine, so its local clock gives that date.
 // Missing parts leave the job with no Run, which RunJobs skips and logs.
-func PropertyRentJob(pool *pgxpool.Pool, deps server.Deps) server.Job {
+func PropertyRentJob(pool *pgxpool.Pool, deps server.Deps, people propsvc.People) server.Job {
 	j := server.Job{Name: PropertyRentJobName, Every: PropertyRentEvery}
 	if pool == nil || deps.Settings == nil {
 		return j
 	}
-	svc, err := propertyService(pool, deps.FieldKey, deps.Settings)
+	svc, err := propertyService(pool, deps.FieldKey, deps.Settings, people)
 	if err != nil {
 		return j
 	}
@@ -249,12 +262,12 @@ const PropertyEraseEvery = time.Hour
 // keep-for-N-days passed), their documents, and the photos and videos of
 // their requests through the core upload path. With no upload path or
 // database it has no Run, which RunJobs skips and logs.
-func PropertyEraseJob(pool *pgxpool.Pool, deps server.Deps) server.Job {
+func PropertyEraseJob(pool *pgxpool.Pool, deps server.Deps, people propsvc.People) server.Job {
 	j := server.Job{Name: propsvc.EraseJobName, Every: PropertyEraseEvery}
 	if pool == nil || deps.Settings == nil || deps.Data.Files == nil {
 		return j
 	}
-	svc, err := propertyService(pool, deps.FieldKey, deps.Settings)
+	svc, err := propertyService(pool, deps.FieldKey, deps.Settings, people)
 	if err != nil {
 		return j
 	}
@@ -282,12 +295,12 @@ const (
 // which sends nothing anywhere and takes synthetic addresses only, until
 // Nicky picks an email and text vendor. With no data folder, database or
 // settings the job has no Run, which RunJobs skips and logs.
-func PropertySendJob(pool *pgxpool.Pool, deps server.Deps) server.Job {
+func PropertySendJob(pool *pgxpool.Pool, deps server.Deps, people propsvc.People) server.Job {
 	j := server.Job{Name: PropertySendJobName, Every: PropertySendEvery}
 	if pool == nil || deps.Settings == nil || deps.DataDir == "" {
 		return j
 	}
-	svc, err := propertyService(pool, deps.FieldKey, deps.Settings)
+	svc, err := propertyService(pool, deps.FieldKey, deps.Settings, people)
 	if err != nil {
 		return j
 	}
@@ -345,12 +358,12 @@ func pages(ctx context.Context, c *module.Context, in portalw.PagesIn) (portalw.
 	if c.Deps.Build != build.Property {
 		return portalw.PagesOut{}, nil
 	}
-	field, err := Field(c.Pool, c.FieldKey, c.Deps.Data.Files, c.Server.ClinicID, c.Settings)
+	field, err := Field(c.Pool, c.FieldKey, c.Deps.Data.Files, c.Server.ClinicID, c.Settings, peopleOf(c))
 	if err != nil {
 		return portalw.PagesOut{}, errors.New("field pages")
 	}
 	if in.Customer != nil {
-		if err := AccountPages(c.Pool, c.FieldKey, in.Customer, c.Settings); err != nil {
+		if err := AccountPages(c.Pool, c.FieldKey, in.Customer, c.Settings, peopleOf(c)); err != nil {
 			return portalw.PagesOut{}, errors.New("account pages")
 		}
 	}

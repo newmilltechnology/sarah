@@ -304,6 +304,15 @@ func (s *Service) eraseOne(ctx context.Context, job authz.SystemJob, tenantID st
 	if err := s.recordJob(ctx, job, tenantID, ActionResidentErase, ObjectResident, r.ID, OutcomeAllowed); err != nil {
 		return n, err
 	}
+	// The customer record first: a failure leaves the property's row
+	// unerased, so the next run tries both again; erasing an erased
+	// record again is no error.
+	if s.people != nil {
+		if err := s.people.Erase(ctx, tenantID, r.ID); err != nil {
+			_ = s.recordJob(ctx, job, tenantID, ActionResidentErase, ObjectResident, r.ID, OutcomeError)
+			return n, ErrInternal
+		}
+	}
 	if err := s.store.EraseResident(ctx, tenantID, e); err != nil {
 		_ = s.recordJob(ctx, job, tenantID, ActionResidentErase, ObjectResident, r.ID, OutcomeError)
 		if errors.Is(err, ErrConflict) {

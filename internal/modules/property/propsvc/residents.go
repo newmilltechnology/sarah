@@ -2,6 +2,7 @@ package propsvc
 
 import (
 	"context"
+	"sort"
 
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/modules/property"
@@ -15,7 +16,9 @@ type ResidentInput struct {
 	Archived                          bool // updates only
 }
 
-// CreateResident adds a resident. P1: admin and front desk.
+// CreateResident adds a resident. P1: admin and front desk. With the
+// build's People, the resident is a customer record first (its id is the
+// resident's), and the store keeps the property's own row.
 func (s *Service) CreateResident(ctx context.Context, a authz.Actor, in ResidentInput) (property.Resident, error) {
 	id, err := newID()
 	if err != nil {
@@ -30,13 +33,21 @@ func (s *Service) CreateResident(ctx context.Context, a authz.Actor, in Resident
 	if r.Validate() != nil {
 		return property.Resident{}, s.deny(ctx, a, st)
 	}
+	if s.people != nil {
+		cid, err := s.people.Add(ctx, a, r)
+		if err != nil {
+			_ = s.record(ctx, a.TenantID, a.UserID, st.action, st.objType, st.objID, OutcomeError)
+			return property.Resident{}, ErrInternal
+		}
+		r.ID, st.objID = cid, cid
+	}
 	return r, s.commit(ctx, a, st, func() error { return s.store.InsertResident(ctx, r, a.UserID) })
 }
 
 // UpdateResident changes a resident's names, addresses, consents or
 // archived.
 func (s *Service) UpdateResident(ctx context.Context, a authz.Actor, id string, in ResidentInput) (property.Resident, error) {
-	r, err := load(ctx, s, a, ObjectResident, id, func() (property.Resident, error) { return s.store.GetResident(ctx, a.TenantID, id) })
+	r, err := load(ctx, s, a, ObjectResident, id, func() (property.Resident, error) { return s.residentFor(ctx, a, id) })
 	if err != nil {
 		return property.Resident{}, err
 	}
@@ -49,12 +60,19 @@ func (s *Service) UpdateResident(ctx context.Context, a authz.Actor, id string, 
 	if r.Validate() != nil {
 		return property.Resident{}, s.deny(ctx, a, st)
 	}
-	return r, s.commit(ctx, a, st, func() error { return s.store.UpdateResident(ctx, r) })
+	return r, s.commit(ctx, a, st, func() error {
+		if s.people != nil && r.ErasedAt == nil {
+			if err := s.people.Change(ctx, a, r); err != nil {
+				return ErrInternal
+			}
+		}
+		return s.store.UpdateResident(ctx, r)
+	})
 }
 
 // GetResident returns one resident. The read is audited.
 func (s *Service) GetResident(ctx context.Context, a authz.Actor, id string) (property.Resident, error) {
-	r, err := load(ctx, s, a, ObjectResident, id, func() (property.Resident, error) { return s.store.GetResident(ctx, a.TenantID, id) })
+	r, err := load(ctx, s, a, ObjectResident, id, func() (property.Resident, error) { return s.residentFor(ctx, a, id) })
 	if err != nil {
 		return property.Resident{}, err
 	}
@@ -68,13 +86,31 @@ func (s *Service) GetResident(ctx context.Context, a authz.Actor, id string) (pr
 	return r, nil
 }
 
-// ListResidents returns every resident. The read is audited.
+// ListResidents returns every resident, by last then first name. The read
+// is audited.
 func (s *Service) ListResidents(ctx context.Context, a authz.Actor) ([]property.Resident, error) {
 	st := step{action: ActionResidentRead, objType: ObjectResident, class: phiguard.P1, act: authz.ActionRead, hidden: true}
 	if err := s.allow(ctx, a, st); err != nil {
 		return nil, err
 	}
 	out, err := s.store.ListResidents(ctx, a.TenantID)
+	if err == nil && s.people != nil {
+		for i := range out {
+			if out[i].ErasedAt != nil {
+				out[i] = tombstone(out[i])
+				continue
+			}
+			if err = s.people.Read(ctx, a, &out[i]); err != nil {
+				break
+			}
+		}
+		sort.SliceStable(out, func(i, j int) bool {
+			if out[i].LastName != out[j].LastName {
+				return out[i].LastName < out[j].LastName
+			}
+			return out[i].FirstName < out[j].FirstName
+		})
+	}
 	if err != nil {
 		_ = s.record(ctx, a.TenantID, a.UserID, st.action, st.objType, "", OutcomeError)
 		return nil, ErrInternal

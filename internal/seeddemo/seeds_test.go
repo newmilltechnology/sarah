@@ -96,10 +96,11 @@ func propertyCounts(ctx context.Context, t *testing.T, pool *pgxpool.Pool, id st
 	t.Helper()
 	if err := tenancy.WithTenant(ctx, pool, id, func(ctx context.Context, tx pgx.Tx) error {
 		for q, dst := range map[string]*int{
-			`SELECT count(*) FROM properties WHERE tenant_id = $1 AND synthetic`:                            &props,
-			`SELECT count(*) FROM property_units WHERE tenant_id = $1 AND synthetic`:                        &units,
-			`SELECT count(*) FROM property_residents WHERE tenant_id = $1 AND synthetic`:                    &residents,
-			`SELECT count(*) FROM property_leases WHERE tenant_id = $1 AND synthetic AND status = 'active'`: &active,
+			`SELECT count(*) FROM properties WHERE tenant_id = $1 AND synthetic`:     &props,
+			`SELECT count(*) FROM property_units WHERE tenant_id = $1 AND synthetic`: &units,
+			// A resident is a customer record, and the property keeps its own row.
+			`SELECT count(*) FROM property_residents r JOIN clients c ON c.id = r.id AND c.tenant_id = r.tenant_id WHERE r.tenant_id = $1 AND r.synthetic AND c.synthetic`: &residents,
+			`SELECT count(*) FROM property_leases WHERE tenant_id = $1 AND synthetic AND status = 'active'`:                                                                &active,
 		} {
 			if err := tx.QueryRow(ctx, q, id).Scan(dst); err != nil {
 				return err

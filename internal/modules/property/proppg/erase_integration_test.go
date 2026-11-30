@@ -50,7 +50,8 @@ func TestEraseResidentLive(t *testing.T) {
 	want(t, "erase again", s.EraseResident(ctx, a, er), propsvc.ErrConflict)
 
 	got, err := s.GetResident(ctx, a, resID)
-	if err != nil || got.ErasedAt == nil || got.FirstName != property.ErasedFirstName || got.Email != "" || got.Phone != "" || got.EmailOK || !got.Archived {
+	// The store keeps no names: the tombstone is the customers module's.
+	if err != nil || got.ErasedAt == nil || got.FirstName != "" || got.Email != "" || got.Phone != "" || got.EmailOK || !got.Archived {
 		t.Fatalf("resident %+v %v", got, err)
 	}
 	d, bytes, err := s.GetDocument(ctx, a, doc.ID)

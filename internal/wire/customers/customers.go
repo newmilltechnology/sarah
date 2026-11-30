@@ -29,17 +29,23 @@ import (
 // ServiceCustomerDirectory is the customers directory (custapi.Directory).
 const ServiceCustomerDirectory = "customers.directory"
 
-// eraseNoDocuments is why erase is forbidden in a build with documents: the
-// documents module has no erase of every document of one owner for a
-// system job, so an erased customer's documents would stay.
-const eraseNoDocuments = "documents cannot yet erase every document of a customer"
+// documentEraser gives the customers service the documents module's erase
+// of every document of one owner, so an erased customer's documents go
+// with the record.
+type documentEraser struct{ docs *documents.Service }
+
+func (d documentEraser) EraseOwned(ctx context.Context, job authz.SystemJob, tenantID, ownerType, ownerID string) error {
+	_, err := d.docs.EraseOwned(ctx, job, tenantID, ownerType, ownerID)
+	return err
+}
 
 // Module is the customer record: clients and their routes. Notes
 // and the care team are the clinical module's (wire/clinical). It
 // publishes the service, the directory and the registry layers add their
 // words, rules and grants to in their own Data hooks; its Jobs hook, which
 // runs after every Data hook, freezes the registry. With the documents
-// module earlier in the build it registers the "customer" owner type.
+// module earlier in the build it registers the "customer" owner type, and
+// erasing a customer erases their documents with them.
 func Module() module.Module {
 	return module.Module{Name: "customers", Migrations: customersmigrations.FS,
 		Data: func(c *module.Context) error {
@@ -62,9 +68,7 @@ func Module() module.Module {
 				if err := docs.Owners().AddOwner(customerOwner(clients)); err != nil {
 					return errors.New("customers document owner")
 				}
-				if err := clients.Registry().ForbidErase(eraseNoDocuments); err != nil {
-					return errors.New("customers registry")
-				}
+				clients.SetDocumentEraser(documentEraser{docs: docs})
 			}
 			wireutil.AddRoutes(c, custhttp.Routes(custhttp.Deps{Customers: clients}))
 			return nil

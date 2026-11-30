@@ -35,10 +35,10 @@ func TestPropertyFieldPagesMount(t *testing.T) {
 	if err := f.SetHome(propfield.Prefix + "jobs"); err != nil {
 		t.Errorf("home: %v", err)
 	}
-	if err := PropertyField(nil, nil, nil, nil); err == nil {
+	if err := PropertyField(nil, nil, nil, nil, nil); err == nil {
 		t.Error("built with no field layer")
 	}
-	if err := PropertyField(nil, nil, f, nil); err == nil {
+	if err := PropertyField(nil, nil, f, nil, nil); err == nil {
 		t.Error("built with no pool")
 	}
 }
@@ -46,7 +46,7 @@ func TestPropertyFieldPagesMount(t *testing.T) {
 // The rent job joins the server's jobs only in a property build, and has
 // no Run without a database.
 func TestPropertyRentJob(t *testing.T) {
-	j := PropertyRentJob(nil, server.Deps{})
+	j := PropertyRentJob(nil, server.Deps{}, nil)
 	if j.Name != PropertyRentJobName || j.Every < server.MinJobInterval || j.Run != nil {
 		t.Errorf("job %+v", j)
 	}
@@ -64,7 +64,7 @@ func TestPropertyRentJob(t *testing.T) {
 	if !has(testJobs(server.Deps{Build: build.Property})) {
 		t.Error("no rent job in a property build")
 	}
-	if e := PropertyEraseJob(nil, server.Deps{}); e.Name != propsvc.EraseJobName || e.Every < server.MinJobInterval || e.Run != nil {
+	if e := PropertyEraseJob(nil, server.Deps{}, nil); e.Name != propsvc.EraseJobName || e.Every < server.MinJobInterval || e.Run != nil {
 		t.Errorf("erase job %+v", e)
 	}
 	names := map[string]bool{}

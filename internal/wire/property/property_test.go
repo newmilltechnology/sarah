@@ -26,7 +26,7 @@ func TestPropertyRoutesMount(t *testing.T) {
 }
 
 func TestPropertyNeedsPoolAndSettings(t *testing.T) {
-	if _, _, err := Routes(nil, nil, nil); err == nil {
+	if _, _, err := Routes(nil, nil, nil, nil); err == nil {
 		t.Fatal("built without a pool")
 	}
 }

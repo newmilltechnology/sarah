@@ -88,7 +88,7 @@ func setup(ctx context.Context, t *testing.T) (owner, app *pgxpool.Pool, fsys fu
 	}
 	t.Cleanup(app.Close)
 	return owner, app, func() error {
-		for i := 0; i < 13; i++ {
+		for i := 0; i < 14; i++ {
 			if _, err := migrate.Down(ctx, owner, merged); err != nil {
 				return err
 			}
@@ -123,9 +123,9 @@ func TestPropertyTablesLive(t *testing.T) {
 	mustOK("property", `INSERT INTO properties (id, tenant_id, name, street, city, kind, synthetic) VALUES ($1, $2, 'SYNTH Court', '1 Example Way', 'Testville', 'residential', true)`, prop, a)
 	mustOK("unit", `INSERT INTO property_units (id, tenant_id, property_id, label, bedrooms, bathrooms, half_baths, square_feet, market_rent_cents, currency, status, synthetic)
 		VALUES ($1, $2, $3, '2B', 2, 1, 0, 900, 150000, 'USD', 'vacant', true)`, unit, a, prop)
-	mustOK("resident", `INSERT INTO property_residents (id, tenant_id, first_name, last_name, email, email_ok, synthetic) VALUES ($1, $2, 'SYNTH Ada', 'Example', 'synth-ada@example.com', true, true)`, res, a)
-	mustFail("non-synthetic resident", a, `INSERT INTO property_residents (id, tenant_id, first_name, last_name, synthetic) VALUES ($1, $2, 'SYNTH', 'X', false)`, uuid(t), a)
-	mustFail("sms_ok without phone", a, `INSERT INTO property_residents (id, tenant_id, first_name, last_name, sms_ok, synthetic) VALUES ($1, $2, 'SYNTH', 'X', true, true)`, uuid(t), a)
+	mustOK("resident", `INSERT INTO property_residents (id, tenant_id, synthetic) VALUES ($1, $2, true)`, res, a)
+	mustFail("non-synthetic resident", a, `INSERT INTO property_residents (id, tenant_id, synthetic) VALUES ($1, $2, false)`, uuid(t), a)
+	mustFail("erased resident not archived", a, `INSERT INTO property_residents (id, tenant_id, erased_at, synthetic) VALUES ($1, $2, now(), true)`, uuid(t), a)
 	// Tenant B cannot point at tenant A's property, nor see it.
 	mustFail("cross-tenant unit", b, `INSERT INTO property_units (id, tenant_id, property_id, label, bedrooms, bathrooms, half_baths, square_feet, market_rent_cents, currency, status, synthetic)
 		VALUES ($1, $2, $3, '9Z', 0, 0, 0, 0, 0, 'USD', 'vacant', true)`, uuid(t), b, prop)

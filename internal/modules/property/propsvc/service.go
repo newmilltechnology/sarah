@@ -104,6 +104,7 @@ type Service struct {
 	proc   processor.Processor
 	config ConfigSource
 	clock  func() time.Time
+	people People // nil: the store's rows carry every field (SetPeople)
 }
 
 // NewService returns a Service; every argument but clock is required.

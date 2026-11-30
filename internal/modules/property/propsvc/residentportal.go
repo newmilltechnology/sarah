@@ -74,7 +74,7 @@ func (s *Service) FindResident(ctx context.Context, tenantID, channel, address s
 	if !cfg.Enabled {
 		return "", false, nil
 	}
-	residents, err := s.store.ListResidents(ctx, tenantID)
+	residents, err := s.residentsForJob(ctx, tenantID)
 	if err != nil {
 		return "", false, ErrInternal
 	}
@@ -141,7 +141,7 @@ func (s *Service) residentLeases(ctx context.Context, ref ResidentRef) (property
 	if !cfg.Enabled {
 		return property.Resident{}, nil, nil
 	}
-	r, err := s.store.GetResident(ctx, ref.TenantID, ref.ResidentID)
+	r, err := s.residentForJob(ctx, ref.TenantID, ref.ResidentID)
 	if errors.Is(err, ErrNotFound) {
 		return property.Resident{}, nil, nil
 	}

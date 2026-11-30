@@ -177,12 +177,15 @@ func (s *Store) ListUnits(ctx context.Context, tenantID, propertyID string) ([]p
 	return out, err
 }
 
-const residentCols = `id::text, tenant_id::text, first_name, last_name, email, phone, email_ok, sms_ok,
+// residentCols are the property's own resident row: the personal fields
+// live in the customers module (migration 10014), and a row read here
+// carries none of them.
+const residentCols = `id::text, tenant_id::text,
 	archived_at IS NOT NULL, synthetic, created_at, erased_at`
 
 func scanResident(row scanner) (property.Resident, error) {
 	var r property.Resident
-	if err := row.Scan(&r.ID, &r.TenantID, &r.FirstName, &r.LastName, &r.Email, &r.Phone, &r.EmailOK, &r.SMSOK,
+	if err := row.Scan(&r.ID, &r.TenantID,
 		&r.Archived, &r.Synthetic, &r.CreatedAt, &r.ErasedAt); err != nil {
 		return property.Resident{}, err
 	}
@@ -208,9 +211,9 @@ func (s *Store) InsertResident(ctx context.Context, r property.Resident, by stri
 	}
 	return s.tx(ctx, r.TenantID, "insert resident", func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO property_residents
-			(id, tenant_id, first_name, last_name, email, phone, email_ok, sms_ok, archived_at, created_by, synthetic, created_at)
-			VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10::uuid, $11, $12)`,
-			r.ID, r.TenantID, r.FirstName, r.LastName, r.Email, r.Phone, r.EmailOK, r.SMSOK, archived,
+			(id, tenant_id, archived_at, created_by, synthetic, created_at)
+			VALUES ($1::uuid, $2::uuid, $3, $4::uuid, $5, $6)`,
+			r.ID, r.TenantID, archived,
 			nullable(by), r.Synthetic, r.CreatedAt.UTC())
 		return classify(err)
 	})
@@ -225,10 +228,10 @@ func (s *Store) UpdateResident(ctx context.Context, r property.Resident) error {
 		return propsvc.ErrConflict
 	}
 	return s.tx(ctx, r.TenantID, "update resident", func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE property_residents SET first_name = $3, last_name = $4, email = $5, phone = $6,
-			email_ok = $7, sms_ok = $8, archived_at = CASE WHEN $9 THEN COALESCE(archived_at, $10) ELSE NULL END
+		tag, err := tx.Exec(ctx, `UPDATE property_residents SET
+			archived_at = CASE WHEN $3 THEN COALESCE(archived_at, $4) ELSE NULL END
 			WHERE id = $1::uuid AND tenant_id = $2::uuid AND erased_at IS NULL`,
-			r.ID, r.TenantID, r.FirstName, r.LastName, r.Email, r.Phone, r.EmailOK, r.SMSOK, r.Archived, time.Now().UTC())
+			r.ID, r.TenantID, r.Archived, time.Now().UTC())
 		if err == nil && tag.RowsAffected() == 0 {
 			return residentGone(ctx, tx, r.TenantID, r.ID)
 		}
@@ -250,11 +253,12 @@ func (s *Store) GetResident(ctx context.Context, tenantID, id string) (property.
 	return r, err
 }
 
-// ListResidents implements propsvc.Store, by last then first name.
+// ListResidents implements propsvc.Store, oldest first; the service
+// orders by name once it has read the names.
 func (s *Store) ListResidents(ctx context.Context, tenantID string) ([]property.Resident, error) {
 	var out []property.Resident
 	err := s.tx(ctx, tenantID, "list residents", func(ctx context.Context, tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+residentCols+` FROM property_residents WHERE tenant_id = $1::uuid ORDER BY last_name, first_name, id`, tenantID)
+		rows, err := tx.Query(ctx, `SELECT `+residentCols+` FROM property_residents WHERE tenant_id = $1::uuid ORDER BY created_at, id`, tenantID)
 		if err != nil {
 			return err
 		}

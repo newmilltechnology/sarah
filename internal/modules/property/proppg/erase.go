@@ -25,7 +25,8 @@ func residentGone(ctx context.Context, tx pgx.Tx, tenantID, id string) error {
 }
 
 // EraseResident implements propsvc.Store, in one transaction. The
-// tombstone values come from the model's constants, never from the old row.
+// resident's personal fields went with its customer record (propsvc
+// erases that first); this marks the property's row erased.
 func (s *Store) EraseResident(ctx context.Context, tenantID string, e propsvc.Erasure) error {
 	r := e.Resident
 	if r.TenantID != tenantID || r.ErasedAt == nil || r.Validate() != nil || !uuidsOK(append(append(append([]string{r.ID},
@@ -34,10 +35,9 @@ func (s *Store) EraseResident(ctx context.Context, tenantID string, e propsvc.Er
 	}
 	at := e.At.UTC()
 	return s.tx(ctx, tenantID, "erase resident", func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE property_residents SET first_name = $3, last_name = $4, email = '', phone = '',
-			email_ok = false, sms_ok = false, archived_at = COALESCE(archived_at, $5), erased_at = $5
+		tag, err := tx.Exec(ctx, `UPDATE property_residents SET archived_at = COALESCE(archived_at, $3), erased_at = $3
 			WHERE id = $1::uuid AND tenant_id = $2::uuid AND erased_at IS NULL`,
-			r.ID, tenantID, property.ErasedFirstName, property.ErasedLastName, at)
+			r.ID, tenantID, at)
 		if err != nil {
 			return classify(err)
 		}

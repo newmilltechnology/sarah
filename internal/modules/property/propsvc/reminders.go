@@ -95,7 +95,7 @@ func (s *Service) PlanReminders(ctx context.Context, job authz.SystemJob, tenant
 				return nil, err
 			}
 			for _, rid := range l.ResidentIDs {
-				r, err := s.store.GetResident(ctx, tenantID, rid)
+				r, err := s.residentForJob(ctx, tenantID, rid)
 				if err != nil {
 					return nil, ErrInternal
 				}

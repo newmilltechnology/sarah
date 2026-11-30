@@ -19,7 +19,7 @@ func testJobs(deps server.Deps) []server.Job {
 // database, settings and a data folder.
 func TestPropertySendJob(t *testing.T) {
 	for _, d := range []server.Deps{{}, {DataDir: t.TempDir()}} {
-		if j := PropertySendJob(nil, d); j.Name != PropertySendJobName || j.Every < server.MinJobInterval || j.Run != nil {
+		if j := PropertySendJob(nil, d, nil); j.Name != PropertySendJobName || j.Every < server.MinJobInterval || j.Run != nil {
 			t.Errorf("job %+v", j)
 		}
 	}
