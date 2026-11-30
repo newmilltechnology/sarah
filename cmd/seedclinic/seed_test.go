@@ -1,3 +1,5 @@
+//go:build !assembly || a_clinic
+
 package main
 
 import (

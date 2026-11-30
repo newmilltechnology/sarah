@@ -1,3 +1,5 @@
+//go:build !assembly || a_clinic
+
 // Command seedclinic creates one synthetic clinic ready to try in the window:
 // an admin, a front desk and a clinician login (each a password plus an
 // authenticator-app secret), appointment types, the clinician's schedule,
