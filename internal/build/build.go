@@ -1,9 +1,9 @@
 // Package build names the product a server is built as: the clinic product
-// or the property product (Nicky, 2026-11-20), or the neutral base that
-// carries neither industry layer (plan v2). One code base serves all three;
-// the assembly a server is built with gives its profile, and the profile
-// decides which staff roles an admin may give and which words and
-// pages the window shows. It never widens what a role may do.
+// or the property product (Nicky, 2026-11-20), the construction product, or
+// the neutral base that carries no industry layer (plan v2). One code base
+// serves them all; the assembly a server is built with gives its profile,
+// and the profile decides which staff roles an admin may give and which
+// words and pages the window shows. It never widens what a role may do.
 package build
 
 import (
@@ -15,11 +15,12 @@ import (
 // Profile is the product this server is.
 type Profile string
 
-// The three products.
+// The products.
 const (
-	Clinic   Profile = "clinic"
-	Property Profile = "property"
-	Neutral  Profile = "neutral"
+	Clinic       Profile = "clinic"
+	Property     Profile = "property"
+	Neutral      Profile = "neutral"
+	Construction Profile = "construction"
 )
 
 // ErrUnknown is returned by Parse for a value that names no product.
@@ -34,6 +35,8 @@ func Parse(s string) (Profile, error) {
 		return Property, nil
 	case Neutral:
 		return Neutral, nil
+	case Construction:
+		return Construction, nil
 	}
 	return "", ErrUnknown
 }
@@ -50,6 +53,11 @@ func (p Profile) StaffRoles() []authz.Role {
 		// authz has no neutral staff role; the front desk is the one clinic
 		// role that names no clinical work, so the neutral base offers it.
 		return []authz.Role{authz.RoleFrontDesk, authz.RoleAdmin}
+	case Construction:
+		// The office is the admin; the crew is the field role, with the front
+		// desk for office staff who are not admins. Vendors are outside
+		// firms and are not offered.
+		return []authz.Role{authz.RoleMaintenanceTech, authz.RoleFrontDesk, authz.RoleAdmin}
 	}
 	return nil
 }

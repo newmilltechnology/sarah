@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"newmill-platform/internal/assembly/clinic"
+	"newmill-platform/internal/assembly/construction"
 	"newmill-platform/internal/assembly/neutral"
 	"newmill-platform/internal/assembly/property"
 )
@@ -59,7 +60,7 @@ var moduleWords = map[string]string{
 	"portal": "m_portal", "property": "m_property", "scanning": "m_scanning", "scanpdf": "m_property",
 	"stafftime": "m_stafftime", "tasks": "m_tasks", "visit": "m_videovisits", "videovisits": "m_videovisits",
 	"telehealth": "m_videovisits", "scheduling": "m_scheduling", "customers": "m_customers",
-	"clinical": "m_clinical",
+	"clinical": "m_clinical", "construction": "m_construction", "mileage": "m_mileage",
 }
 
 // TestWindowFilesTagged: a file named for a module carries that module's
@@ -67,7 +68,7 @@ var moduleWords = map[string]string{
 // names a module some assembly carries.
 func TestWindowFilesTagged(t *testing.T) {
 	carried := map[string]bool{}
-	for _, tags := range [][]string{neutral.Tags(), clinic.Tags(), property.Tags()} {
+	for _, tags := range [][]string{neutral.Tags(), clinic.Tags(), property.Tags(), construction.Tags()} {
 		for _, tg := range tags {
 			carried[tg] = true
 		}
@@ -90,7 +91,7 @@ func TestWindowFilesTagged(t *testing.T) {
 // whose module it lacks: those are left out of its build.
 func TestWindowFilesPerAssembly(t *testing.T) {
 	files := windowFiles(t)
-	for name, tags := range map[string][]string{"neutral": neutral.Tags(), "clinic": clinic.Tags(), "property": property.Tags()} {
+	for name, tags := range map[string][]string{"neutral": neutral.Tags(), "clinic": clinic.Tags(), "property": property.Tags(), "construction": construction.Tags()} {
 		var out []string
 		for path, tag := range files {
 			if tag != "" && !slices.Contains(tags, tag) {

@@ -28,11 +28,6 @@ type PortalBookingRequest struct {
 	AppointmentID     string     `json:"appointment_id,omitempty"`
 }
 
-// RevokePortalLink closes a link for good.
-func (c *Client) RevokePortalLink(ctx context.Context, linkID string) error {
-	return c.call(ctx, http.MethodPost, "/v1/portal/links/"+url.PathEscape(linkID)+"/revoke", map[string]string{}, nil, nil)
-}
-
 // PortalBookingRequests lists booking requests with a status ("" for all).
 func (c *Client) PortalBookingRequests(ctx context.Context, status string) ([]PortalBookingRequest, error) {
 	var out []PortalBookingRequest

@@ -16,6 +16,7 @@ import (
 	formswire "newmill-platform/internal/wire/forms"
 	invoicingwire "newmill-platform/internal/wire/invoicing"
 	messagingwire "newmill-platform/internal/wire/messaging"
+	mileagewire "newmill-platform/internal/wire/mileage"
 	notificationswire "newmill-platform/internal/wire/notifications"
 	paymentswire "newmill-platform/internal/wire/payments"
 	portalwire "newmill-platform/internal/wire/portal"
@@ -41,6 +42,7 @@ func Modules() []module.Module {
 		messagingwire.Module(),
 		invoicingwire.Module(),
 		formswire.Module(),
+		mileagewire.Module(),
 		// A new module adds its own line here, in Requires order.
 	}
 }

@@ -9,12 +9,14 @@ import (
 	aewire "newmill-platform/internal/wire/ai"
 	claimswire "newmill-platform/internal/wire/claims"
 	clinicalwire "newmill-platform/internal/wire/clinical"
+	constructionwire "newmill-platform/internal/wire/construction"
 	customerswire "newmill-platform/internal/wire/customers"
 	documentswire "newmill-platform/internal/wire/documents"
 	estimateswire "newmill-platform/internal/wire/estimates"
 	formswire "newmill-platform/internal/wire/forms"
 	invoicingwire "newmill-platform/internal/wire/invoicing"
 	messagingwire "newmill-platform/internal/wire/messaging"
+	mileagewire "newmill-platform/internal/wire/mileage"
 	notificationswire "newmill-platform/internal/wire/notifications"
 	paymentswire "newmill-platform/internal/wire/payments"
 	portalwire "newmill-platform/internal/wire/portal"
@@ -52,6 +54,8 @@ func Modules() []module.Module {
 		messagingwire.Module(),
 		invoicingwire.Module(),
 		formswire.Module(),
+		mileagewire.Module(),
+		constructionwire.Module(),
 		// A new module adds its own line here, in Requires order.
 	}
 }

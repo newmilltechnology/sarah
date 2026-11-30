@@ -9,15 +9,23 @@ import (
 // ErrLayersClash is CheckLayers' refusal: a build carries two industry
 // layers over the one customers base, and each gives customers its own words
 // and rules.
-var ErrLayersClash = errors.New("serverwire: a build carries both the clinical and the property layer; choose one")
+var ErrLayersClash = errors.New("serverwire: a build carries more than one industry layer; choose one")
 
-// CheckLayers refuses an assembly that carries both the clinical and the
-// property modules (plan v2: one industry layer per build). It is not yet
-// called at start-up: the all assembly, today's only full build, still
-// carries both, so enforcing it waits on the clinic and property assemblies
-// replacing it.
+// industryLayers are the modules that each make a build one industry's
+// product (plan v2: one industry layer per build).
+var industryLayers = []string{"clinical", "property", "construction"}
+
+// CheckLayers refuses an assembly that carries more than one industry
+// layer. It is not yet called at start-up: the all assembly, the
+// development build, carries every layer.
 func CheckLayers(mods []module.Module) error {
-	if module.Has(mods, "clinical") && module.Has(mods, "property") {
+	n := 0
+	for _, name := range industryLayers {
+		if module.Has(mods, name) {
+			n++
+		}
+	}
+	if n > 1 {
 		return ErrLayersClash
 	}
 	return nil

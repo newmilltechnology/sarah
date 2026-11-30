@@ -12,12 +12,14 @@ import (
 	"newmill-platform/internal/modules/ai/aimigrations"
 	claimmigrations "newmill-platform/internal/modules/claims/migrations"
 	clinicalmigrations "newmill-platform/internal/modules/clinical/migrations"
+	conmigrations "newmill-platform/internal/modules/construction/migrations"
 	clientmigrations "newmill-platform/internal/modules/customers/migrations"
 	docmigrations "newmill-platform/internal/modules/documents/migrations"
 	estmigrations "newmill-platform/internal/modules/estimates/migrations"
 	formsmigrations "newmill-platform/internal/modules/forms/migrations"
 	invmigrations "newmill-platform/internal/modules/invoicing/migrations"
 	msgmigrations "newmill-platform/internal/modules/messaging/migrations"
+	milmigrations "newmill-platform/internal/modules/mileage/migrations"
 	paymigrations "newmill-platform/internal/modules/payments/migrations"
 	portalmigrations "newmill-platform/internal/modules/portal/migrations"
 	notesmigrations "newmill-platform/internal/modules/progressnotes/migrations"
@@ -53,5 +55,7 @@ func FS() (fs.FS, error) {
 		clinicalmigrations.FS,
 		docmigrations.FS,
 		aimigrations.FS,
+		conmigrations.FS,
+		milmigrations.FS,
 	)
 }

@@ -14,6 +14,7 @@ import (
 
 	"newmill-platform/internal/allmigrations"
 	"newmill-platform/internal/migrate"
+	"newmill-platform/internal/modules/construction/conforms"
 	"newmill-platform/internal/tenancy"
 	"newmill-platform/internal/testdb"
 )
@@ -53,7 +54,8 @@ func TestNeutralAndPropertySeedsOverPostgres(t *testing.T) {
 	key := make([]byte, 32)
 	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
 	for name, seed := range map[string]func(context.Context, *pgxpool.Pool, []byte) (string, string, error){
-		"neutral": Neutral,
+		"neutral":      Neutral,
+		"construction": Construction,
 		"property": func(ctx context.Context, pool *pgxpool.Pool, key []byte) (string, string, error) {
 			return Property(ctx, pool, key, now)
 		},
@@ -79,8 +81,20 @@ func TestNeutralAndPropertySeedsOverPostgres(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if staff != 2 || real != 0 || covered || !strings.HasPrefix(tenantName, "SYNTH") {
+		wantStaff := 2
+		if name == "construction" {
+			wantStaff = 3
+		}
+		if staff != wantStaff || real != 0 || covered || !strings.HasPrefix(tenantName, "SYNTH") {
 			t.Errorf("%s: %q covered %v, %d staff (%d not synthetic)", name, tenantName, covered, staff, real)
+		}
+		if name == "construction" {
+			var templates int
+			if err := tenancy.WithTenant(ctx, pool, id, func(ctx context.Context, tx pgx.Tx) error {
+				return tx.QueryRow(ctx, `SELECT count(*) FROM forms_templates WHERE tenant_id = $1`, id).Scan(&templates)
+			}); err != nil || templates != len(conforms.Samples()) {
+				t.Errorf("construction sample forms = %d, %v", templates, err)
+			}
 		}
 		if name == "property" {
 			if p, u, r, a := propertyCounts(ctx, t, pool, id); p != 1 || u != 2 || r != 1 || a != 1 {

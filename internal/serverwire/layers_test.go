@@ -14,7 +14,10 @@ func TestCheckLayers(t *testing.T) {
 	if err := CheckLayers([]module.Module{customers, clinical, property}); err != ErrLayersClash {
 		t.Errorf("both layers = %v, want ErrLayersClash", err)
 	}
-	for _, mods := range [][]module.Module{{clinical}, {property}, nil} {
+	if err := CheckLayers([]module.Module{{Name: "construction"}, property}); err != ErrLayersClash {
+		t.Errorf("construction and property = %v, want ErrLayersClash", err)
+	}
+	for _, mods := range [][]module.Module{{clinical}, {property}, {{Name: "construction"}}, nil} {
 		if err := CheckLayers(mods); err != nil {
 			t.Errorf("CheckLayers(%v) = %v", mods, err)
 		}

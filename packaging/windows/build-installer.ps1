@@ -26,12 +26,12 @@
 #
 # Usage, from the repository root:
 #   .\packaging\windows\build-installer.ps1 -Build clinic [-Version 0.1.0] [-Product Bedstone]
-# -Build is neutral, clinic or property; client, server and setup are each built
+# -Build is neutral, clinic, property or construction; client, server and setup are each built
 # with that build's tags, and the installer is out\Bedstone-<Build>-Setup-<Version>.exe.
 # -Product is the working name the installer shows (branding comes later).
 
 param(
-    [Parameter(Mandatory = $true)][ValidateSet("neutral", "clinic", "property")][string]$Build,
+    [Parameter(Mandatory = $true)][ValidateSet("neutral", "clinic", "property", "construction")][string]$Build,
     [string]$Product = "Bedstone",
     [string]$Version = "0.1.0",
     [string]$PgDir = "C:\Program Files\PostgreSQL\18",

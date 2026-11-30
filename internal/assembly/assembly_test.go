@@ -10,6 +10,7 @@ import (
 
 	"newmill-platform/internal/assembly"
 	"newmill-platform/internal/assembly/clinic"
+	"newmill-platform/internal/assembly/construction"
 	"newmill-platform/internal/assembly/neutral"
 	"newmill-platform/internal/assembly/property"
 	"newmill-platform/internal/build"
@@ -43,6 +44,12 @@ var (
 			"newmill-platform/internal/careteam",
 		},
 		versions: [][2]int64{{5001, 5999}, {9001, 9999}, {18001, 18999}, {19001, 19999}}}
+	constructionLayer = layer{name: "construction",
+		packages: []string{
+			"newmill-platform/internal/modules/construction",
+			"newmill-platform/internal/wire/construction",
+		},
+		versions: [][2]int64{{21001, 21999}}}
 	propertyLayer = layer{name: "property",
 		packages: []string{
 			"newmill-platform/internal/modules/property",
@@ -64,9 +71,10 @@ type assemblyCase struct {
 
 func cases() []assemblyCase {
 	return []assemblyCase{
-		{"neutral", neutral.Modules(), neutral.Profile(), neutral.Full(), neutral.Tags(), []layer{clinicalLayer, propertyLayer}},
-		{"clinic", clinic.Modules(), clinic.Profile(), clinic.Full(), clinic.Tags(), []layer{propertyLayer}},
-		{"property", property.Modules(), property.Profile(), property.Full(), property.Tags(), []layer{clinicalLayer}},
+		{"neutral", neutral.Modules(), neutral.Profile(), neutral.Full(), neutral.Tags(), []layer{clinicalLayer, propertyLayer, constructionLayer}},
+		{"clinic", clinic.Modules(), clinic.Profile(), clinic.Full(), clinic.Tags(), []layer{propertyLayer, constructionLayer}},
+		{"property", property.Modules(), property.Profile(), property.Full(), property.Tags(), []layer{clinicalLayer, constructionLayer}},
+		{"construction", construction.Modules(), construction.Profile(), construction.Full(), construction.Tags(), []layer{clinicalLayer, propertyLayer}},
 	}
 }
 
@@ -90,7 +98,7 @@ func TestAssemblies(t *testing.T) {
 	want := map[string]struct {
 		p    build.Profile
 		full bool
-	}{"neutral": {build.Neutral, false}, "clinic": {build.Clinic, true}, "property": {build.Property, false}}
+	}{"neutral": {build.Neutral, false}, "clinic": {build.Clinic, true}, "property": {build.Property, false}, "construction": {build.Construction, false}}
 	for _, a := range cases() {
 		if err := module.Check(coremigrations.FS, a.mods); err != nil {
 			t.Errorf("%s: %v", a.name, err)
