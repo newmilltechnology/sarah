@@ -167,7 +167,7 @@ func (s *Service) ClearHazard(ctx context.Context, a authz.Actor, id string) (Ha
 	if err != nil {
 		return Hazard{}, ErrInternal
 	}
-	allowed := office(a) || h.ByID == a.UserID
+	allowed := s.office(a) || h.ByID == a.UserID
 	if !allowed {
 		site, err := s.getSite(ctx, a.TenantID, h.SiteID)
 		if err != nil && err != ErrNotFound {

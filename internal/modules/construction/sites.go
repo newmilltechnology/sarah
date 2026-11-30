@@ -71,7 +71,7 @@ func (s *Service) CreateSite(ctx context.Context, a authz.Actor, in SiteInput) (
 	if !text(in.Name, MaxName, true) || !validOptionalID(in.CustomerID) || !infoOK(in.Info) {
 		return Site{}, ErrInvalid
 	}
-	if !office(a) && (in.CustomerID != "" || in.Info != (SiteInfo{})) {
+	if !s.office(a) && (in.CustomerID != "" || in.Info != (SiteInfo{})) {
 		return Site{}, s.refuse(ctx, a, ObjectSite, "", ErrForbidden)
 	}
 	id, err := newID()
@@ -94,7 +94,7 @@ func (s *Service) CreateSite(ctx context.Context, a authz.Actor, in SiteInput) (
 // UpdateSite changes a site's name, status, customer and emergency
 // information. Office only.
 func (s *Service) UpdateSite(ctx context.Context, a authz.Actor, id string, in SiteInput) (Site, error) {
-	if !office(a) {
+	if !s.office(a) {
 		return Site{}, s.refuse(ctx, a, ObjectSite, idOrEmpty(id), ErrForbidden)
 	}
 	in.Name = strings.TrimSpace(in.Name)
@@ -119,7 +119,7 @@ func (s *Service) UpdateSite(ctx context.Context, a authz.Actor, id string, in S
 // SetLeads replaces a site's supervisors and safety representatives.
 // Office only.
 func (s *Service) SetLeads(ctx context.Context, a authz.Actor, id string, leads []Lead) (Site, error) {
-	if !office(a) {
+	if !s.office(a) {
 		return Site{}, s.refuse(ctx, a, ObjectSite, idOrEmpty(id), ErrForbidden)
 	}
 	if len(leads) > MaxPeople {

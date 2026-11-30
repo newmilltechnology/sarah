@@ -68,7 +68,7 @@ func (s *Service) mayReadLog(a authz.Actor, r LogRow) bool {
 	if !s.crew(a) {
 		return false
 	}
-	return r.AuthorID == a.UserID || (office(a) && r.Status == LogSaved)
+	return r.AuthorID == a.UserID || (s.office(a) && r.Status == LogSaved)
 }
 
 func (s *Service) getLog(ctx context.Context, tenantID, id string) (LogRow, error) {
@@ -190,7 +190,7 @@ func (s *Service) Logs(ctx context.Context, a authz.Actor, f LogFilter) ([]Log, 
 		(f.Status != "" && !oneOf(f.Status, []string{LogDraft, LogSaved})) {
 		return nil, ErrInvalid
 	}
-	if !office(a) {
+	if !s.office(a) {
 		f.AuthorID = a.UserID
 	}
 	if f.Limit <= 0 || f.Limit > MaxListLimit {

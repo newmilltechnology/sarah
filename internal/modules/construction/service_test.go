@@ -403,3 +403,20 @@ func TestTapLists(t *testing.T) {
 		t.Fatal("tap lists")
 	}
 }
+
+// Office staff do the office's work only where the build says so.
+func TestOfficeRoles(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	s := f.site(t, "SYNTH Office test")
+	if _, err := f.svc.SetLeads(ctx, f.crewA, s.ID, nil); codeOf(err) != phiguard.ErrForbidden {
+		t.Fatalf("front desk without Office: %v", err)
+	}
+	f.svc.d.Office = func(r authz.Role) bool { return r == authz.RoleFrontDesk }
+	if _, err := f.svc.SetLeads(ctx, f.crewA, s.ID, []Lead{{f.crewB.UserID, PositionSupervisor}}); err != nil {
+		t.Fatalf("front desk with Office: %v", err)
+	}
+	if _, err := f.svc.SetLeads(ctx, f.crewB, s.ID, nil); codeOf(err) != phiguard.ErrForbidden {
+		t.Fatalf("crew: %v", err)
+	}
+}

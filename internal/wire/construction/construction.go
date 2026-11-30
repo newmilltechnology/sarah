@@ -10,6 +10,8 @@ import (
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/audit/pgstore"
+	"newmill-platform/internal/authz"
+	"newmill-platform/internal/build"
 	"newmill-platform/internal/module"
 	constructionm "newmill-platform/internal/modules/construction"
 	"newmill-platform/internal/modules/construction/conhttp"
@@ -19,6 +21,16 @@ import (
 	"newmill-platform/internal/phiguard"
 	"newmill-platform/internal/wire/wireutil"
 )
+
+// officeRoles is who besides the administrator does the office's work: in
+// the construction build, the front desk (office staff; Nicky,
+// 2026-11-30). Other builds that carry the layer keep it to admins.
+func officeRoles(b string) func(authz.Role) bool {
+	if b != string(build.Construction) {
+		return nil
+	}
+	return func(r authz.Role) bool { return r == authz.RoleFrontDesk }
+}
 
 // Module is the construction layer: job sites, site logs, safety checks,
 // hazards and the crew board. It requires documents, whose owner registry
@@ -36,6 +48,7 @@ func Module() module.Module {
 				Writer:   audit.NewWriter(pgstore.New(c.Pool)),
 				FieldKey: c.FieldKey,
 				Crew:     constructionm.DefaultCrew,
+				Office:   officeRoles(c.Server.Build),
 				Location: set.Location,
 				Now:      time.Now,
 				Kick: func(tenantID string) {

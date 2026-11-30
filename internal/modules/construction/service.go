@@ -51,6 +51,10 @@ type Deps struct {
 	// sites, the board and safety checks, and write its own logs. An
 	// administrator is the office and always crew.
 	Crew func(authz.Role) bool
+	// Office reports whether a staff role besides the administrator does
+	// the office's work; nil for none. The construction build gives it to
+	// the front desk (office staff).
+	Office func(authz.Role) bool
 	// Location is the business's time zone (settings.Location in the
 	// server), for "today".
 	Location func(ctx context.Context, tenantID string) (*time.Location, error)
@@ -88,9 +92,14 @@ func signedIn(a authz.Actor) bool {
 	return ids.IsUUID(a.TenantID) && ids.IsUUID(a.UserID) && !a.Disabled
 }
 
-func office(a authz.Actor) bool { return signedIn(a) && a.Role == authz.RoleAdmin }
+// office is whether a may do the office's work: change sites and their
+// positions, read every saved log, clear any hazard and take board notes
+// down.
+func (s *Service) office(a authz.Actor) bool {
+	return signedIn(a) && (a.Role == authz.RoleAdmin || (s.d.Office != nil && s.d.Office(a.Role)))
+}
 
-func (s *Service) crew(a authz.Actor) bool { return office(a) || (signedIn(a) && s.d.Crew(a.Role)) }
+func (s *Service) crew(a authz.Actor) bool { return s.office(a) || (signedIn(a) && s.d.Crew(a.Role)) }
 
 func stamp(t time.Time) time.Time { return t.UTC().Truncate(time.Microsecond) }
 

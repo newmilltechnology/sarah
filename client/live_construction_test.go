@@ -342,3 +342,14 @@ func TestConstructionBodyLimit(t *testing.T) {
 		t.Fatalf("long log refused: %d", rec.Code)
 	}
 }
+
+func TestConOffice(t *testing.T) {
+	for _, c := range []struct {
+		role, build string
+		want        bool
+	}{{"admin", "clinic", true}, {"front_desk", "construction", true}, {"front_desk", "clinic", false}, {"maintenance_tech", "construction", false}} {
+		if conOffice(coreclient.Me{Role: c.role, Build: c.build}) != c.want {
+			t.Errorf("%s in %s", c.role, c.build)
+		}
+	}
+}

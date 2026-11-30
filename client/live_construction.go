@@ -319,7 +319,7 @@ func (h *liveHandler) sitesPage(w http.ResponseWriter, r *http.Request, c constr
 		h.conFail(w, r, "sites", err)
 		return
 	}
-	v := sitesView{Admin: me.Role == "admin"}
+	v := sitesView{Admin: conOffice(me)}
 	sort.SliceStable(sites, func(i, j int) bool { return sites[i].Name < sites[j].Name })
 	for _, s := range sites {
 		if s.Status == "active" {
@@ -396,7 +396,7 @@ func (h *liveHandler) sitePage(w http.ResponseWriter, r *http.Request, c constru
 		h.conFail(w, r, "sites", err)
 		return
 	}
-	v := siteView{Admin: me.Role == "admin", Site: s, Positions: conPositionText}
+	v := siteView{Admin: conOffice(me), Site: s, Positions: conPositionText}
 	if v.Admin {
 		if v.Staff, err = h.api.Staff(r.Context()); err != nil {
 			h.conFail(w, r, "sites", err)
@@ -940,7 +940,7 @@ func (h *liveHandler) boardPage(w http.ResponseWriter, r *http.Request, c constr
 		h.conFail(w, r, "board", err)
 		return
 	}
-	v := boardView{Admin: me.Role == "admin", Sites: n.options(site, true), Site: site}
+	v := boardView{Admin: conOffice(me), Sites: n.options(site, true), Site: site}
 	for _, l := range b.Logs {
 		v.Logs = append(v.Logs, boardLogRow{ID: l.LogID, Date: l.Date, Site: n.site(l.SiteID), Author: n.person(l.AuthorID),
 			Tomorrow: l.Tomorrow, CrewNote: l.CrewNote})
@@ -992,4 +992,11 @@ func (h *liveHandler) boardRemove(w http.ResponseWriter, r *http.Request, c cons
 		return
 	}
 	redirect(w, conBack("/board", siteQuery(r.FormValue("filter")), "removed"))
+}
+
+// conOffice is whether me does the office's work, mirrored from the server
+// only to show the office's forms: an admin, and in the construction build
+// the front desk too.
+func conOffice(me coreclient.Me) bool {
+	return me.Role == "admin" || (me.Build == "construction" && me.Role == "front_desk")
 }

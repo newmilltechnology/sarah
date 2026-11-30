@@ -49,7 +49,7 @@ func (s *Service) PostNote(ctx context.Context, a authz.Actor, siteID, body stri
 // RemoveNote takes a note off the board. Office only; the note is kept
 // with who removed it.
 func (s *Service) RemoveNote(ctx context.Context, a authz.Actor, id string) error {
-	if !office(a) {
+	if !s.office(a) {
 		return s.refuse(ctx, a, ObjectNote, idOrEmpty(id), ErrForbidden)
 	}
 	if !ids.IsUUID(id) {
