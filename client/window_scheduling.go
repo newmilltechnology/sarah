@@ -1,3 +1,5 @@
+//go:build !assembly || m_scheduling
+
 package main
 
 import (
@@ -5,9 +7,12 @@ import (
 	"strings"
 )
 
-// The window parts of the modules this build carries. Each moves into its
-// module's own build-tagged file when the builds are split (plan v2 step 7).
-func init() {
+// The scheduling module's part of the window: the schedule and the
+// appointment actions. It registers from a package-level variable, as the
+// customers module does, so that Schedule stays second in the nav.
+var _ = registerSchedulingWindow()
+
+func registerSchedulingWindow() bool {
 	registerWindow(windowModule{
 		Name: "scheduling", Show: notPropertyBuild,
 		Nav: []navLink{{Key: "schedule", Label: "Schedule", Href: "/schedule"}},
@@ -25,15 +30,5 @@ func init() {
 			}
 		},
 	})
-	registerWindow(windowModule{
-		Name:  "property",
-		Nav:   []navLink{{Key: "property", Label: "Property", Href: "/property"}},
-		Match: prefixMatch("/property"),
-		Serve: func(h *liveHandler, w http.ResponseWriter, r *http.Request) { h.propertyRoutes(w, r) },
-	})
-	registerWindow(windowModule{
-		Name:  "videovisits",
-		Match: func(path string) bool { return strings.HasPrefix(path, "/visit/") },
-		Serve: func(h *liveHandler, w http.ResponseWriter, r *http.Request) { h.visitRoutes(w, r) },
-	})
+	return true
 }

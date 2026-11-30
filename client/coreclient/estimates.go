@@ -1,3 +1,5 @@
+//go:build !assembly || m_estimates
+
 package coreclient
 
 import (

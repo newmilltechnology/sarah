@@ -263,11 +263,8 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		limit := int64(4096)
-		if strings.HasSuffix(r.URL.Path, "/notes") || strings.HasPrefix(r.URL.Path, "/signin/key") || strings.HasPrefix(r.URL.Path, "/keys/") || strings.HasPrefix(r.URL.Path, "/visit/") {
+		if strings.HasSuffix(r.URL.Path, "/notes") || strings.HasPrefix(r.URL.Path, "/signin/key") || strings.HasPrefix(r.URL.Path, "/keys/") {
 			limit = 160 << 10
-		}
-		if strings.HasPrefix(r.URL.Path, "/property/leases/") && strings.HasSuffix(r.URL.Path, "/documents") {
-			limit = docsFormLimit // the administrator's scanned pages
 		}
 		if l := moduleBodyLimit(r.URL.Path); l > limit {
 			limit = l
@@ -289,7 +286,7 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	phase, _ := h.state()
-	if phase == liveSignedIn && !visitPollPath(r.URL.Path) {
+	if phase == liveSignedIn && !backgroundPath(r.URL.Path) {
 		h.touch(h.clock())
 	}
 	switch {

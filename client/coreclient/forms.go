@@ -1,3 +1,5 @@
+//go:build !assembly || m_forms
+
 package coreclient
 
 import (

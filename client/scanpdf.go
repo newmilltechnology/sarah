@@ -1,3 +1,5 @@
+//go:build !assembly || m_property
+
 package main
 
 // Page photos to one PDF, for a signed lease the administrator scanned with

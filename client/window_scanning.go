@@ -1,3 +1,5 @@
+//go:build !assembly || m_scanning
+
 package main
 
 // The scanner page: Bedstone's window operating New Mill's scan reader on a

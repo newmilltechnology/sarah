@@ -38,6 +38,10 @@ type windowModule struct {
 	// BodyLimit, when set, is the largest POST body the module takes on a
 	// path (a scanned page, a lease scan); zero leaves the window's default.
 	BodyLimit func(path string) int64
+	// Background, when set, reports a path the module's pages call on their
+	// own (a poll), which is not someone working: it does not hold the idle
+	// lock off.
+	Background func(path string) bool
 }
 
 var windowModules []windowModule
@@ -130,4 +134,15 @@ func moduleBodyLimit(path string) int64 {
 		}
 	}
 	return max
+}
+
+// backgroundPath reports whether a module says path is a call its pages
+// make on their own, which does not count as input.
+func backgroundPath(path string) bool {
+	for _, m := range windowModules {
+		if m.Background != nil && m.Match(path) && m.Background(path) {
+			return true
+		}
+	}
+	return false
 }

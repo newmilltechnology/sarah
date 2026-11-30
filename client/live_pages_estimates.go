@@ -1,3 +1,5 @@
+//go:build !assembly || m_estimates
+
 package main
 
 // The Estimates pages' templates, and their few styles (served at
