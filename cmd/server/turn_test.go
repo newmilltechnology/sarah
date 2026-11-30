@@ -1,3 +1,5 @@
+//go:build !neutral
+
 package main
 
 import (

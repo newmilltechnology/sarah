@@ -1,28 +1,36 @@
+//go:build !neutral
+
 package main
 
 import (
-	"context"
 	"testing"
-
-	"newmill-platform/internal/server"
 )
 
 func TestPortalListenerOffWhenUnset(t *testing.T) {
-	var deps server.Deps
-	srv, err := portalListener(context.Background(), map[string]string{}, nil, nil, &deps, nil)
-	if err != nil || srv != nil || len(deps.Data.Modules) != 0 {
-		t.Fatal("portal on without NEWMILL_PORTAL_ADDR")
+	if err := preflightPortal(map[string]string{}); err != nil {
+		t.Fatalf("portal on without NEWMILL_PORTAL_ADDR: %v", err)
 	}
 }
 
 func TestPortalListenerLocalOnly(t *testing.T) {
-	var deps server.Deps
 	for _, addr := range []string{"0.0.0.0:8444", "192.0.2.1:8444", "localhost:8444", "8444"} {
-		if _, err := portalListener(context.Background(), map[string]string{envPortalAddr: addr}, nil, nil, &deps, nil); err == nil {
+		if err := preflightPortal(map[string]string{envPortalAddr: addr}); err == nil {
 			t.Fatalf("%q accepted", addr)
 		}
 	}
-	if len(deps.Data.Modules) != 0 {
-		t.Fatal("routes added for a refused address")
+	if err := preflightPortal(map[string]string{envPortalAddr: "127.0.0.1:8444"}); err != nil {
+		t.Fatalf("local address refused: %v", err)
+	}
+}
+
+// A half-configured TURN relay is refused at start-up, as before.
+func TestPortalPreflightRefusesHalfTurn(t *testing.T) {
+	env := map[string]string{envPortalAddr: "127.0.0.1:8444", envTurnListen: "0.0.0.0:3478"}
+	if err := preflightPortal(env); err == nil {
+		t.Fatal("half a relay accepted")
+	}
+	env[envTurnPublicIP], env[envTurnPorts] = "203.0.113.10", "49160-49200"
+	if err := preflightPortal(env); err != nil {
+		t.Fatalf("full relay refused: %v", err)
 	}
 }

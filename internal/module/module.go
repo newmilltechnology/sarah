@@ -33,11 +33,25 @@ type Context struct {
 	// Settings is the build's settings (every module's definitions).
 	Settings *settings.Settings
 	// Env reads the module configuration the server was started with: only
-	// keys NEWMILL_M_<MODULE>_<NAME> (EnvKeyRE), never the core's own keys,
+	// keys NEWMILL_M_<MODULE>_<NAME> (EnvKeyRE) and the exact legacy keys
+	// the server named in EnvFrom's allow-list, never the core's own keys,
 	// so a module cannot see the database or field keys. "" when unset.
 	Env func(key string) string
+	// Server is the server's own configuration a module may read: the
+	// clinic id, the data folder, the certificate folder and the build
+	// name, filled from the server's configuration by serverwire.Wire.
+	// Read-only for modules.
+	Server Server
 
 	services map[string]any
+}
+
+// Server is the server's own configuration a module may read.
+type Server struct {
+	ClinicID string
+	DataDir  string
+	CertsDir string
+	Build    string
 }
 
 // Provide publishes a service a module offers to the modules after it,
@@ -86,10 +100,13 @@ type Module struct {
 	// Jobs are the module's background jobs, once the server's dependencies
 	// are complete; nil for none.
 	Jobs func(c *Context) []server.Job
-	// Start runs once, after the server is wired, for work that lasts as long
-	// as the server (a queue worker); it must return at once, run its work in
-	// its own goroutine, and stop when ctx ends. nil for none.
-	Start func(ctx context.Context, c *Context)
+	// Start runs once, after the server is wired and before its staff
+	// listener is built, for work that lasts as long as the server (a
+	// queue worker, a listener of its own); it must return at once, run
+	// its work in its own goroutine, and stop when ctx ends. It may add
+	// staff routes to c.Deps.Data.Modules. An error stops the server's
+	// start, so a misconfigured module refuses to run. nil for none.
+	Start func(ctx context.Context, c *Context) error
 }
 
 var nameRE = regexp.MustCompile(`^[a-z][a-z0-9]{1,30}$`)
@@ -159,10 +176,16 @@ func Has(mods []Module, name string) bool {
 var EnvKeyRE = regexp.MustCompile(`^NEWMILL_M_[A-Z][A-Z0-9]*_[A-Z0-9_]+$`)
 
 // EnvFrom returns an Env over the server's configuration that answers only
-// module configuration keys.
-func EnvFrom(config map[string]string) func(string) string {
+// module configuration keys and, as an explicit allow-list, the exact key
+// names in legacy (the legacy core keys the server names for its modules,
+// such as a listener's address). No other core key passes, by any name.
+func EnvFrom(config map[string]string, legacy ...string) func(string) string {
+	allowed := make(map[string]bool, len(legacy))
+	for _, k := range legacy {
+		allowed[k] = true
+	}
 	return func(key string) string {
-		if !EnvKeyRE.MatchString(key) {
+		if !EnvKeyRE.MatchString(key) && !allowed[key] {
 			return ""
 		}
 		return config[key]

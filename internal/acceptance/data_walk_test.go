@@ -27,9 +27,9 @@ import (
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
 	"newmill-platform/internal/server"
-	"newmill-platform/internal/serverwire"
 	"newmill-platform/internal/switches"
 	"newmill-platform/internal/testdb"
+	"newmill-platform/internal/wire/clinicwire"
 )
 
 // TestDataWalkOverPostgres walks the clinic's daily work through the real
@@ -97,7 +97,7 @@ func TestDataWalkOverPostgres(t *testing.T) {
 		t.Fatalf("add appointment type: %v", err)
 	}
 
-	data, relay, err := serverwire.DataDeps(pool, fieldKey)
+	data, relay, err := clinicwire.DataDeps(pool, fieldKey)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,14 +5,12 @@ import (
 	"crypto/rand"
 	"testing"
 
-	"newmill-platform/internal/customerweb"
-	"newmill-platform/internal/ids"
 	"newmill-platform/internal/module"
 )
 
 // synthDirectory stands in for what the customers module publishes as
-// "customers.directory": a value that satisfies customerweb.Directory by
-// shape, exactly as custapi.Directory does.
+// "customers.directory": a value with customerweb.Directory's shape, as
+// custapi.Directory has.
 type synthDirectory struct{}
 
 func (synthDirectory) Find(ctx context.Context, tenantID, channel, address string) (string, bool, error) {
@@ -24,6 +22,12 @@ func (synthDirectory) Find(ctx context.Context, tenantID, channel, address strin
 
 func (synthDirectory) Active(ctx context.Context, tenantID, customerID string) (bool, error) {
 	return customerID != "SYNTH-gone", nil
+}
+
+// finder is the part of customerweb.Directory's shape this test calls;
+// the core imports no customer portal code.
+type finder interface {
+	Find(ctx context.Context, tenantID, channel, address string) (string, bool, error)
 }
 
 // synthRegistry stands in for the customers registry: its Words name what
@@ -68,39 +72,6 @@ func synthWire(t *testing.T, mods ...module.Module) *Wired {
 	return w
 }
 
-// TestCustomerPortalBuilt: with the customers module's directory wired the
-// Customer portal is built; without it, nil. No database: the portal is
-// built, never called (the store speaks only when a request runs).
-func TestCustomerPortalBuilt(t *testing.T) {
-	clinic, _ := ids.NewUUID()
-	key := synthKey(t)
-
-	w := synthWire(t, synthCustomersModule(true, true))
-	p, err := Customer(nil, key, clinic, t.TempDir(), w)
-	if err != nil || p == nil {
-		t.Fatalf("customer portal with a directory = %v, %v", p, err)
-	}
-
-	// A module in the build that publishes no directory (the customers
-	// module before its step publishes one) means no customer portal.
-	wNone := synthWire(t, synthCustomersModule(false, true))
-	if p, err := Customer(nil, key, clinic, t.TempDir(), wNone); p != nil || err != nil {
-		t.Fatalf("customer portal without a directory = %v, %v", p, err)
-	}
-	// A build with no customers module at all: nil, nil.
-	wNo := synthWire(t)
-	if p, err := Customer(nil, key, clinic, t.TempDir(), wNo); p != nil || err != nil {
-		t.Fatalf("customer portal without the customers module = %v, %v", p, err)
-	}
-	if p, err := Customer(nil, key, clinic, t.TempDir(), nil); p != nil || err != nil {
-		t.Fatalf("customer portal without wiring = %v, %v", p, err)
-	}
-	// A portal that would send codes needs a data folder for the dev outbox.
-	if _, err := Customer(nil, key, clinic, "", w); err == nil {
-		t.Fatal("customer portal without a data folder")
-	}
-}
-
 // TestCustomerWordsWiring: /v1/me's words func is set from the customers
 // registry when the module is wired, and stays nil when it is not.
 func TestCustomerWordsWiring(t *testing.T) {
@@ -127,9 +98,9 @@ func TestWiredService(t *testing.T) {
 	if !ok || v == nil {
 		t.Fatal("the published directory is not reachable through Service")
 	}
-	dir, isDir := v.(customerweb.Directory)
+	dir, isDir := v.(finder)
 	if !isDir {
-		t.Fatal("the directory does not satisfy customerweb.Directory by shape")
+		t.Fatal("the directory does not have the directory's shape")
 	}
 	if id, found, err := dir.Find(context.Background(), "SYNTH-tenant", "email", "synth.customer@example.test"); err != nil || !found || id != "SYNTH-cust-1" {
 		t.Fatalf("Find = %q, %v, %v", id, found, err)
@@ -140,12 +111,5 @@ func TestWiredService(t *testing.T) {
 	var nilWired *Wired
 	if _, ok := nilWired.Service(ServiceCustomersDirectory); ok {
 		t.Fatal("Service on a nil Wired answered true")
-	}
-}
-
-// Without a portal, property's account pages have nothing to join.
-func TestPropertyAccountPagesNeedsPortal(t *testing.T) {
-	if PropertyAccountPages(nil, nil, nil) == nil {
-		t.Fatal("pages without a customer portal")
 	}
 }

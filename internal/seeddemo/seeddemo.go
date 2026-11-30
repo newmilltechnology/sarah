@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	allwiring "newmill-platform/internal/assembly/all"
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/authz"
@@ -31,9 +32,10 @@ import (
 	"newmill-platform/internal/modules/customers/custfixtures"
 	"newmill-platform/internal/modules/scheduling"
 	"newmill-platform/internal/modules/scheduling/catalogpg"
-	"newmill-platform/internal/serverwire"
 	"newmill-platform/internal/switches"
 	"newmill-platform/internal/tenancy"
+	"newmill-platform/internal/wire/clinicwire"
+	portalwiring "newmill-platform/internal/wire/portal"
 )
 
 const (
@@ -190,7 +192,7 @@ func seedClinic(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, loc *t
 		return "", nil, errors.New("clinician schedule")
 	}
 
-	data, relay, err := serverwire.DataDeps(pool, fieldKey)
+	data, relay, err := clinicwire.DataDeps(pool, fieldKey)
 	if err != nil {
 		return "", nil, errors.New("services")
 	}
@@ -237,7 +239,7 @@ func seedClinic(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, loc *t
 		}
 	}
 
-	if err := serverwire.PortalSampleForm(ctx, pool, fieldKey, adminActor); err != nil {
+	if err := portalwiring.PortalSampleForm(ctx, pool, fieldKey, adminActor, allwiring.Modules()); err != nil {
 		return "", nil, errors.New("portal sample form")
 	}
 

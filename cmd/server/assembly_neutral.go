@@ -3,9 +3,9 @@
 package main
 
 import (
+	"newmill-platform/internal/assembly/neutral"
 	"newmill-platform/internal/module"
-	"newmill-platform/internal/serverwire"
 )
 
 // assembly is the neutral build: the core and the neutral base modules.
-func assembly() []module.Module { return serverwire.Neutral() }
+func assembly() []module.Module { return neutral.Modules() }
