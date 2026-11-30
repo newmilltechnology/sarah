@@ -210,7 +210,7 @@ type mileageView struct {
 func (h *liveHandler) mileagePage(w http.ResponseWriter, r *http.Request, m mileageAPI, period, notice, errMsg string, form *mileageForm) {
 	ctx := r.Context()
 	_, me := h.state()
-	v := mileageView{Admin: me.Role == "admin", Today: h.clock().In(h.loc).Format("2006-01-02")}
+	v := mileageView{Admin: mileageOffice(me), Today: h.clock().In(h.loc).Format("2006-01-02")}
 	view, err := m.MyMileage(ctx, period)
 	if err != nil {
 		if h.signedOutOn(err) {
@@ -456,4 +456,11 @@ func init() {
 <p class="hint">A CSV file with every trip in the period, its commute, claim and amount, for your payroll or bookkeeping. Each one made is recorded.</p>
 <form class="inline" method="post" action="/mileage/export"><input type="hidden" name="period" value="{{$d.Period}}"><button type="submit">Download mileage file</button></form>
 </section>{{end}}{{end}}` + mileagePeriodTmpl
+}
+
+// mileageOffice is whether me does the office's mileage work, mirrored
+// from the server only to show the team link: an admin, and in the
+// construction build the front desk too.
+func mileageOffice(me coreclient.Me) bool {
+	return me.Role == "admin" || (me.Build == "construction" && me.Role == "front_desk")
 }

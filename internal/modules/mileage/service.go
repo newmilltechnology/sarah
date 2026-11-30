@@ -45,6 +45,10 @@ type Deps struct {
 	// Driver reports whether a staff role logs trips. An administrator is
 	// always a driver too.
 	Driver func(authz.Role) bool
+	// Office reports whether a staff role besides the administrator does
+	// the office's mileage work; nil for none. The construction build
+	// gives it to the front desk (Nicky, 2026-11-30).
+	Office func(authz.Role) bool
 	// Config reads a business's settings (LoadConfig in the server).
 	Config func(ctx context.Context, tenantID string) (Config, error)
 	// Staff lists a business's users, for names in the summary and file.
@@ -80,9 +84,15 @@ func signedIn(a authz.Actor) bool {
 	return ids.IsUUID(a.TenantID) && ids.IsUUID(a.UserID) && !a.Disabled
 }
 
-func office(a authz.Actor) bool { return signedIn(a) && a.Role == authz.RoleAdmin }
+// office is whether a does the office's mileage work: every person's
+// trips and totals, marking them paid and the mileage file.
+func (s *Service) office(a authz.Actor) bool {
+	return signedIn(a) && (a.Role == authz.RoleAdmin || (s.d.Office != nil && s.d.Office(a.Role)))
+}
 
-func (s *Service) driver(a authz.Actor) bool { return office(a) || (signedIn(a) && s.d.Driver(a.Role)) }
+func (s *Service) driver(a authz.Actor) bool {
+	return s.office(a) || (signedIn(a) && s.d.Driver(a.Role))
+}
 
 func (s *Service) now() time.Time { return s.d.Now().UTC().Truncate(time.Microsecond) }
 
@@ -260,7 +270,7 @@ func (s *Service) mine(ctx context.Context, a authz.Actor, id string) (TripRow, 
 	if err != nil {
 		return TripRow{}, ErrInternal
 	}
-	if r.UserID != a.UserID && !office(a) {
+	if r.UserID != a.UserID && !s.office(a) {
 		return TripRow{}, s.refuse(ctx, a, ObjectTrip, id, ErrNotFound)
 	}
 	if r.Status != StatusSubmitted {
@@ -449,7 +459,7 @@ func (s *Service) summary(ctx context.Context, a authz.Actor, c Config, p Period
 
 // Summary is each person's trips and claim in a pay period. Office only.
 func (s *Service) Summary(ctx context.Context, a authz.Actor, periodStart string) (Period, []PersonSummary, error) {
-	if !office(a) {
+	if !s.office(a) {
 		return Period{}, nil, s.refuse(ctx, a, ObjectPeriod, "", ErrForbidden)
 	}
 	c, err := s.config(ctx, a.TenantID)
@@ -473,7 +483,7 @@ func (s *Service) Summary(ctx context.Context, a authz.Actor, periodStart string
 // MarkPaid marks one person's submitted trips in a period paid, freezing
 // each claim at today's rate. Office only.
 func (s *Service) MarkPaid(ctx context.Context, a authz.Actor, userID, periodStart string) (int, error) {
-	if !office(a) {
+	if !s.office(a) {
 		return 0, s.refuse(ctx, a, ObjectPeriod, "", ErrForbidden)
 	}
 	if !ids.IsUUID(userID) || periodStart == "" {
@@ -513,7 +523,7 @@ func (s *Service) MarkPaid(ctx context.Context, a authz.Actor, userID, periodSta
 // Export is the period's trips as a file (CSV) for whoever pays them.
 // Office only.
 func (s *Service) Export(ctx context.Context, a authz.Actor, periodStart string) ([]byte, error) {
-	if !office(a) {
+	if !s.office(a) {
 		return nil, s.refuse(ctx, a, ObjectPeriod, "", ErrForbidden)
 	}
 	c, err := s.config(ctx, a.TenantID)

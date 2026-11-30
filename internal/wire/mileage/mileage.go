@@ -10,6 +10,7 @@ import (
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/authz"
+	"newmill-platform/internal/build"
 	"newmill-platform/internal/identity/users/pgusers"
 	"newmill-platform/internal/module"
 	"newmill-platform/internal/modules/documents"
@@ -48,6 +49,7 @@ func Module() module.Module {
 				Writer:   audit.NewWriter(pgstore.New(c.Pool)),
 				FieldKey: c.FieldKey,
 				Driver:   mileagem.DefaultDriver,
+				Office:   officeRoles(c.Server.Build),
 				Config: func(ctx context.Context, tenantID string) (mileagem.Config, error) {
 					return mileagem.LoadConfig(ctx, set, tenantID)
 				},
@@ -69,4 +71,14 @@ func Module() module.Module {
 			wireutil.AddRoutes(c, milhttp.Routes(svc))
 			return nil
 		}}
+}
+
+// officeRoles is who besides the administrator does the office's mileage
+// work: in the construction build, the front desk too (Nicky, 2026-11-30).
+// Other builds keep it to admins.
+func officeRoles(b string) func(authz.Role) bool {
+	if b != string(build.Construction) {
+		return nil
+	}
+	return func(r authz.Role) bool { return r == authz.RoleFrontDesk }
 }

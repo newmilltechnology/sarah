@@ -246,3 +246,19 @@ func TestSettingsDeclared(t *testing.T) {
 		t.Fatalf("%d settings", len(seen))
 	}
 }
+
+// Office staff do the office's mileage work only where the build says so.
+func TestOfficeRoles(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	if _, _, err := f.svc.Summary(ctx, f.drvA, ""); codeOf(err) != phiguard.ErrForbidden {
+		t.Fatalf("front desk without Office: %v", err)
+	}
+	f.svc.d.Office = func(r authz.Role) bool { return r == authz.RoleFrontDesk }
+	if _, _, err := f.svc.Summary(ctx, f.drvA, ""); err != nil {
+		t.Fatalf("front desk with Office: %v", err)
+	}
+	if _, _, err := f.svc.Summary(ctx, f.drvB, ""); codeOf(err) != phiguard.ErrForbidden {
+		t.Fatalf("crew: %v", err)
+	}
+}

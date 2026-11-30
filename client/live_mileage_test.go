@@ -188,3 +188,10 @@ func TestPeriodNeighbours(t *testing.T) {
 		}
 	}
 }
+
+func TestMileageOffice(t *testing.T) {
+	if !mileageOffice(coreclient.Me{Role: "front_desk", Build: "construction"}) || mileageOffice(coreclient.Me{Role: "front_desk", Build: "clinic"}) ||
+		!mileageOffice(coreclient.Me{Role: "admin"}) || mileageOffice(coreclient.Me{Role: "maintenance_tech", Build: "construction"}) {
+		t.Fatal("office roles")
+	}
+}
