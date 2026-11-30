@@ -23,6 +23,7 @@ import (
 	"newmill-platform/internal/modules/clinical/profiles"
 	"newmill-platform/internal/modules/clinical/profiles/profilespg"
 	"newmill-platform/internal/modules/customers/custsvc"
+	"newmill-platform/internal/modules/scheduling/schedapi"
 	"newmill-platform/internal/wire/wireutil"
 )
 
@@ -47,6 +48,12 @@ func Module() module.Module {
 			policies := pgpolicy.New(c.Pool)
 			if err := clinicallayer.Register(reg, clinicallayer.Assignment(policies)); err != nil {
 				return errors.New("clinical layer registration")
+			}
+			// The clinic's words for scheduling's things.
+			if layer, ok := module.Get[*schedapi.Layer](c, schedapi.ServiceLayer); ok {
+				if err := layer.SetWords(clinicallayer.SchedulingWords); err != nil {
+					return errors.New("clinical scheduling words")
+				}
 			}
 			noteStore, err := notespg.New(c.Pool, c.FieldKey)
 			if err != nil {

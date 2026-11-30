@@ -160,14 +160,14 @@ func TestDataWalkOverPostgres(t *testing.T) {
 
 	start := time.Date(2026, 11, 10, 16, 0, 0, 0, time.UTC)
 	apptID := idOf(must(http.StatusCreated, http.MethodPost, "/v1/appointments", adminTok, map[string]any{
-		"clinician_id": clin.id, "client_id": clientID, "type_id": typeID, "start": start, "end": start.Add(50 * time.Minute)}))
+		"staff_id": clin.id, "customer_id": clientID, "type_id": typeID, "start": start, "end": start.Add(50 * time.Minute)}))
 	if out := must(http.StatusOK, http.MethodGet, "/v1/appointments?from=2026-11-10T00:00:00Z&to=2026-11-11T00:00:00Z", clinTok, nil); !strings.Contains(string(out), apptID) {
 		t.Fatalf("clinician day = %s", out)
 	}
 	must(http.StatusOK, http.MethodPost, "/v1/appointments/"+apptID+"/move", adminTok,
 		map[string]any{"start": start.Add(time.Hour), "end": start.Add(110 * time.Minute)})
 	must(http.StatusOK, http.MethodPost, "/v1/appointments/"+apptID+"/cancel", adminTok, nil)
-	if out := must(http.StatusOK, http.MethodGet, "/v1/appointment-types", clinTok, nil); !strings.Contains(string(out), typeID) {
+	if out := must(http.StatusOK, http.MethodGet, "/v1/bookable-types", clinTok, nil); !strings.Contains(string(out), typeID) {
 		t.Fatalf("types = %s", out)
 	}
 

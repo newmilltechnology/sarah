@@ -172,7 +172,7 @@ var livePages = map[string]string{
 </form>
 <h2>{{$d.DayLabel}}</h2>
 <table>
-  <thead><tr><th>Time</th><th>Client</th><th>Clinician</th><th>Type</th><th>Status</th><th></th></tr></thead>
+  <thead><tr><th>Time</th><th>{{index $d.Words "customer"}}</th><th>{{index $d.Words "staff"}}</th><th>{{index $d.Words "bookable_type"}}</th><th>Status</th><th></th></tr></thead>
   <tbody>
   {{range $d.Appointments}}<tr>
     <td class="when">{{clock .Start}} to {{clock .End}}</td><td class="who"><a href="/clients/{{.ClientID}}">{{.Client}}</a></td><td class="who">{{.Clinician}}</td><td>{{.Type}}</td>
@@ -187,12 +187,12 @@ var livePages = map[string]string{
   {{range $d.Busy}}<tr><td>{{clock .Start}} to {{clock .End}}</td><td colspan="5" class="empty">Busy</td></tr>{{end}}
   </tbody>
 </table>
-{{if $d.CanBook}}<h2>Book an appointment</h2>
+{{if $d.CanBook}}<h2>New {{index $d.Words "appointment"}}</h2>
 <form class="record" method="post" action="/appointments/book">
   <input type="hidden" name="day" value="{{$d.Day}}"><input type="hidden" name="back_clinician" value="{{$d.Clinician}}">
-  <label>Client <select name="client_id">{{range $d.Clients}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select></label>
-  <label>Clinician <select name="clinician_id">{{range $d.Clinicians}}<option value="{{.ID}}"{{if eq .ID $d.Clinician}} selected{{end}}>{{.DisplayName}}</option>{{end}}</select></label>
-  <label>Type <select name="type_id">{{range $d.Types}}<option value="{{.ID}}">{{.Name}} ({{.Minutes}} min)</option>{{end}}</select></label>
+  <label>{{index $d.Words "customer"}} <select name="client_id">{{range $d.Clients}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select></label>
+  <label>{{index $d.Words "staff"}} <select name="clinician_id">{{range $d.Clinicians}}<option value="{{.ID}}"{{if eq .ID $d.Clinician}} selected{{end}}>{{.DisplayName}}</option>{{end}}</select></label>
+  <label>{{index $d.Words "bookable_type"}} <select name="type_id">{{range $d.Types}}<option value="{{.ID}}">{{.Name}} ({{.Minutes}} min)</option>{{end}}</select></label>
   <label>Date <input type="date" name="date" value="{{$d.Day}}"></label>
   <label>Time <input type="time" name="time" value="09:00"></label>
   <button type="submit">Book</button>

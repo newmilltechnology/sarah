@@ -3,6 +3,9 @@
 package main
 
 import (
+	"context"
+	"newmill-platform/client/coreclient"
+
 	"net/http"
 	"strings"
 )
@@ -30,5 +33,47 @@ func registerSchedulingWindow() bool {
 			}
 		},
 	})
+	return true
+}
+
+// neutralScheduleWords are scheduling's own words, used when the server
+// does not say (an older server, or a failed call).
+var neutralScheduleWords = map[string]string{
+	"staff": "Staff member", "staff_plural": "Staff", "customer": "Customer", "customer_plural": "Customers",
+	"bookable_type": "Booking type", "appointment": "Appointment",
+}
+
+// scheduleWordsAPI is the server's words call (coreclient.ScheduleWords).
+type scheduleWordsAPI interface {
+	ScheduleWords(ctx context.Context) (map[string]string, error)
+}
+
+// scheduleWords is the build's words for scheduling's things: the
+// server's (the industry layer's, such as the clinic's "Clinician"), each
+// missing one neutral.
+func (h *liveHandler) scheduleWords(ctx context.Context) map[string]string {
+	out := map[string]string{}
+	for k, v := range neutralScheduleWords {
+		out[k] = v
+	}
+	if api, ok := h.api.(scheduleWordsAPI); ok {
+		if got, err := api.ScheduleWords(ctx); err == nil {
+			for k, v := range got {
+				if _, known := out[k]; known && v != "" {
+					out[k] = v
+				}
+			}
+		}
+	}
+	return out
+}
+
+// bookable reports whether staff member s can hold appointments on the
+// schedule: in a clinic build the clinicians; in any other build every
+// staff member, since its roles name no one in particular.
+func bookable(me coreclient.Me, s coreclient.Staff) bool {
+	if me.Build == "clinic" || me.Build == "" {
+		return s.Role == "clinician"
+	}
 	return true
 }

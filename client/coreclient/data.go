@@ -111,8 +111,8 @@ type Member struct {
 // Appointment is one appointment.
 type Appointment struct {
 	ID          string    `json:"id"`
-	ClinicianID string    `json:"clinician_id"`
-	ClientID    string    `json:"client_id"`
+	ClinicianID string    `json:"staff_id"`
+	ClientID    string    `json:"customer_id"`
 	TypeID      string    `json:"type_id"`
 	Start       time.Time `json:"start"`
 	End         time.Time `json:"end"`
@@ -121,7 +121,7 @@ type Appointment struct {
 
 // Busy is a block of a colleague's time a clinician may not see in full.
 type Busy struct {
-	ClinicianID string    `json:"clinician_id"`
+	ClinicianID string    `json:"staff_id"`
 	Start       time.Time `json:"start"`
 	End         time.Time `json:"end"`
 }
@@ -237,7 +237,7 @@ func (c *Client) ScheduleRange(ctx context.Context, clinicianID string, from, to
 	q.Set("from", from.UTC().Format(time.RFC3339))
 	q.Set("to", to.UTC().Format(time.RFC3339))
 	if clinicianID != "" {
-		q.Set("clinician", clinicianID)
+		q.Set("staff", clinicianID)
 	}
 	var out Schedule
 	return out, c.call(ctx, http.MethodGet, "/v1/appointments?"+q.Encode(), nil, nil, &out)
@@ -247,7 +247,7 @@ func (c *Client) ScheduleRange(ctx context.Context, clinicianID string, from, to
 func (c *Client) Book(ctx context.Context, clinicianID, clientID, typeID string, start, end time.Time) (Appointment, error) {
 	var out Appointment
 	return out, c.call(ctx, http.MethodPost, "/v1/appointments", map[string]any{
-		"clinician_id": clinicianID, "client_id": clientID, "type_id": typeID, "start": start.UTC(), "end": end.UTC(),
+		"staff_id": clinicianID, "customer_id": clientID, "type_id": typeID, "start": start.UTC(), "end": end.UTC(),
 	}, nil, &out)
 }
 
@@ -274,7 +274,7 @@ func (c *Client) MarkAttendance(ctx context.Context, id string, attended bool) (
 // AppointmentTypes lists the clinic's appointment types.
 func (c *Client) AppointmentTypes(ctx context.Context) ([]AppointmentType, error) {
 	var out []AppointmentType
-	return out, c.call(ctx, http.MethodGet, "/v1/appointment-types", nil, nil, &out)
+	return out, c.call(ctx, http.MethodGet, "/v1/bookable-types", nil, nil, &out)
 }
 
 // KeyMFABegin starts a security-key sign-in after the password step and
@@ -480,4 +480,14 @@ func (c *Client) ModuleSettings(ctx context.Context) ([]ModuleSetting, error) {
 // SetModuleSetting changes one module setting (admin).
 func (c *Client) SetModuleSetting(ctx context.Context, key, value string) error {
 	return c.call(ctx, http.MethodPost, "/v1/admin/settings", map[string]string{"key": key, "value": value}, nil, nil)
+}
+
+// ScheduleWords is what the build calls scheduling's things: the staff
+// member, the customer, the bookable type and the appointment, each in the
+// industry layer's words (a clinic's "Clinician", "Client") or the
+// neutral ones. Keys: staff, staff_plural, customer, customer_plural,
+// bookable_type, appointment.
+func (c *Client) ScheduleWords(ctx context.Context) (map[string]string, error) {
+	var out map[string]string
+	return out, c.call(ctx, http.MethodGet, "/v1/scheduling/words", nil, nil, &out)
 }

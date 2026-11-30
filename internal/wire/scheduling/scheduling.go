@@ -63,7 +63,7 @@ func Module() module.Module {
 					return errors.New("scheduling services")
 				}
 			}
-			wireutil.AddRoutes(c, schedhttp.Routes(schedhttp.Deps{Schedule: sched, Types: catalog}))
+			wireutil.AddRoutes(c, schedhttp.Routes(schedhttp.Deps{Schedule: sched, Types: catalog, Words: layer.Words}))
 			return nil
 		},
 		Jobs: func(c *module.Context) []server.Job {

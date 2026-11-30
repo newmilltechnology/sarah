@@ -196,11 +196,11 @@ func TestDataRoutesEndToEnd(t *testing.T) {
 
 	// Book, list, move, cancel.
 	start := time.Date(2026, 11, 20, 15, 0, 0, 0, time.UTC)
-	rec = call(t, f, http.MethodPost, "/v1/appointments", admin, map[string]any{"clinician_id": userID, "client_id": clientID,
+	rec = call(t, f, http.MethodPost, "/v1/appointments", admin, map[string]any{"staff_id": userID, "customer_id": clientID,
 		"type_id": synthTypeID, "start": start, "end": start.Add(50 * time.Minute)})
 	assertStatus(t, rec, http.StatusCreated)
 	apptID := idOf(t, rec)
-	rec = call(t, f, http.MethodPost, "/v1/appointments", admin, map[string]any{"clinician_id": userID, "client_id": clientID,
+	rec = call(t, f, http.MethodPost, "/v1/appointments", admin, map[string]any{"staff_id": userID, "customer_id": clientID,
 		"type_id": synthTypeID, "start": start.Add(30 * time.Minute), "end": start.Add(80 * time.Minute)})
 	assertStatus(t, rec, http.StatusConflict)
 	day := "/v1/appointments?from=2026-11-20T00:00:00Z&to=2026-11-21T00:00:00Z"
@@ -212,7 +212,7 @@ func TestDataRoutesEndToEnd(t *testing.T) {
 	assertStatus(t, call(t, f, http.MethodPost, "/v1/appointments/"+apptID+"/move", admin,
 		map[string]any{"start": start.Add(time.Hour), "end": start.Add(110 * time.Minute)}), http.StatusOK)
 	assertStatus(t, call(t, f, http.MethodPost, "/v1/appointments/"+apptID+"/cancel", admin, nil), http.StatusOK)
-	rec = call(t, f, http.MethodGet, "/v1/appointment-types", clin, nil)
+	rec = call(t, f, http.MethodGet, "/v1/bookable-types", clin, nil)
 	assertStatus(t, rec, http.StatusOK)
 
 	// Ending the membership takes the clinician off at once.
@@ -241,7 +241,7 @@ func TestDataRoutesEndToEnd(t *testing.T) {
 func TestDataRoutesNeedAVerifiedSession(t *testing.T) {
 	f := newDataFixture(t)
 	pre := tokenFrom(login(f, email, f.password, tenantID))
-	for _, path := range []string{"/v1/customers", "/v1/staff", "/v1/care-team/pending", "/v1/appointment-types"} {
+	for _, path := range []string{"/v1/customers", "/v1/staff", "/v1/care-team/pending", "/v1/bookable-types"} {
 		assertStatus(t, call(t, f, http.MethodGet, path, pre, nil), http.StatusUnauthorized)
 		assertStatus(t, call(t, f, http.MethodGet, path, "", nil), http.StatusUnauthorized)
 	}

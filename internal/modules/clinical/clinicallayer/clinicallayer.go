@@ -16,6 +16,7 @@ import (
 	"newmill-platform/internal/modules/clinical/profiles"
 	"newmill-platform/internal/modules/customers/custapi"
 	"newmill-platform/internal/modules/customers/custperm"
+	"newmill-platform/internal/modules/scheduling/schedapi"
 	"newmill-platform/internal/phiguard"
 )
 
@@ -181,4 +182,10 @@ func Person(d custapi.Details, sex string) x837.Person {
 	return x837.Person{Last: d.FamilyName, First: d.GivenName, Middle: d.MiddleName, Suffix: d.Suffix,
 		DateOfBirth: d.DateOfBirth, Sex: sex,
 		Address: x837.Address{Line1: a.Line1, Line2: a.Line2, City: a.City, State: a.Region, Zip: a.PostalCode}}
+}
+
+// SchedulingWords are the clinic's words for scheduling's things.
+var SchedulingWords = schedapi.Words{
+	Staff: "Clinician", StaffPlural: "Clinicians", Customer: "Client", CustomerPlural: "Clients",
+	BookableType: "Appointment type", Appointment: "Appointment",
 }

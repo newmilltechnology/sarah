@@ -702,6 +702,8 @@ type scheduleView struct {
 	Clients         []coreclient.ClientSummary
 	Types           []coreclient.AppointmentType
 	CanBook         bool
+	// Words are the build's words for scheduling's things (scheduleWords).
+	Words map[string]string
 }
 
 func (h *liveHandler) schedulePage(w http.ResponseWriter, r *http.Request) {
@@ -732,7 +734,7 @@ func (h *liveHandler) schedulePage(w http.ResponseWriter, r *http.Request) {
 		CanBook: me.Role == "admin" || me.Role == "front_desk" || me.Role == "clinician"}
 	for _, s := range staff {
 		names[s.ID] = s.DisplayName
-		if s.Role == "clinician" {
+		if bookable(me, s) {
 			v.Clinicians = append(v.Clinicians, s)
 		}
 	}
@@ -742,6 +744,7 @@ func (h *liveHandler) schedulePage(w http.ResponseWriter, r *http.Request) {
 	for _, t := range types {
 		typeNames[t.ID] = t.Name
 	}
+	v.Words = h.scheduleWords(ctx)
 	for _, a := range sched.Appointments {
 		final := a.Status == "cancelled" || a.Status == "late_cancelled" || a.Status == "attended" || a.Status == "no_show"
 		v.Appointments = append(v.Appointments, apptView{Appointment: a, Client: nameOr(clientNames, a.ClientID),

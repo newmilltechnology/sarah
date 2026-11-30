@@ -28,6 +28,10 @@ type Deps struct {
 	Schedule schedapi.Appointments
 	Types    BookableTypes
 	Clock    func() time.Time
+	// Words, when set, gives the build's words for scheduling's things
+	// (the industry layer's, or the neutral ones), for GET
+	// /v1/scheduling/words.
+	Words func() schedapi.Words
 }
 
 type handlers struct{ d Deps }
@@ -52,8 +56,11 @@ func Routes(d Deps) []apihttp.Route {
 			apihttp.Route{Pattern: "POST /v1/appointments/{id}/cancel", Handler: h.handleApptCancel},
 			apihttp.Route{Pattern: "POST /v1/appointments/{id}/attendance", Handler: h.handleApptAttendance})
 	}
+	if d.Words != nil {
+		out = append(out, apihttp.Route{Pattern: "GET /v1/scheduling/words", Handler: h.handleWords})
+	}
 	if d.Types != nil {
-		out = append(out, apihttp.Route{Pattern: "GET /v1/appointment-types", Handler: h.handleApptTypes})
+		out = append(out, apihttp.Route{Pattern: "GET /v1/bookable-types", Handler: h.handleApptTypes})
 	}
 	return out
 }
@@ -71,8 +78,8 @@ func writeErr(w http.ResponseWriter, err error) {
 
 type apptJSON struct {
 	ID          string    `json:"id"`
-	ClinicianID string    `json:"clinician_id"`
-	ClientRef   string    `json:"client_id"`
+	ClinicianID string    `json:"staff_id"`
+	ClientRef   string    `json:"customer_id"`
 	TypeID      string    `json:"type_id"`
 	Start       time.Time `json:"start"`
 	End         time.Time `json:"end"`
@@ -80,7 +87,7 @@ type apptJSON struct {
 }
 
 type busyJSON struct {
-	ClinicianID string    `json:"clinician_id"`
+	ClinicianID string    `json:"staff_id"`
 	Start       time.Time `json:"start"`
 	End         time.Time `json:"end"`
 }
@@ -99,12 +106,12 @@ func (h *handlers) handleApptList(w http.ResponseWriter, r *http.Request, a auth
 	q := r.URL.Query()
 	from, err1 := time.Parse(time.RFC3339, q.Get("from"))
 	to, err2 := time.Parse(time.RFC3339, q.Get("to"))
-	clinician := q.Get("clinician")
-	if err1 != nil || err2 != nil || (clinician != "" && !ids.IsUUID(clinician)) {
+	staff := q.Get("staff")
+	if err1 != nil || err2 != nil || (staff != "" && !ids.IsUUID(staff)) {
 		apihttp.WriteError(w, http.StatusBadRequest, phiguard.ErrInvalid)
 		return
 	}
-	full, busy, err := h.d.Schedule.List(r.Context(), a, clinician, from, to)
+	full, busy, err := h.d.Schedule.List(r.Context(), a, staff, from, to)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -120,8 +127,8 @@ func (h *handlers) handleApptList(w http.ResponseWriter, r *http.Request, a auth
 }
 
 type apptBookBody struct {
-	ClinicianID string    `json:"clinician_id"`
-	ClientRef   string    `json:"client_id"`
+	ClinicianID string    `json:"staff_id"`
+	ClientRef   string    `json:"customer_id"`
 	TypeID      string    `json:"type_id"`
 	Start       time.Time `json:"start"`
 	End         time.Time `json:"end"`
@@ -231,3 +238,22 @@ func (h *handlers) handleApptTypes(w http.ResponseWriter, r *http.Request, a aut
 // kickRelay moves the clinic's pending care-team records into the chain,
 // best effort: a record that cannot move now stays pending, shown by
 // /v1/care-team/pending, and is retried on the next care-team call.
+
+// --- words.
+
+type wordsJSON struct {
+	Staff          string `json:"staff"`
+	StaffPlural    string `json:"staff_plural"`
+	Customer       string `json:"customer"`
+	CustomerPlural string `json:"customer_plural"`
+	BookableType   string `json:"bookable_type"`
+	Appointment    string `json:"appointment"`
+}
+
+// handleWords answers the build's words for scheduling's things. They are
+// configuration, not data: any signed-in staff member may read them.
+func (h *handlers) handleWords(w http.ResponseWriter, r *http.Request, _ authz.Actor) {
+	wd := h.d.Words()
+	apihttp.WriteJSON(w, http.StatusOK, wordsJSON{Staff: wd.Staff, StaffPlural: wd.StaffPlural, Customer: wd.Customer,
+		CustomerPlural: wd.CustomerPlural, BookableType: wd.BookableType, Appointment: wd.Appointment})
+}
