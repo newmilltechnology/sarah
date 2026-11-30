@@ -14,11 +14,12 @@ import (
 )
 
 // The property build: its modules' tables and a synthetic property
-// company (Lite core: not HIPAA-covered).
+// company with a property, two units and a resident on a lease (Lite
+// core: not HIPAA-covered).
 const buildBusiness = "property company"
 
 func buildMigrations() (fs.FS, error) { return assemblyMigrations(property.Modules()) }
 
-func buildSeed(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, _ time.Time) (string, string, error) {
-	return seeddemo.Property(ctx, pool, fieldKey)
+func buildSeed(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, now time.Time) (string, string, error) {
+	return seeddemo.Property(ctx, pool, fieldKey, now)
 }

@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,7 +19,7 @@ import (
 )
 
 // The neutral and property seeds make a business and its two logins, all
-// synthetic, and nothing a module owns.
+// synthetic; the property company also has its property records.
 func TestNeutralAndPropertySeedsOverPostgres(t *testing.T) {
 	ctx := context.Background()
 	dsn := os.Getenv("NEWMILL_TEST_DB_DSN")
@@ -50,8 +51,12 @@ func TestNeutralAndPropertySeedsOverPostgres(t *testing.T) {
 		t.Fatalf("migrate.Up: %v", err)
 	}
 	key := make([]byte, 32)
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
 	for name, seed := range map[string]func(context.Context, *pgxpool.Pool, []byte) (string, string, error){
-		"neutral": Neutral, "property": Property,
+		"neutral": Neutral,
+		"property": func(ctx context.Context, pool *pgxpool.Pool, key []byte) (string, string, error) {
+			return Property(ctx, pool, key, now)
+		},
 	} {
 		id, text, err := seed(ctx, pool, key)
 		if err != nil {
@@ -77,5 +82,32 @@ func TestNeutralAndPropertySeedsOverPostgres(t *testing.T) {
 		if staff != 2 || real != 0 || covered || !strings.HasPrefix(tenantName, "SYNTH") {
 			t.Errorf("%s: %q covered %v, %d staff (%d not synthetic)", name, tenantName, covered, staff, real)
 		}
+		if name == "property" {
+			if p, u, r, a := propertyCounts(ctx, t, pool, id); p != 1 || u != 2 || r != 1 || a != 1 {
+				t.Errorf("property seed: %d properties, %d units, %d residents, %d active leases", p, u, r, a)
+			}
+		}
 	}
+}
+
+// The property seed's records went through the property service: one
+// property, two units, one resident and an active lease, all synthetic.
+func propertyCounts(ctx context.Context, t *testing.T, pool *pgxpool.Pool, id string) (props, units, residents, active int) {
+	t.Helper()
+	if err := tenancy.WithTenant(ctx, pool, id, func(ctx context.Context, tx pgx.Tx) error {
+		for q, dst := range map[string]*int{
+			`SELECT count(*) FROM properties WHERE tenant_id = $1 AND synthetic`:                            &props,
+			`SELECT count(*) FROM property_units WHERE tenant_id = $1 AND synthetic`:                        &units,
+			`SELECT count(*) FROM property_residents WHERE tenant_id = $1 AND synthetic`:                    &residents,
+			`SELECT count(*) FROM property_leases WHERE tenant_id = $1 AND synthetic AND status = 'active'`: &active,
+		} {
+			if err := tx.QueryRow(ctx, q, id).Scan(dst); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("property counts: %v", err)
+	}
+	return
 }

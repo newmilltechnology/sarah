@@ -150,6 +150,13 @@ func AccountPages(pool *pgxpool.Pool, fieldKey []byte, p *customerweb.Portal, se
 	return nil
 }
 
+// Service is the property service over pool with the build's settings,
+// for the synthetic seed (internal/seeddemo), which goes through the
+// service so every change is audited.
+func Service(pool *pgxpool.Pool, fieldKey []byte, set *settings.Settings) (*propsvc.Service, error) {
+	return propertyService(pool, fieldKey, set)
+}
+
 func propertyService(pool *pgxpool.Pool, fieldKey []byte, set *settings.Settings) (*propsvc.Service, error) {
 	if pool == nil || set == nil {
 		return nil, errors.New("property: pool and settings are required")
