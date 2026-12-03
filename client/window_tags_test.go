@@ -28,6 +28,11 @@ func fileTag(t *testing.T, path string) string {
 	if !strings.HasPrefix(first, "//go:build") {
 		return ""
 	}
+	// A line about the operating system only (installed_other.go's
+	// "!windows") is the window's core, split by platform.
+	if expr := strings.TrimSpace(strings.TrimPrefix(first, "//go:build")); !strings.Contains(expr, "assembly") && !strings.Contains(expr, "m_") {
+		return ""
+	}
 	tag, ok := strings.CutPrefix(first, "//go:build !assembly || ")
 	if !ok || !strings.HasPrefix(tag, "m_") || strings.ContainsAny(tag, " |&!()") {
 		t.Errorf("%s: build line %q is not \"//go:build !assembly || m_<module>\"", path, first)
