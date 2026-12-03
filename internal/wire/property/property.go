@@ -49,8 +49,10 @@ func Module() module.Module {
 	return module.Module{Name: "property", Requires: []string{"customers", "payments", "portal", "reminders"}, Migrations: propmigrations.FS,
 		Settings: propertym.Settings, Data: func(c *module.Context) error {
 			// The property layer's words for a customer: a resident is a
-			// customer record (property step 6).
-			if reg, ok := module.Get[*custsvc.Registry](c, custsvc.ServiceRegistry); ok {
+			// customer record (property step 6). Only in a property build:
+			// the development build carries every layer and is the clinic
+			// product, whose words the clinical layer gives.
+			if reg, ok := module.Get[*custsvc.Registry](c, custsvc.ServiceRegistry); ok && c.Server.Build == string(build.Property) {
 				if err := proplayer.Register(reg); err != nil {
 					return errors.New("property layer registration")
 				}

@@ -97,7 +97,7 @@ func customerOwner(clients *custsvc.Service) documents.Owner {
 		}
 		return custapi.ErrNotFound
 	}
-	return documents.Owner{Type: custsvc.OwnerType, Class: phiguard.P1,
+	return documents.Owner{Type: custsvc.OwnerType, Module: "customers", Class: phiguard.P1,
 		Exists: func(ctx context.Context, tenantID, id string) error {
 			if ok, err := clients.RecordExists(ctx, tenantID, id); err != nil || !ok {
 				return custapi.ErrNotFound
