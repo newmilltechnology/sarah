@@ -13,7 +13,14 @@ What this is: the security core, plus plug-in modules later, for clinic software
 - PHI guard: logs carry allow-listed keys only; errors returned to clients carry a code, never data.
 - Deny by default: any access not explicitly allowed is refused.
 - Every new package has tests that pass with go test ./... and no database. Tests that need PostgreSQL skip with a clear message when NEWMILL_TEST_DB_DSN is not set.
-- Gates for every task: gofmt -l . prints nothing; go vet ./... is clean; go build ./... and go test ./... pass.
+- Gates for every task: gofmt -l . prints nothing; go vet ./... is clean; go build ./... and go test ./... pass. Also, for macOS: GOOS=darwin GOARCH=arm64 go vet on every package but client (the window's Wails side needs a Mac to check), and GOOS=darwin GOARCH=arm64 go build ./cmd/server ./cmd/bedstone-setup.
+
+## Build so macOS is a packaging job (Nicky, 2026-12-03)
+- Anything that calls Windows (syscall, golang.org/x/sys/windows, .exe names, sc.exe, %ProgramData%, the registry, NSIS) lives only in a _windows.go file, behind a small function or interface, with a _other.go (or _darwin.go) counterpart that compiles, even if it only says "not supported on this system yet".
+- Shared code asks for a folder, a tool path or a service action through that function; it never builds a Windows path itself. Per-user folders come from os.UserConfigDir and os.UserCacheDir, not fixed paths.
+- An installer or an update file carries its platform as data: its file type and how to verify and launch it. Nothing is hard-wired to .exe or /S.
+- Signature checks on downloaded files go behind one interface with a per-platform implementation (Authenticode on Windows; Apple's code signature on macOS later).
+- Packaging stays per platform under packaging/<platform>/. Nothing outside packaging/ assumes NSIS.
 
 ## Build status
 - Bootstrap: module newmill-platform, the three modules pinned in go.mod and go.sum, internal/deps holds blank imports so they stay pinned until real code uses them.

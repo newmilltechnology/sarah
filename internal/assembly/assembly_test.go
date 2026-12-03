@@ -219,3 +219,39 @@ func TestAssembliesBuild(t *testing.T) {
 		}
 	}
 }
+
+// TestMacBuild: everything but the window vets for macOS, and the server
+// and setup build for it (CLAUDE.md: build so macOS is a packaging job).
+// The window is left out: its Wails side needs a Mac to check.
+func TestMacBuild(t *testing.T) {
+	if testing.Short() {
+		t.Skip("-short: the macOS check is skipped")
+	}
+	goTool, root := repoRoot(t)
+	list := exec.Command(goTool, "list", "./...")
+	list.Dir = root
+	list.Env = append(os.Environ(), "GOOS=darwin", "GOARCH=arm64")
+	out, err := list.Output()
+	if err != nil {
+		t.Fatalf("go list for darwin: %v", err)
+	}
+	var pkgs []string
+	for _, p := range strings.Fields(string(out)) {
+		if p != "newmill-platform/client" {
+			pkgs = append(pkgs, p)
+		}
+	}
+	darwin := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command(goTool, args...)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "GOOS=darwin", "GOARCH=arm64")
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("GOOS=darwin go %s: %v\n%s", args[0], err, b)
+		}
+	}
+	darwin(append([]string{"vet"}, pkgs...)...)
+	dir := t.TempDir()
+	darwin("build", "-o", filepath.Join(dir, "server"), "./cmd/server")
+	darwin("build", "-o", filepath.Join(dir, "setup"), "./cmd/bedstone-setup")
+}

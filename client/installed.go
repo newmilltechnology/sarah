@@ -17,15 +17,6 @@ type windowSettings struct {
 	ClinicID  string `json:"clinic_id"`
 }
 
-// dataDir is the installed data folder.
-func dataDir() string {
-	base := os.Getenv("ProgramData")
-	if base == "" {
-		base = `C:\ProgramData`
-	}
-	return filepath.Join(base, "Bedstone")
-}
-
 // loadSettings reads window.json from dir.
 func loadSettings(dir string) (windowSettings, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "window.json"))

@@ -79,7 +79,7 @@ func pgArgs(dsn string) (conn, password string, err error) {
 }
 
 func tool(bin, name string) string {
-	exe := filepath.Join(bin, name+".exe")
+	exe := filepath.Join(bin, name+exeSuffix)
 	if _, err := os.Stat(exe); err == nil {
 		return exe
 	}
