@@ -87,6 +87,7 @@ const (
 type liveHandler struct {
 	api    liveAPI
 	theme  string // colour scheme: system, dark or light
+	skin   string // look (skins.go); "" is the house look
 	prefs  string // the window's preference file; "" keeps nothing
 	clinic string // prefilled on the sign-in page; set by an installed copy
 	tmpl   map[string]*template.Template
@@ -234,7 +235,7 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch r.URL.Path {
 	case "/ui/workshop.css":
-		serveBytes(w, r, "text/css; charset=utf-8", themedCSS(h.currentTheme()))
+		serveBytes(w, r, "text/css; charset=utf-8", themedCSS(h.currentTheme(), h.currentSkin()))
 		return
 	case "/ui/key.js":
 		serveBytes(w, r, "text/javascript; charset=utf-8", keyJS)

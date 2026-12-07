@@ -14,7 +14,7 @@ const liveLayout = `{{define "layout"}}<!DOCTYPE html>
 </head>
 {{if .Me.UserID}}<body>
 <aside class="side">
-  <picture><source media="(prefers-color-scheme: light)" srcset="/brand/lockup.svg"><img class="lockup" src="/brand/lockup-reverse.svg" alt="New Mill"></picture>
+  <img class="lockup on-dark" src="/brand/lockup-reverse.svg" alt="New Mill"><img class="lockup on-light" src="/brand/lockup.svg" alt="New Mill">
   <div class="product">Bedstone</div>
   {{$nav := .Nav}}{{range .Links}}<a class="nav{{if eq $nav .Key}} on{{end}}" href="{{.Href}}">{{.Label}}{{if .Badge}} <span class="badge">{{.Badge}}</span>{{end}}</a>
   {{end}}{{if eq .Me.Role "admin"}}<a class="nav{{if eq .Nav "staff"}} on{{end}}" href="/staff">Staff</a>{{end}}
@@ -69,7 +69,7 @@ var livePageParts = map[string][]string{}
 
 var livePages = map[string]string{
 	"signin": `{{define "content"}}<form class="signin" method="post" action="/signin">
-  <picture><source media="(prefers-color-scheme: light)" srcset="/brand/lockup.svg"><img class="lockup" src="/brand/lockup-reverse.svg" alt="New Mill"></picture>
+  <img class="lockup on-dark" src="/brand/lockup-reverse.svg" alt="New Mill"><img class="lockup on-light" src="/brand/lockup.svg" alt="New Mill">
   <div class="product">Bedstone</div>
   <p class="hint">Sign in to your clinic. Synthetic data only.</p>
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
@@ -84,7 +84,7 @@ var livePages = map[string]string{
 </form>{{end}}`,
 
 	"second": `{{define "content"}}<div class="signin">
-  <picture><source media="(prefers-color-scheme: light)" srcset="/brand/lockup.svg"><img class="lockup" src="/brand/lockup-reverse.svg" alt="New Mill"></picture>
+  <img class="lockup on-dark" src="/brand/lockup-reverse.svg" alt="New Mill"><img class="lockup on-light" src="/brand/lockup.svg" alt="New Mill">
   <div class="product">Bedstone</div>
   <p class="hint">Second step: touch your security key, or enter the code from your authenticator app.</p>
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}

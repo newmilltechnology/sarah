@@ -8,6 +8,11 @@ func init() {
     {{range $d.Themes}}<label class="check"><input type="radio" name="theme" value="{{.}}"{{if eq . $d.Theme}} checked{{end}}> {{if eq . "system"}}Follow Windows{{else if eq . "dark"}}Dark{{else}}Light{{end}}</label>{{end}}
     <button type="submit">Save</button>
   </form>
+  <h3>Skin</h3>
+  <form class="skins" method="post" action="/settings/skin">
+    {{range $d.Skins}}<label class="skin-option"><input type="radio" name="skin" value="{{.Key}}"{{if eq .Key $d.Skin}} checked{{end}}> <span class="swatch sw-{{.Key}}"></span> <b>{{.Name}}</b> <span class="hint">{{.Note}}</span></label>
+    {{end}}<button type="submit">Save skin</button>
+  </form>
   <p class="hint">Applies to this computer only.</p>
 </section>
 <section class="panel settings-block">
@@ -89,7 +94,7 @@ func init() {
 </form>{{end}}`
 
 	livePages["enroll"] = `{{define "content"}}{{$d := .Data}}<div class="signin enroll">
-  <picture><source media="(prefers-color-scheme: light)" srcset="/brand/lockup.svg"><img class="lockup" src="/brand/lockup-reverse.svg" alt="New Mill"></picture>
+  <img class="lockup on-dark" src="/brand/lockup-reverse.svg" alt="New Mill"><img class="lockup on-light" src="/brand/lockup.svg" alt="New Mill">
   <div class="product">Bedstone</div>
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
   {{if $d.Done}}
