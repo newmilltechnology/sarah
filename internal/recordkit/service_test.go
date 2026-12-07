@@ -46,6 +46,9 @@ func testSpec() Spec {
 					{Key: "on", Label: "On", Type: Date, Required: true},
 				}, DayField: "on", QtyField: "qty",
 				Rule: func(_ context.Context, c Check) error {
+					if c.Parent == nil || c.Parent.Status != "active" {
+						return ErrConflict
+					}
 					var sum int64
 					for _, s := range c.Siblings {
 						sum += s.Int("qty")
@@ -271,6 +274,9 @@ func TestGuardAppendOnlyMovesAndVersions(t *testing.T) {
 	mv, err := f.svc.Move(ctx, f.admin, it.ID, 2, "retired")
 	if err != nil || mv.Status != "retired" || mv.Fields["name"] != "SYNTH two" {
 		t.Fatalf("move %v %+v", err, mv)
+	}
+	if err := add("1"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("move under a retired item %v", err)
 	}
 	if l, _ := f.svc.List(ctx, f.admin, "item", ListQuery{Status: "active"}); len(l) != 0 {
 		t.Fatal("status filter")

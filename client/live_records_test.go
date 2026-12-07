@@ -79,7 +79,7 @@ func (f *recordsFake) MoveRecord(ctx context.Context, module, id string, version
 }
 
 func (f *recordsFake) RecordReport(ctx context.Context, module, key string) (coreclient.RecordTable, error) {
-	return coreclient.RecordTable{Title: "Stock", Columns: []string{"Item", "On hand"}, Rows: [][]string{{"SYNTH <widget>", "7"}}, IDs: []string{fakeRecItem}}, nil
+	return coreclient.RecordTable{Title: "Stock", Columns: []string{"Item", "Owner", "On hand"}, Rows: [][]string{{"@ref:synthkit.item:" + fakeRecItem, "@ref:customer:" + fakeClient, "7"}}, IDs: []string{fakeRecItem}}, nil
 }
 
 func (f *recordsFake) called(c string) bool {
@@ -178,7 +178,7 @@ func TestRecordPagesDetailMoveEdit(t *testing.T) {
 		t.Fatalf("bad id = %d", rec.Code)
 	}
 	body = sendRecords(h, "GET", "/r/synthkit/report/stock", nil).Body.String()
-	if !strings.Contains(body, "SYNTH hint") || !strings.Contains(body, "On hand") || !strings.Contains(body, `href="/r/synthkit/rec/`+fakeRecItem+`"`) {
+	if !strings.Contains(body, "SYNTH hint") || !strings.Contains(body, "On hand") || !strings.Contains(body, "<td>SYNTH &lt;widget&gt;</td>") || !strings.Contains(body, "SYNTH &lt;Alder&gt;") || !strings.Contains(body, `href="/r/synthkit/rec/`+fakeRecItem+`"`) {
 		t.Fatalf("report = %s", body)
 	}
 	if !recordStaff(coreclient.Me{Role: "front_desk"}) || recordStaff(coreclient.Me{Role: "vendor"}) {

@@ -208,31 +208,105 @@ type recordForm struct {
 	Inputs                          []recordInput
 }
 
-// clientNames is the customers by id, for fields that point at one; nil
-// when the server has no customers list.
-func (h *liveHandler) clientNames(ctx context.Context, kinds ...coreclient.RecordKind) map[string]string {
-	need := false
+// refNames is, for each reference type a page needs, the records of that
+// type by id with the name the page shows for each.
+type refNames map[string]map[string]string
+
+// refTypesOf is the reference types the kinds' fields point at.
+func refTypesOf(kinds ...coreclient.RecordKind) []string {
+	var out []string
 	for _, k := range kinds {
 		for _, f := range k.Fields {
-			need = need || (f.Type == "ref" && f.RefType == "customer")
+			if f.Type == "ref" && !slicesContains(out, f.RefType) {
+				out = append(out, f.RefType)
+			}
 		}
-	}
-	cl, ok := h.api.(clientsLister)
-	if !need || !ok {
-		return nil
-	}
-	list, err := cl.Clients(ctx)
-	if err != nil {
-		return nil
-	}
-	out := map[string]string{}
-	for _, c := range list {
-		out[c.ID] = c.DisplayName
 	}
 	return out
 }
 
-func (h *liveHandler) formFor(k coreclient.RecordKind, values map[string]string, names map[string]string) []recordInput {
+func slicesContains(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// lookupNames loads the names of the reference types listed: customers
+// from the customers list, and "<module>.<kind>" from that record
+// module's list, named by its listed fields. A type the server does not
+// answer is left out, and its fields take an id.
+func (h *liveHandler) lookupNames(ctx context.Context, types []string) refNames {
+	out := refNames{}
+	api, _ := h.api.(recordsAPI)
+	for _, typ := range types {
+		if typ == "customer" {
+			cl, ok := h.api.(clientsLister)
+			if !ok {
+				continue
+			}
+			list, err := cl.Clients(ctx)
+			if err != nil {
+				continue
+			}
+			m := map[string]string{}
+			for _, c := range list {
+				m[c.ID] = c.DisplayName
+			}
+			out[typ] = m
+			continue
+		}
+		mod, kind, ok := strings.Cut(typ, ".")
+		if !ok || api == nil || !recordNameRE.MatchString(mod) || !recordNameRE.MatchString(kind) {
+			continue
+		}
+		schema, err := api.RecordSchema(ctx, mod)
+		if err != nil {
+			continue
+		}
+		k, ok := schema.Kind(kind)
+		if !ok {
+			continue
+		}
+		recs, err := api.Records(ctx, mod, kind, coreclient.RecordQuery{})
+		if err != nil {
+			continue
+		}
+		cols := listColumns(k)
+		m := map[string]string{}
+		for _, rec := range recs {
+			var parts []string
+			for _, f := range cols {
+				if f.Type == "ref" {
+					continue
+				}
+				if v := rec.Fields[f.Key]; v != "" {
+					parts = append(parts, v)
+				}
+			}
+			m[rec.ID] = strings.Join(parts, " ")
+		}
+		out[typ] = m
+	}
+	return out
+}
+
+// refCell reads a report cell that names a record ("@ref:<type>:<id>").
+func refCell(cell string) (typ, id string, ok bool) {
+	rest, ok := strings.CutPrefix(cell, "@ref:")
+	if !ok {
+		return "", "", false
+	}
+	i := strings.LastIndex(rest, ":")
+	if i < 1 || !recordIDRE.MatchString(rest[i+1:]) {
+		return "", "", false
+	}
+	return rest[:i], rest[i+1:], true
+}
+
+func (h *liveHandler) formFor(k coreclient.RecordKind, values map[string]string, names refNames) []recordInput {
 	var out []recordInput
 	for _, f := range k.Fields {
 		in := recordInput{Key: f.Key, Label: f.Label, Hint: f.Hint, Value: values[f.Key], Required: f.Required, Kind: f.Type}
@@ -256,14 +330,14 @@ func (h *liveHandler) formFor(k coreclient.RecordKind, values map[string]string,
 			}
 		case "ref":
 			in.Kind = "select"
-			if f.RefType != "customer" || names == nil {
+			if names[f.RefType] == nil {
 				in.Kind = "text"
 				in.MaxLen = 36
 				in.Hint = "The record's id."
 				break
 			}
 			var opts []recordOption
-			for id, n := range names {
+			for id, n := range names[f.RefType] {
 				opts = append(opts, recordOption{Value: id, Label: n, Selected: id == in.Value})
 			}
 			sort.Slice(opts, func(i, j int) bool { return opts[i].Label < opts[j].Label })
@@ -275,7 +349,7 @@ func (h *liveHandler) formFor(k coreclient.RecordKind, values map[string]string,
 }
 
 // display is a field's value as a page shows it.
-func display(f coreclient.RecordField, v string, names map[string]string) string {
+func display(f coreclient.RecordField, v string, names refNames) string {
 	switch f.Type {
 	case "bool":
 		if v == "yes" {
@@ -283,7 +357,7 @@ func display(f coreclient.RecordField, v string, names map[string]string) string
 		}
 		return ""
 	case "ref":
-		if n, ok := names[v]; ok {
+		if n, ok := names[f.RefType][v]; ok {
 			return n
 		}
 	}
@@ -322,7 +396,7 @@ func listColumns(k coreclient.RecordKind) []coreclient.RecordField {
 	return cols
 }
 
-func tableOf(pg recordPage, k coreclient.RecordKind, recs []coreclient.Record, names map[string]string) recordTable {
+func tableOf(pg recordPage, k coreclient.RecordKind, recs []coreclient.Record, names refNames) recordTable {
 	t := recordTable{Kind: k.Name, Label: k.Label, Plural: k.Plural, ShowStatus: len(k.Statuses) > 1}
 	cols := listColumns(k)
 	for _, f := range cols {
@@ -373,7 +447,7 @@ func (h *liveHandler) recordListPage(w http.ResponseWriter, r *http.Request, api
 		h.render(w, r, "message", pageView{Title: pg.Label, Me: me, Nav: pg.Module, Error: recordFriendly(err)})
 		return
 	}
-	names := h.clientNames(r.Context(), k)
+	names := h.lookupNames(r.Context(), refTypesOf(k))
 	v := recordListView{Page: pg, Tabs: pg.tabs("k/" + kind), Table: tableOf(pg, k, recs, names), Search: search, Status: status,
 		CanWrite: k.Write, SearchShown: true}
 	if len(k.Statuses) > 1 {
@@ -494,7 +568,7 @@ func (h *liveHandler) recordDetailPage(w http.ResponseWriter, r *http.Request, a
 			kinds = append(kinds, ck)
 		}
 	}
-	names := h.clientNames(r.Context(), kinds...)
+	names := h.lookupNames(r.Context(), refTypesOf(kinds...))
 	v := recordDetailView{Page: pg, Tabs: pg.tabs("k/" + rootKind(pg.Schema, k).Name), Kind: k, Record: d.Record, Status: humanStatus(d.Record.Status)}
 	if d.Record.ParentID != "" {
 		pk, _ := pg.Schema.Kind(k.Parent)
@@ -619,8 +693,27 @@ func (h *liveHandler) recordReportPage(w http.ResponseWriter, r *http.Request, a
 		return
 	}
 	v := recordReportView{Page: pg, Tabs: pg.tabs("report/" + key), Hint: view.Hint, Table: t}
+	var types []string
+	for _, row := range t.Rows {
+		for _, c := range row {
+			if typ, _, ok := refCell(c); ok && !slicesContains(types, typ) {
+				types = append(types, typ)
+			}
+		}
+	}
+	names := h.lookupNames(r.Context(), types)
 	for i, row := range t.Rows {
-		rr := recordReportRow{Cells: row}
+		cells := make([]string, len(row))
+		for j, c := range row {
+			cells[j] = c
+			if typ, id, ok := refCell(c); ok {
+				cells[j] = names[typ][id]
+				if cells[j] == "" {
+					cells[j] = "(not shown)"
+				}
+			}
+		}
+		rr := recordReportRow{Cells: cells}
 		if i < len(t.IDs) && recordIDRE.MatchString(t.IDs[i]) {
 			rr.Href = pg.Base + "/rec/" + t.IDs[i]
 		}

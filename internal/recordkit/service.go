@@ -265,11 +265,23 @@ func (s *Service) recordsOf(rows []Row) ([]Record, error) {
 }
 
 // guard is the store guard that runs a kind's rule on the scope's records.
-func (s *Service) guard(ctx context.Context, a authz.Actor, k Kind, next Record, old *Record) *Guard {
+func (s *Service) guard(ctx context.Context, a authz.Actor, k Kind, next Record, old *Record) (*Guard, error) {
 	if k.Rule == nil {
-		return nil
+		return nil, nil
 	}
 	today := s.today(ctx, a.TenantID)
+	var parent *Record
+	if next.ParentID != "" {
+		pr, err := s.d.Store.Get(ctx, a.TenantID, next.ParentID)
+		if err != nil {
+			return nil, ErrInternal
+		}
+		p, err := s.recordOf(pr)
+		if err != nil {
+			return nil, err
+		}
+		parent = &p
+	}
 	return &Guard{Kind: k.Name, ParentID: next.ParentID, All: k.GuardAll || k.Parent == "", Check: func(rows []Row) error {
 		sib, err := s.recordsOf(rows)
 		if err != nil {
@@ -281,8 +293,8 @@ func (s *Service) guard(ctx context.Context, a authz.Actor, k Kind, next Record,
 				out = append(out, r)
 			}
 		}
-		return k.Rule(ctx, Check{Actor: a, New: next, Old: old, Siblings: out, Today: today})
-	}}
+		return k.Rule(ctx, Check{Actor: a, New: next, Old: old, Siblings: out, Parent: parent, Today: today})
+	}}, nil
 }
 
 // checkRef checks a Ref field's record for the actor.
@@ -341,7 +353,10 @@ func (s *Service) Create(ctx context.Context, a authz.Actor, kind, parentID stri
 	if err != nil {
 		return Record{}, err
 	}
-	g := s.guard(ctx, a, k, rec, nil)
+	g, err := s.guard(ctx, a, k, rec, nil)
+	if err != nil {
+		return Record{}, err
+	}
 	if err := s.write(ctx, a, s.object(kind), ActCreate, id, func(e audit.Event) error { return s.d.Store.Insert(ctx, row, e, g) }); err != nil {
 		return Record{}, err
 	}
@@ -404,7 +419,10 @@ func (s *Service) Update(ctx context.Context, a authz.Actor, id string, version 
 	if err != nil {
 		return Record{}, err
 	}
-	g := s.guard(ctx, a, k, rec, &old)
+	g, err := s.guard(ctx, a, k, rec, &old)
+	if err != nil {
+		return Record{}, err
+	}
 	if err := s.write(ctx, a, s.object(k.Name), ActUpdate, id, func(e audit.Event) error { return s.d.Store.Update(ctx, r, e, g) }); err != nil {
 		return Record{}, err
 	}
@@ -436,7 +454,10 @@ func (s *Service) Move(ctx context.Context, a authz.Actor, id string, version in
 	if err != nil {
 		return Record{}, err
 	}
-	g := s.guard(ctx, a, k, rec, &old)
+	g, err := s.guard(ctx, a, k, rec, &old)
+	if err != nil {
+		return Record{}, err
+	}
 	if err := s.write(ctx, a, s.object(k.Name), ActMove, id, func(e audit.Event) error { return s.d.Store.Update(ctx, r, e, g) }); err != nil {
 		return Record{}, err
 	}

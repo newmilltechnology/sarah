@@ -76,6 +76,8 @@ type Check struct {
 	New      Record
 	Old      *Record
 	Siblings []Record
+	// Parent is the record's parent, nil for a top-level kind.
+	Parent *Record
 	// Today is the business's date, YYYY-MM-DD.
 	Today string
 }
@@ -323,3 +325,9 @@ type Row struct {
 	CreatedBy                    string
 	CreatedAt, UpdatedAt         time.Time
 }
+
+// RefCell is a view's cell that names another record: the window shows
+// the record's name in its place (a customer's display name, or a record
+// module's record by its listed fields), so views carry no names of
+// records outside their own module.
+func RefCell(refType, id string) string { return "@ref:" + refType + ":" + id }
