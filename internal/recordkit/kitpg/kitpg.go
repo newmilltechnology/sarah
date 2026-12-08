@@ -41,7 +41,7 @@ type Store struct {
 }
 
 type statements struct {
-	get, list, insert, update, scope, scopeAll string
+	get, list, listAll, insert, update, scope, scopeAll string
 }
 
 var _ recordkit.Store = (*Store)(nil)
@@ -56,18 +56,23 @@ func New(pool tenancy.Pool, module string, synthetic bool) (*Store, error) {
 	cols := `id::text, tenant_id::text, kind, COALESCE(parent_id::text, ''), ref_type, COALESCE(ref_id::text, ''), status,
 		COALESCE(to_char(day, 'YYYY-MM-DD'), ''), COALESCE(to_char(day_end, 'YYYY-MM-DD'), ''), qty, fields_enc, version,
 		created_by::text, created_at, updated_at`
-	order := ` ORDER BY day NULLS FIRST, created_at, id LIMIT ` + fmt.Sprint(recordkit.MaxList)
+	// A page is at most MaxList; a view's or a rule's read (Query.All, and
+	// every guard scope) is the whole set.
+	every := ` ORDER BY day NULLS FIRST, created_at, id`
+	order := every + ` LIMIT ` + fmt.Sprint(recordkit.MaxList)
+	where := ` WHERE tenant_id = $1 AND kind = $2
+			AND ($3::uuid IS NULL OR parent_id = $3) AND ($4 = '' OR ref_type = $4) AND ($5::uuid IS NULL OR ref_id = $5)`
 	return &Store{pool: pool, synthetic: synthetic, table: t, sql: statements{
-		get: `SELECT ` + cols + ` FROM ` + t + ` WHERE tenant_id = $1 AND id = $2`,
-		list: `SELECT ` + cols + ` FROM ` + t + ` WHERE tenant_id = $1 AND kind = $2
-			AND ($3::uuid IS NULL OR parent_id = $3) AND ($4 = '' OR ref_type = $4) AND ($5::uuid IS NULL OR ref_id = $5)` + order,
+		get:     `SELECT ` + cols + ` FROM ` + t + ` WHERE tenant_id = $1 AND id = $2`,
+		list:    `SELECT ` + cols + ` FROM ` + t + where + order,
+		listAll: `SELECT ` + cols + ` FROM ` + t + where + every,
 		insert: `INSERT INTO ` + t + ` (id, tenant_id, kind, parent_id, ref_type, ref_id, status, day, day_end, qty, fields_enc,
 			version, created_by, created_at, updated_at, synthetic)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
 		update: `UPDATE ` + t + ` SET ref_type = $3, ref_id = $4, status = $5, day = $6, day_end = $7, qty = $8, fields_enc = $9,
 			version = $10, updated_at = $11 WHERE tenant_id = $1 AND id = $2 AND version = $10 - 1`,
-		scope:    `SELECT ` + cols + ` FROM ` + t + ` WHERE tenant_id = $1 AND kind = $2 AND parent_id = $3` + order,
-		scopeAll: `SELECT ` + cols + ` FROM ` + t + ` WHERE tenant_id = $1 AND kind = $2` + order,
+		scope:    `SELECT ` + cols + ` FROM ` + t + ` WHERE tenant_id = $1 AND kind = $2 AND parent_id = $3` + every,
+		scopeAll: `SELECT ` + cols + ` FROM ` + t + ` WHERE tenant_id = $1 AND kind = $2` + every,
 	}}, nil
 }
 
@@ -130,6 +135,45 @@ func (s *Store) guard(ctx context.Context, tx pgx.Tx, tenantID string, g *record
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, key); err != nil {
 		return err
 	}
+	// The children's scopes, after the record's own: a child's write takes
+	// only its own scope's lock, so the order never deadlocks.
+	var sc recordkit.Scope
+	for _, c := range g.Children {
+		if err := checkIDs(g.ID); err != nil {
+			return err
+		}
+		ckey := s.table + ":" + tenantID + ":" + c.Kind
+		if !c.All {
+			ckey += ":" + g.ID
+		}
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, ckey); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, s.sql.scope, tenantID, c.Kind, g.ID)
+		if err != nil {
+			return err
+		}
+		got, err := collect(rows)
+		if err != nil {
+			return err
+		}
+		sc.Children = append(sc.Children, got...)
+	}
+	// The parent, read after every lock is held.
+	if g.ParentID != "" {
+		rows, err := tx.Query(ctx, s.sql.get, tenantID, g.ParentID)
+		if err != nil {
+			return err
+		}
+		got, err := collect(rows)
+		if err != nil {
+			return err
+		}
+		if len(got) != 1 {
+			return recordkit.ErrNotFound
+		}
+		sc.Parent = &got[0]
+	}
 	var rows pgx.Rows
 	var err error
 	if g.All {
@@ -144,7 +188,8 @@ func (s *Store) guard(ctx context.Context, tx pgx.Tx, tenantID string, g *record
 	if err != nil {
 		return err
 	}
-	return g.Check(sib)
+	sc.Siblings = sib
+	return g.Check(sc)
 }
 
 // ruleErr is a guard's refusal, passed back as it is.
@@ -267,7 +312,11 @@ func (s *Store) List(ctx context.Context, tenantID string, q recordkit.Query) ([
 	}
 	var out []recordkit.Row
 	err := s.read(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, s.sql.list, tenantID, q.Kind, nilIfEmpty(q.ParentID), q.RefType, nilIfEmpty(q.RefID))
+		sql := s.sql.list
+		if q.All {
+			sql = s.sql.listAll
+		}
+		rows, err := tx.Query(ctx, sql, tenantID, q.Kind, nilIfEmpty(q.ParentID), q.RefType, nilIfEmpty(q.RefID))
 		if err != nil {
 			return err
 		}

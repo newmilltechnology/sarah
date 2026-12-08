@@ -1,0 +1,265 @@
+/* Skin layer (showcase skins, 2026-12-07). Served after workshop.css only
+   when a skin other than New Mill is chosen. Each skin file sets the --sk-*
+   tokens for the dark workspace in :root and for Lite inside
+   @media (prefers-color-scheme: light), which the Appearance setting
+   rewrites exactly as it does for workshop.css. This file maps those tokens
+   onto the window's own rules; it holds no colour of its own. */
+:root {
+  --nm-black: var(--sk-page);
+  --nm-cream: var(--sk-text);
+  --nm-card-dark: var(--sk-surface);
+  --nm-brass: var(--sk-accent);
+  --nm-red-brown: var(--sk-bad-bg);
+  --nm-muted: var(--sk-muted);
+  --nm-line: var(--sk-line);
+  --nm-side-text: var(--sk-side-text);
+  --nm-brass-tint: var(--sk-accent-tint);
+  --nm-soft: var(--sk-surface);
+  --nm-grey-tint: var(--sk-neutral-tint);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --nm-black: var(--sk-text);
+    --nm-cream: var(--sk-page);
+  }
+}
+
+body {
+  font-family: var(--sk-font);
+  font-size: var(--sk-font-size);
+  -webkit-font-smoothing: antialiased;
+}
+
+body,
+div.work {
+  background: var(--sk-page);
+  color: var(--sk-text);
+}
+
+aside.side {
+  background: var(--sk-side-bg);
+  border-right: 1px solid var(--sk-side-line);
+}
+
+div.product {
+  color: var(--sk-product);
+  font-family: var(--sk-heading-font);
+}
+
+span.nav,
+a.nav {
+  color: var(--sk-side-text);
+  font-weight: var(--sk-nav-weight);
+  border-radius: var(--sk-radius-nav);
+  padding: var(--sk-nav-pad);
+}
+
+a.nav:hover {
+  background: var(--sk-side-hover);
+}
+
+span.nav.on,
+a.nav.on {
+  background: var(--sk-nav-on-bg);
+  color: var(--sk-nav-on-text);
+  box-shadow: var(--sk-nav-on-mark);
+}
+
+span.side-preview {
+  color: var(--sk-side-text);
+  border-top-color: var(--sk-line);
+}
+
+form.signout button {
+  color: var(--sk-side-text);
+  border-color: var(--sk-line);
+  border-radius: var(--sk-radius-ctl);
+}
+
+div.banner {
+  background: var(--sk-banner-bg);
+  color: var(--sk-banner-text);
+}
+
+h1 {
+  font-family: var(--sk-heading-font);
+  font-size: var(--sk-h1-size);
+  font-weight: var(--sk-h1-weight);
+  letter-spacing: var(--sk-h1-tracking);
+}
+
+section.panel h2,
+details.details-panel summary h2,
+main h2 {
+  font-family: var(--sk-heading-font);
+  letter-spacing: var(--sk-h1-tracking);
+}
+
+div.card {
+  background: var(--sk-surface);
+  border: 1px solid var(--sk-card-line);
+  border-radius: var(--sk-radius);
+  box-shadow: var(--sk-shadow);
+  color: var(--sk-muted);
+}
+
+div.card b {
+  color: var(--sk-card-num);
+  font-family: var(--sk-num-font);
+  font-variant-numeric: tabular-nums;
+}
+
+table {
+  border: 1px solid var(--sk-card-line);
+  border-radius: var(--sk-radius);
+  background: var(--sk-table-bg);
+  box-shadow: var(--sk-shadow);
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+th,
+td {
+  padding: var(--sk-cell-pad);
+  border-bottom: 1px solid var(--sk-line);
+}
+
+tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+th {
+  background: var(--sk-th-bg);
+  color: var(--sk-muted);
+  font-size: var(--sk-th-size);
+  text-transform: var(--sk-th-case);
+  letter-spacing: var(--sk-th-tracking);
+}
+
+span.pill {
+  border-radius: var(--sk-radius-pill);
+}
+
+span.pill.active,
+span.pill.confirmed,
+span.pill.attended {
+  background: var(--sk-ok-bg);
+  color: var(--sk-ok-text);
+}
+
+span.pill.discharged,
+span.pill.inactive,
+span.pill.cancelled,
+span.pill.late_cancelled,
+span.pill.no_show {
+  background: var(--sk-bad-bg);
+  color: var(--sk-bad-text);
+}
+
+span.pill.archived,
+span.pill.booked {
+  background: var(--sk-neutral-tint);
+  color: var(--sk-muted);
+}
+
+span.pill.pending {
+  background: var(--sk-accent-tint);
+  color: var(--sk-accent-text);
+}
+
+section.panel {
+  background: var(--sk-surface);
+  border: 1px solid var(--sk-card-line);
+  border-radius: var(--sk-radius);
+  box-shadow: var(--sk-shadow);
+}
+
+form.signin {
+  background: var(--sk-surface);
+  border: 1px solid var(--sk-card-line);
+  border-radius: var(--sk-radius-lg);
+  box-shadow: var(--sk-shadow-lg);
+}
+
+form.signin input,
+div.signin input,
+form.record input,
+form.record select,
+form.record textarea,
+form.record label input,
+form.record label select,
+form.record label textarea,
+form.inline input,
+form.inline select,
+form.stack select,
+#key-name {
+  background: var(--sk-input-bg);
+  color: var(--sk-text);
+  border: 1px solid var(--sk-input-line);
+  border-radius: var(--sk-radius-ctl);
+}
+
+input:focus,
+select:focus,
+textarea:focus,
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--sk-focus);
+  outline-offset: 1px;
+}
+
+main button,
+div.signin button,
+a.button,
+form.signin button {
+  background: var(--sk-button-bg);
+  color: var(--sk-on-accent);
+  border-radius: var(--sk-radius-ctl);
+  box-shadow: var(--sk-button-shadow);
+}
+
+main button.quiet {
+  background: transparent;
+  color: var(--sk-text);
+  border: 1px solid var(--sk-line);
+  box-shadow: none;
+}
+
+p.error {
+  background: var(--sk-bad-bg);
+  color: var(--sk-bad-text);
+  border-radius: var(--sk-radius-ctl);
+}
+
+p.notice {
+  background: var(--sk-accent-tint);
+  color: var(--sk-accent-text);
+  border-radius: var(--sk-radius-ctl);
+}
+
+main a,
+fieldset.group legend {
+  color: var(--sk-link);
+}
+
+.nav .badge {
+  background: var(--sk-button-bg);
+  color: var(--sk-on-accent);
+}
+
+div.addendum {
+  border-left-color: var(--sk-accent-tint);
+}
+
+form.signin p.hint a {
+  color: var(--sk-link);
+}
+
+/* Buttons inside a table row (Move, Cancel, Turn on) are secondary: a tint
+   of the accent rather than the full fill, so a busy table stays calm. */
+main table button {
+  background: var(--sk-accent-tint);
+  color: var(--sk-accent-text);
+  box-shadow: none;
+}
