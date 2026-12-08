@@ -11,6 +11,7 @@ import (
 	"newmill-platform/internal/migrate"
 	"newmill-platform/internal/modules/ai/aimigrations"
 	claimmigrations "newmill-platform/internal/modules/claims/migrations"
+	clsmigrations "newmill-platform/internal/modules/classes/migrations"
 	clinicalmigrations "newmill-platform/internal/modules/clinical/migrations"
 	conflictsmigrations "newmill-platform/internal/modules/conflicts/migrations"
 	conmigrations "newmill-platform/internal/modules/construction/migrations"
@@ -87,5 +88,6 @@ func FS() (fs.FS, error) {
 		volunteersmigrations.FS,
 		// Swim, 62001 to 62999 (Nicky, 2026-12-08).
 		swimmigrations.FS,
+		clsmigrations.FS,
 	)
 }

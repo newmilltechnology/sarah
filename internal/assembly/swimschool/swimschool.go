@@ -16,6 +16,7 @@ import (
 	"newmill-platform/internal/assembly"
 	"newmill-platform/internal/build"
 	"newmill-platform/internal/module"
+	classeswire "newmill-platform/internal/wire/classes"
 	customerswire "newmill-platform/internal/wire/customers"
 	documentswire "newmill-platform/internal/wire/documents"
 	formswire "newmill-platform/internal/wire/forms"
@@ -49,6 +50,7 @@ func Modules() []module.Module {
 		invoicingwire.Module(),
 		formswire.Module(),
 		swimwire.Module(),
+		classeswire.Module(),
 		// A new module adds its own line here, in Requires order.
 	}
 }
