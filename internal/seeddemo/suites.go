@@ -39,7 +39,9 @@ type kit struct {
 // newKit builds the record services of specs. A reference is checked as
 // the running build checks it (internal/recordkit/kitwire): a customer by
 // the customers service, another record by its own module's read check.
-// now is the services' clock, so "today" in every rule is now's UTC date.
+// now is the services' clock, and "today" in every rule is now's date in
+// the server's own time zone (time.Local), as the running build has it
+// while core.time_zone is unset, which setup never sets.
 func newKit(pool *pgxpool.Pool, fieldKey []byte, clients *custsvc.Service, now time.Time, specs ...recordkit.Spec) (*kit, error) {
 	k := &kit{svcs: map[string]*recordkit.Service{}, reads: map[string]func(context.Context, authz.Actor, string) error{}}
 	refOK := func(ctx context.Context, a authz.Actor, typ, id string) error {
@@ -57,7 +59,8 @@ func newKit(pool *pgxpool.Pool, fieldKey []byte, clients *custsvc.Service, now t
 			return nil, errors.New(spec.Module + " store")
 		}
 		svc, err := recordkit.New(recordkit.Deps{Spec: spec, Store: store, Writer: audit.NewWriter(pgstore.New(pool)),
-			FieldKey: fieldKey, RefOK: refOK, Now: func() time.Time { return now }})
+			FieldKey: fieldKey, RefOK: refOK, Now: func() time.Time { return now },
+			Loc: func(context.Context, string) (*time.Location, error) { return time.Local, nil }})
 		if err != nil {
 			return nil, errors.New(spec.Module + " service")
 		}
@@ -162,9 +165,10 @@ func finish(ctx context.Context, pool *pgxpool.Pool, id, kind string, people []s
 	return id, credentialsText(kind, id, people), nil
 }
 
-// day is now's UTC date moved by offset days, as a record's date field.
+// day is now's date in the server's time zone (the record services'
+// "today") moved by offset days, as a record's date field.
 func day(now time.Time, offset int) string {
-	return now.UTC().AddDate(0, 0, offset).Format("2006-01-02")
+	return now.In(time.Local).AddDate(0, 0, offset).Format("2006-01-02")
 }
 
 // fields is a record's input.

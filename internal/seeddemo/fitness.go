@@ -22,7 +22,7 @@ import (
 // only to a file the caller creates, never to a log.
 func Fitness(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, now time.Time) (string, string, error) {
 	b, err := liteBusiness(ctx, pool, fieldKey, now, "SYNTH Fitness Studio",
-		[]seat{{authz.RoleAdmin, "SYNTH Admin"}, {authz.RoleFrontDesk, "SYNTH Trainer"}}, workouts.Spec())
+		[]seat{{authz.RoleAdmin, "SYNTH Admin"}, {authz.RoleTrainer, "SYNTH Trainer"}, {authz.RoleFrontDesk, "SYNTH Front Desk"}}, workouts.Spec())
 	if err != nil {
 		return "", "", err
 	}

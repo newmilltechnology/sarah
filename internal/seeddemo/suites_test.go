@@ -64,7 +64,7 @@ func suiteSeeds() []suiteSeed {
 			[]string{"deadlines.upcoming", "deadlines.overdue", "conflicts.matches"}},
 		{"trades", Trades, false, 3, []recordkit.Spec{equipment.Spec()}, []string{"equipment.due", "equipment.warranty"}},
 		{"petcare", PetCare, false, 3, []recordkit.Spec{kennels.Spec()}, []string{"kennels.today", "kennels.arrivals"}},
-		{"fitness", Fitness, false, 2, []recordkit.Spec{workouts.Spec()}, []string{"workouts.reassess", "workouts.attendance"}},
+		{"fitness", Fitness, false, 3, []recordkit.Spec{workouts.Spec()}, []string{"workouts.reassess", "workouts.attendance"}},
 		{"autorepair", AutoRepair, false, 3, []recordkit.Spec{vehicles.Spec(), inspections.Spec(), parts.Spec()},
 			[]string{"vehicles.due", "inspections.followup", "inspections.open", "parts.low", "parts.value"}},
 		{"nonprofit", Nonprofit, false, 2, []recordkit.Spec{volunteers.Spec()}, []string{"volunteers.gaps", "volunteers.hours"}},

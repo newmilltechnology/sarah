@@ -23,7 +23,7 @@ import (
 // log.
 func Trades(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, now time.Time) (string, string, error) {
 	b, err := liteBusiness(ctx, pool, fieldKey, now, "SYNTH Trades Company",
-		[]seat{{authz.RoleAdmin, "SYNTH Admin"}, {authz.RoleMaintenanceTech, "SYNTH Technician"}, {authz.RoleFrontDesk, "SYNTH Office"}},
+		[]seat{{authz.RoleAdmin, "SYNTH Admin"}, {authz.RoleTechnician, "SYNTH Technician"}, {authz.RoleFrontDesk, "SYNTH Office"}},
 		equipment.Spec())
 	if err != nil {
 		return "", "", err

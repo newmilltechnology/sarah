@@ -22,7 +22,7 @@ import (
 // log.
 func PetCare(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, now time.Time) (string, string, error) {
 	b, err := liteBusiness(ctx, pool, fieldKey, now, "SYNTH Pet Care",
-		[]seat{{authz.RoleAdmin, "SYNTH Admin"}, {authz.RoleMaintenanceTech, "SYNTH Attendant"}, {authz.RoleFrontDesk, "SYNTH Front Desk"}},
+		[]seat{{authz.RoleAdmin, "SYNTH Admin"}, {authz.RoleAttendant, "SYNTH Attendant"}, {authz.RoleFrontDesk, "SYNTH Front Desk"}},
 		kennels.Spec())
 	if err != nil {
 		return "", "", err

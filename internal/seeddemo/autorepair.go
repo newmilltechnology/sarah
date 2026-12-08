@@ -25,7 +25,7 @@ import (
 // the caller creates, never to a log.
 func AutoRepair(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, now time.Time) (string, string, error) {
 	b, err := liteBusiness(ctx, pool, fieldKey, now, "SYNTH Auto Repair",
-		[]seat{{authz.RoleAdmin, "SYNTH Admin"}, {authz.RoleMaintenanceTech, "SYNTH Technician"}, {authz.RoleFrontDesk, "SYNTH Service Advisor"}},
+		[]seat{{authz.RoleAdmin, "SYNTH Admin"}, {authz.RoleTechnician, "SYNTH Technician"}, {authz.RoleFrontDesk, "SYNTH Service Advisor"}},
 		vehicles.Spec(), inspections.Spec(), parts.Spec())
 	if err != nil {
 		return "", "", err
@@ -53,19 +53,19 @@ func AutoRepair(ctx context.Context, pool *pgxpool.Pool, fieldKey []byte, now ti
 	full := w.add(in, "inspection", "", fields{"vehicle": sedan.ID, "on": day(now, -10), "odometer": "91000", "form": "Full inspection",
 		"repair_order": "SYNTH-RO-1001", "summary": "SYNTH: front brakes near their limit; the rest is in good shape."})
 	for _, it := range []fields{
-		{"area": "Brakes", "name": "Front brake pads", "rating": inspections.Attention, "measure": "3 mm",
+		{"area": "Brakes", "name": "SYNTH: front brake pads", "rating": inspections.Attention, "measure": "3 mm",
 			"recommend": "SYNTH: replace the front pads and resurface the rotors", "estimate": "289.00", "decision": "Deferred",
 			"follow_up": day(now, 20)},
-		{"area": "Tires and wheels", "name": "Tread depth", "rating": inspections.Watch, "measure": "4/32 in",
+		{"area": "Tires and wheels", "name": "SYNTH: tread depth", "rating": inspections.Watch, "measure": "4/32 in",
 			"recommend": "SYNTH: replace the tires within three months", "estimate": "640.00", "decision": "Declined"},
-		{"area": "Battery and charging", "name": "Battery test", "rating": inspections.Good, "measure": "12.6 V"},
+		{"area": "Battery and charging", "name": "SYNTH: battery test", "rating": inspections.Good, "measure": "12.6 V"},
 	} {
 		w.add(in, "item", full.ID, it)
 	}
 	w.move(in, full, "ready", "reviewed")
 	today := w.add(in, "inspection", "", fields{"vehicle": pickup.ID, "on": day(now, 0), "odometer": "120500", "form": "Courtesy check",
 		"repair_order": "SYNTH-RO-1002"})
-	w.add(in, "item", today.ID, fields{"area": "Fluids", "name": "Brake fluid", "rating": inspections.Attention,
+	w.add(in, "item", today.ID, fields{"area": "Fluids", "name": "SYNTH: brake fluid", "rating": inspections.Attention,
 		"recommend": "SYNTH: flush the brake fluid", "estimate": "129.00"})
 
 	// Parts: the shelf and how stock moved.
