@@ -2,7 +2,8 @@
 // (suites build, 2026-12-07): the business's runs, suites and condos, each
 // stay booked in one (the pet, its owner, arrival and departure, feeding
 // and medication instructions, vaccinations seen), with no two stays in a
-// run on the same night, and the care log of each stay while the pet is in
+// run on the same night but in a daycare group, which takes many pets a
+// day, and the care log of each stay while the pet is in
 // (fed, medication given, walked, an incident). Reports show today's board
 // (arriving, in, leaving) and the arrivals of the next 7 days. A record
 // module on internal/recordkit; a stay takes files (documents owner
@@ -36,7 +37,12 @@ const (
 	Note       = "Note"
 )
 
-var staff = recordkit.Roles(authz.RoleAdmin, authz.RoleFrontDesk, authz.RoleMaintenanceTech, authz.RoleClinician)
+// DaycareGroup is the run type that takes many pets on a day.
+const DaycareGroup = "Daycare group"
+
+// staff are the roles that read and keep the board: the admin, the front
+// desk, the pet care suite's attendant and the clinician.
+var staff = recordkit.Roles(authz.RoleAdmin, authz.RoleFrontDesk, authz.RoleAttendant, authz.RoleClinician)
 
 // holds is whether a stay holds its run: booked or checked in.
 func holds(s recordkit.Record) bool { return s.Status == "booked" || s.Status == "checked_in" }
@@ -51,7 +57,7 @@ func Spec() recordkit.Spec {
 				Fields: []recordkit.Field{
 					{Key: "name", Label: "Name", Type: recordkit.Text, Required: true, Max: 40, List: true, Hint: "Such as Run 4, or Cat condo B."},
 					{Key: "type", Label: "Type", Type: recordkit.Choice, Required: true, List: true,
-						Choices: []string{"Kennel run", "Suite", "Cat condo", "Daycare group", "Other"}},
+						Choices: []string{"Kennel run", "Suite", "Cat condo", DaycareGroup, "Other"}},
 					{Key: "size", Label: "Size", Type: recordkit.Choice, List: true, Choices: []string{"Small", "Medium", "Large", "Extra large", "Any"}},
 					{Key: "notes", Label: "Notes", Type: recordkit.LongText},
 				}, Rule: runRule},
@@ -94,12 +100,26 @@ func Spec() recordkit.Spec {
 	}
 }
 
-// runRule keeps run names unique, any case.
+// runRule keeps run names unique, any case, and keeps a daycare group a
+// daycare group while two stays holding it share a day: as any other
+// type it would hold the stays stayRule refuses.
 func runRule(_ context.Context, c recordkit.Check) error {
 	n := strings.ToUpper(strings.TrimSpace(c.New.Fields["name"]))
 	for _, s := range c.Siblings {
 		if strings.ToUpper(strings.TrimSpace(s.Fields["name"])) == n {
 			return recordkit.ErrConflict
+		}
+	}
+	if c.Old != nil && c.New.Fields["type"] != DaycareGroup {
+		for i, a := range c.Children {
+			if !holds(a) {
+				continue
+			}
+			for _, b := range c.Children[i+1:] {
+				if holds(b) && Overlap(a, b) {
+					return recordkit.ErrConflict
+				}
+			}
 		}
 	}
 	return nil
@@ -123,8 +143,9 @@ func Overlap(a, b recordkit.Record) bool {
 }
 
 // stayRule: a stay leaves on or after it arrives; a new or rebooked stay
-// needs an open run; no two stays holding a run share a night; a pet
-// checks in only with its vaccinations seen.
+// needs an open run; no two stays holding a run share a night, but a
+// daycare group takes many pets a day; a pet checks in only with its
+// vaccinations seen.
 func stayRule(_ context.Context, c recordkit.Check) error {
 	f := c.New.Fields
 	if f["leave"] < f["arrive"] {
@@ -136,7 +157,7 @@ func stayRule(_ context.Context, c recordkit.Check) error {
 	if c.New.Status == "booked" && (c.Old == nil || c.Old.Status != "booked") && c.Parent != nil && c.Parent.Status != "open" {
 		return recordkit.ErrConflict
 	}
-	if holds(c.New) {
+	if holds(c.New) && (c.Parent == nil || c.Parent.Fields["type"] != DaycareGroup) {
 		for _, s := range c.Siblings {
 			if holds(s) && Overlap(c.New, s) {
 				return recordkit.ErrConflict
