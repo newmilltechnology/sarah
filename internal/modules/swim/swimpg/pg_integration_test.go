@@ -93,6 +93,9 @@ func TestStoreOverPostgres(t *testing.T) {
 	if err != nil || len(moves) != 2 || moves[0].FromLevel != "" || moves[1].FromLevel != l1 {
 		t.Fatalf("moves %v %+v", err, moves)
 	}
+	if all, err := store.Swimmers(ctx, tenantA); err != nil || len(all) != 1 {
+		t.Fatalf("swimmers %v %+v", err, all)
+	}
 	list, err := store.ByGuardian(ctx, tenantA, parent)
 	if err != nil || len(list) != 1 || list[0].LevelID != l2 {
 		t.Fatalf("by guardian %v %+v", err, list)

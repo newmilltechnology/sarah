@@ -60,6 +60,8 @@ const (
 		FROM swim_swimmers WHERE tenant_id = $1 AND customer_id = $2`
 	byGuardianSQL = `SELECT customer_id::text, level_id::text, guardians::text[], version, updated_by::text, updated_at
 		FROM swim_swimmers WHERE tenant_id = $1 AND guardians @> ARRAY[$2::uuid] ORDER BY customer_id`
+	swimmersSQL = `SELECT customer_id::text, level_id::text, guardians::text[], version, updated_by::text, updated_at
+		FROM swim_swimmers WHERE tenant_id = $1 ORDER BY customer_id`
 	swimmerInsertSQL = `INSERT INTO swim_swimmers (tenant_id, customer_id, level_id, guardians, version, updated_by, updated_at, synthetic)
 		VALUES ($1, $2, $3, $4::text[]::uuid[], $5, $6, $7, $8) ON CONFLICT (tenant_id, customer_id) DO NOTHING`
 	swimmerUpdateSQL = `UPDATE swim_swimmers SET level_id = $3, guardians = $4::text[]::uuid[], version = $5, updated_by = $6,
@@ -385,6 +387,33 @@ func (s *Store) Moves(ctx context.Context, tenantID, customerID string) ([]swim.
 	})
 	if err != nil {
 		return nil, fmt.Errorf("swimpg: moves: %w", err)
+	}
+	return out, nil
+}
+
+// Swimmers implements swim.Store.
+func (s *Store) Swimmers(ctx context.Context, tenantID string) ([]swim.Swimmer, error) {
+	if !ids.IsUUID(tenantID) {
+		return nil, ErrBadID
+	}
+	out := []swim.Swimmer{}
+	err := tenancy.WithTenant(ctx, s.pool, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, swimmersSQL, tenantID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			sw, err := scanSwimmer(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, sw)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("swimpg: swimmers: %w", err)
 	}
 	return out, nil
 }

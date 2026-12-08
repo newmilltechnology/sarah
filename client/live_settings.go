@@ -23,9 +23,13 @@ import (
 var themes = []string{"system", "dark", "light"}
 
 type prefs struct {
-	Theme  string      `json:"theme"`
-	Skin   string      `json:"skin,omitempty"`
-	Layout layoutPrefs `json:"layout"`
+	Theme string `json:"theme"`
+	// Skin is the user's own pick; "" when they have not picked one.
+	Skin string `json:"skin,omitempty"`
+	// BuildSkin is the look the last build signed in to starts in, so the
+	// sign-in page shows it before the server says which build it is.
+	BuildSkin string      `json:"build_skin,omitempty"`
+	Layout    layoutPrefs `json:"layout"`
 }
 
 // prefsPath is the window's own preference file for this Windows user.
@@ -38,9 +42,9 @@ func prefsPath() string {
 }
 
 // loadPrefs reads the preference file; anything missing or unknown is the
-// default (Follow Windows, the New Mill skin).
+// default (Follow Windows, no skin picked: the build's look, or New Mill).
 func loadPrefs(path string) prefs {
-	p := prefs{Theme: "system", Skin: defaultSkin}
+	p := prefs{Theme: "system"}
 	if path == "" {
 		return p
 	}
@@ -58,6 +62,9 @@ func loadPrefs(path string) prefs {
 	if validSkin(got.Skin) {
 		p.Skin = got.Skin
 	}
+	if validSkin(got.BuildSkin) {
+		p.BuildSkin = got.BuildSkin
+	}
 	p.Layout = got.Layout.clean()
 	return p
 }
@@ -65,6 +72,8 @@ func loadPrefs(path string) prefs {
 func loadTheme(path string) string { return loadPrefs(path).Theme }
 
 func loadSkin(path string) string { return loadPrefs(path).Skin }
+
+func loadBuildSkin(path string) string { return loadPrefs(path).BuildSkin }
 
 func loadLayout(path string) layoutPrefs { return loadPrefs(path).Layout }
 
@@ -112,10 +121,7 @@ func (h *liveHandler) currentTheme() string {
 func (h *liveHandler) currentSkin() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if !validSkin(h.skin) {
-		return defaultSkin
-	}
-	return h.skin
+	return pickSkin(h.skin, h.me.Build, h.buildSkin)
 }
 
 // --- settings page.

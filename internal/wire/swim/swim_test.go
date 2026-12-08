@@ -5,44 +5,16 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
-	"newmill-platform/internal/assembly/all"
-	"newmill-platform/internal/assembly/clinic"
-	"newmill-platform/internal/assembly/construction"
-	"newmill-platform/internal/assembly/neutral"
-	"newmill-platform/internal/assembly/property"
 	"newmill-platform/internal/authz"
-	"newmill-platform/internal/build"
-	"newmill-platform/internal/module"
-	"newmill-platform/internal/serverwire"
 )
 
+// Whether the module wires at start in each build is core's startup test
+// (internal/assembly), which carries the swim school build and the all
+// build, both with this module.
 func TestModuleShape(t *testing.T) {
 	m := Module()
-	if m.Name != "swim" || len(m.Requires) != 1 || m.Migrations == nil || m.Data == nil {
+	if m.Name != "swim" || len(m.Requires) != 1 || m.Requires[0] != "customers" || m.Migrations == nil || m.Data == nil {
 		t.Fatalf("module %+v", m)
-	}
-}
-
-// The module wires at start with every other module, in each build, as
-// the server would (core's startup test, with this module in the list).
-func TestWiresAtStart(t *testing.T) {
-	pool, err := pgxpool.New(context.Background(), "postgres://synth@127.0.0.1:1/synth?sslmode=disable")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	key := make([]byte, 32)
-	for _, a := range []struct {
-		mods    []module.Module
-		profile build.Profile
-	}{{all.Modules(), build.Clinic}, {clinic.Modules(), clinic.Profile()}, {property.Modules(), property.Profile()},
-		{construction.Modules(), construction.Profile()}, {neutral.Modules(), neutral.Profile()}} {
-		mods := append(append([]module.Module{}, a.mods...), Module())
-		if _, err := serverwire.Wire(pool, key, nil, mods, map[string]string{"NEWMILL_BUILD": a.profile.Name()}); err != nil {
-			t.Errorf("%s: the server would stop at start: %v", a.profile, err)
-		}
 	}
 }
 

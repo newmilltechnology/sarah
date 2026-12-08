@@ -85,15 +85,16 @@ const (
 // liveHandler serves the window. One mutex serializes every call to the
 // server: coreclient is for one goroutine at a time.
 type liveHandler struct {
-	api    liveAPI
-	theme  string // colour scheme: system, dark or light
-	skin   string // look (skins.go); "" is the house look
-	layout layoutPrefs
-	prefs  string // the window's preference file; "" keeps nothing
-	clinic string // prefilled on the sign-in page; set by an installed copy
-	tmpl   map[string]*template.Template
-	loc    *time.Location
-	clock  func() time.Time
+	api       liveAPI
+	theme     string // colour scheme: system, dark or light
+	skin      string // the user's own look (skins.go); "" when not picked
+	buildSkin string // the look the last build signed in to starts in
+	layout    layoutPrefs
+	prefs     string // the window's preference file; "" keeps nothing
+	clinic    string // prefilled on the sign-in page; set by an installed copy
+	tmpl      map[string]*template.Template
+	loc       *time.Location
+	clock     func() time.Time
 
 	mu    sync.Mutex
 	phase livePhase
@@ -164,7 +165,16 @@ func (h *liveHandler) state() (livePhase, coreclient.Me) {
 func (h *liveHandler) setPhase(p livePhase, me coreclient.Me) {
 	h.mu.Lock()
 	h.phase, h.me = p, me
+	// Remember the look this build starts in, so the next sign-in page
+	// shows it before the server says which build it is.
+	remember := false
+	if p == liveSignedIn && me.Build != "" && h.buildSkin != buildSkins[me.Build] {
+		h.buildSkin, remember = buildSkins[me.Build], true
+	}
 	h.mu.Unlock()
+	if remember {
+		h.savePrefs()
+	}
 	if p != liveSignedIn {
 		h.forgetMadeLinks() // a held one-time portal link never outlives the sign-in
 	}

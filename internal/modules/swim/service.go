@@ -20,6 +20,7 @@ const (
 	ObjectMark      = "swim.mark"
 
 	ActView    = ".view"
+	ActList    = ".list"
 	ActSave    = ".save"
 	ActPlace   = ".place"
 	ActMoveUp  = ".move_up"
@@ -520,6 +521,29 @@ func (s *Service) Progress(ctx context.Context, a authz.Actor, customerID string
 		return Progress{}, err
 	}
 	return pr, nil
+}
+
+// Swimmers is every swimmer of the business, for staff: ids and levels
+// only (the window joins the customers list for names). A swimmer the
+// actor may not see as a customer is left out.
+func (s *Service) Swimmers(ctx context.Context, a authz.Actor) ([]Swimmer, error) {
+	if !staff(a) {
+		return nil, s.refuse(ctx, a, ObjectSwimmer, a.TenantID, ErrForbidden)
+	}
+	list, err := s.d.Store.Swimmers(ctx, a.TenantID)
+	if err != nil {
+		return nil, ErrInternal
+	}
+	out := make([]Swimmer, 0, len(list))
+	for _, sw := range list {
+		if s.d.Customers(ctx, a, sw.CustomerID) == nil {
+			out = append(out, sw)
+		}
+	}
+	if err := s.record(ctx, a, ObjectSwimmer, a.TenantID, ActList, OutcomeAllowed); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // MoveUp moves a ready swimmer to the next active level; version is the

@@ -25,6 +25,8 @@ type Store interface {
 	// SaveSwimmer writes s when the stored version is s.Version-1, else
 	// ErrConflict; with move not nil, the move in the same transaction.
 	SaveSwimmer(ctx context.Context, tenantID string, s Swimmer, move *Move, e audit.Event) error
+	// Swimmers are every swimmer of the business, by customer id.
+	Swimmers(ctx context.Context, tenantID string) ([]Swimmer, error)
 	// ByGuardian are the swimmers a customer acts for.
 	ByGuardian(ctx context.Context, tenantID, guardianID string) ([]Swimmer, error)
 
@@ -199,4 +201,18 @@ func (m *MemoryStore) Moves(_ context.Context, tenantID, customerID string) ([]M
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return append([]Move{}, m.moves[key(tenantID, customerID)]...), nil
+}
+
+// Swimmers implements Store.
+func (m *MemoryStore) Swimmers(_ context.Context, tenantID string) ([]Swimmer, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []Swimmer{}
+	for k, s := range m.swimmers {
+		if strings.HasPrefix(k, tenantID+"/") {
+			out = append(out, cloneSwimmer(s))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CustomerID < out[j].CustomerID })
+	return out, nil
 }

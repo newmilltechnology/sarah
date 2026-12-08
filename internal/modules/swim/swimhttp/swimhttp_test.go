@@ -84,6 +84,9 @@ func TestSwimOverHTTP(t *testing.T) {
 	if rec := do(desk, "POST", "/v1/swim/swimmers/"+child+"/move-up", `{"version":1}`); rec.Code != 200 {
 		t.Fatalf("move up: %d %s", rec.Code, rec.Body)
 	}
+	if rec := do(desk, "GET", "/v1/swim/swimmers", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), child) {
+		t.Fatalf("list: %d %s", rec.Code, rec.Body)
+	}
 	if rec := do(desk, "GET", "/v1/swim/swimmers/not-a-uuid", ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("bad id: %d", rec.Code)
 	}

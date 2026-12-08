@@ -1,6 +1,5 @@
 // Package swim is swim lessons, an industry module for a swim school
-// (the swim school build, Nicky, 2026-12-07: "Let's start with her swim
-// school").
+// (the swim school build, Nicky, 2026-12-08).
 //
 // A swim school teaches by level. The business sets up its programme: an
 // ordered list of levels, each with an ordered list of skills a swimmer

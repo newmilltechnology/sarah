@@ -257,14 +257,17 @@ func (h *liveHandler) layoutAction(w http.ResponseWriter, r *http.Request, me co
 // savePrefs writes the whole preference file from what the window holds.
 func (h *liveHandler) savePrefs() {
 	h.mu.Lock()
-	p := prefs{Theme: h.theme, Skin: h.skin, Layout: h.layout.clean()}
+	p := prefs{Theme: h.theme, Skin: h.skin, BuildSkin: h.buildSkin, Layout: h.layout.clean()}
 	path := h.prefs
 	h.mu.Unlock()
 	if !validTheme(p.Theme) {
 		p.Theme = "system"
 	}
 	if !validSkin(p.Skin) {
-		p.Skin = defaultSkin
+		p.Skin = ""
+	}
+	if !validSkin(p.BuildSkin) {
+		p.BuildSkin = ""
 	}
 	savePrefs(path, p)
 }

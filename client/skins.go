@@ -37,6 +37,11 @@ var skins = []skin{
 	{"ember", "Ember", "Bold, deep charcoal and a coral-to-amber accent."},
 }
 
+// buildSkins is the look a build starts in: the swim school build starts
+// in Meadow (Nicky, 2026-12-08). A user's own pick in Settings always wins; every other build
+// starts in the house look.
+var buildSkins = map[string]string{"swimschool": "meadow"}
+
 func validSkin(k string) bool {
 	for _, s := range skins {
 		if s.Key == k {
@@ -71,4 +76,20 @@ func skinCSS(key string) string {
 	b.WriteString("\n")
 	b.Write(own)
 	return b.String()
+}
+
+// pickSkin is the look the window shows: the user's own pick, else the
+// look of the build signed in to, else the look the last build signed in
+// to started in (the sign-in page), else the house look.
+func pickSkin(own, build, lastBuild string) string {
+	if validSkin(own) {
+		return own
+	}
+	if s, ok := buildSkins[build]; ok && validSkin(s) {
+		return s
+	}
+	if build == "" && validSkin(lastBuild) {
+		return lastBuild
+	}
+	return defaultSkin
 }

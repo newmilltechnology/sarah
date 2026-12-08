@@ -22,6 +22,7 @@ type Service interface {
 	Programme(ctx context.Context, a authz.Actor) (swim.Programme, error)
 	SaveProgramme(ctx context.Context, a authz.Actor, version int, levels []swim.Level) (swim.Programme, error)
 	SaveSwimmer(ctx context.Context, a authz.Actor, in swim.SwimmerInput) (swim.Swimmer, error)
+	Swimmers(ctx context.Context, a authz.Actor) ([]swim.Swimmer, error)
 	Progress(ctx context.Context, a authz.Actor, customerID string) (swim.Progress, error)
 	AddMark(ctx context.Context, a authz.Actor, customerID string, in swim.MarkInput) (swim.Mark, error)
 	MoveUp(ctx context.Context, a authz.Actor, customerID string, version int) (swim.Swimmer, error)
@@ -38,6 +39,7 @@ func Routes(s Service) []apihttp.Route {
 	return []apihttp.Route{
 		r("GET /v1/swim/programme", h.programme),
 		r("PUT /v1/swim/programme", h.saveProgramme),
+		r("GET /v1/swim/swimmers", h.swimmers),
 		r("POST /v1/swim/swimmers", h.saveSwimmer),
 		r("GET /v1/swim/swimmers/{id}", h.progress),
 		r("POST /v1/swim/swimmers/{id}/marks", h.mark),
@@ -137,4 +139,9 @@ func (h handlers) moveUp(w http.ResponseWriter, r *http.Request, a authz.Actor) 
 	}
 	sw, err := h.s.MoveUp(r.Context(), a, id, b.Version)
 	answer(w, sw, err)
+}
+
+func (h handlers) swimmers(w http.ResponseWriter, r *http.Request, a authz.Actor) {
+	list, err := h.s.Swimmers(r.Context(), a)
+	answer(w, map[string]any{"swimmers": list}, err)
 }

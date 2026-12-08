@@ -193,6 +193,13 @@ func TestSwimmerMarksAndMoveUp(t *testing.T) {
 	if _, err := f.svc.MoveUp(ctx, f.desk, f.child, 3); !errors.Is(err, ErrNotReady) {
 		t.Fatalf("moved past the top: %v", err)
 	}
+	f.hidden[f.child2] = true
+	if list, err := f.svc.Swimmers(ctx, f.desk); err != nil || len(list) != 1 || list[0].CustomerID != f.child {
+		t.Fatalf("swimmers %v %+v", err, list)
+	}
+	if _, err := f.svc.Swimmers(ctx, f.other); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("clinician listed swimmers: %v", err)
+	}
 	if _, err := f.svc.Progress(ctx, f.other, f.child); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("clinician read progress: %v", err)
 	}
