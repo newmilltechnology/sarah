@@ -218,7 +218,7 @@ func (s *Service) CreateCustomer(ctx context.Context, tenantID string, actor aut
 	}
 
 	obj := authz.Object{TenantID: tenantID, Type: auditObjectType}
-	d := policy.Decide(actor, authz.ActionWrite, obj, phiguard.P1)
+	d := policy.DecideCustomer(actor, authz.ActionWrite, obj, phiguard.P1)
 	if !d.Allowed || !s.reg.Allowed(actor, tenantID, "", custperm.GroupContact, custperm.ActionWrite) {
 		if aerr := s.writeAudit(ctx, tenantID, actor.UserID, "", action, outcomeDenied); aerr != nil {
 			return "", aerr
@@ -288,7 +288,7 @@ func (s *Service) UpdateDetails(ctx context.Context, tenantID string, actor auth
 	}
 
 	obj := authz.Object{TenantID: tenantID, Type: auditObjectType, ID: c.ID, ClientRef: c.ID}
-	d := policy.Decide(actor, authz.ActionWrite, obj, phiguard.P1)
+	d := policy.DecideCustomer(actor, authz.ActionWrite, obj, phiguard.P1)
 	if !d.Allowed || !s.reg.Allowed(actor, tenantID, c.ID, custperm.GroupContact, custperm.ActionWrite) {
 		if aerr := s.writeAudit(ctx, tenantID, actor.UserID, c.ID, action, outcomeDenied); aerr != nil {
 			return aerr
@@ -385,7 +385,7 @@ func (s *Service) SetStatus(ctx context.Context, tenantID string, actor authz.Ac
 	}
 
 	obj := authz.Object{TenantID: tenantID, Type: auditObjectType, ID: customerID, ClientRef: customerID}
-	d := policy.Decide(actor, authz.ActionWrite, obj, phiguard.P1)
+	d := policy.DecideCustomer(actor, authz.ActionWrite, obj, phiguard.P1)
 	if !d.Allowed || !s.reg.Allowed(actor, tenantID, customerID, custperm.GroupContact, custperm.ActionWrite) {
 		if aerr := s.writeAudit(ctx, tenantID, actor.UserID, customerID, action, outcomeDenied); aerr != nil {
 			return aerr

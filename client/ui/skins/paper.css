@@ -1,0 +1,121 @@
+/* Paper: calm and document-like, for note-heavy work. Inspired by a
+   well-known notes workspace: warm white page, warm near-black text, almost
+   no borders or shadows, a soft beige sidebar, serif headings for a
+   reading-room feel, and a muted ink-blue accent. */
+:root {
+  --sk-font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --sk-heading-font: Georgia, "Iowan Old Style", Charter, "Noto Serif", serif;
+  --sk-num-font: Georgia, "Noto Serif", serif;
+  --sk-font-size: 14px;
+  --sk-h1-size: 28px;
+  --sk-h1-weight: 700;
+  --sk-h1-tracking: -0.01em;
+  --sk-radius: 6px;
+  --sk-radius-lg: 8px;
+  --sk-radius-ctl: 5px;
+  --sk-radius-nav: 5px;
+  --sk-radius-pill: 4px;
+  --sk-nav-weight: 500;
+  --sk-nav-pad: 6px 10px;
+  --sk-cell-pad: 9px 10px;
+  --sk-th-size: 12px;
+  --sk-th-case: none;
+  --sk-th-tracking: 0;
+  --sk-page: #1F1F1E;
+  --sk-text: #E9E7E2;
+  --sk-muted: #9F9C95;
+  --sk-line: #323230;
+  --sk-surface: #252524;
+  --sk-card-line: #2D2D2B;
+  --sk-table-bg: transparent;
+  --sk-th-bg: transparent;
+  --sk-side-bg: #252524;
+  --sk-side-line: transparent;
+  --sk-side-text: #A6A39C;
+  --sk-side-hover: #2C2C2A;
+  --sk-product: #E9E7E2;
+  --sk-nav-on-bg: #30302E;
+  --sk-nav-on-text: #F3F1EC;
+  --sk-nav-on-mark: none;
+  --sk-banner-bg: #292927;
+  --sk-banner-text: #A6A39C;
+  --sk-card-num: #F3F1EC;
+  --sk-accent: #5A9BDB;
+  --sk-accent-tint: #243241;
+  --sk-accent-text: #9CC4EC;
+  --sk-link: #86B6E6;
+  --sk-button-bg: #2F6FB0;
+  --sk-on-accent: #FFFFFF;
+  --sk-button-shadow: none;
+  --sk-focus: #5A9BDB;
+  --sk-input-bg: #1A1A19;
+  --sk-input-line: #383836;
+  --sk-ok-bg: #22372A;
+  --sk-ok-text: #8CCBA1;
+  --sk-bad-bg: #402624;
+  --sk-bad-text: #F0A79E;
+  --sk-neutral-tint: #2E2E2C;
+  --sk-shadow: none;
+  --sk-shadow-lg: 0 10px 30px rgba(0,0,0,0.35);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --sk-page: #FFFFFF;
+    --sk-text: #34322D;
+    --sk-muted: #6E6B64;
+    --sk-line: #EDECE9;
+    --sk-surface: #FFFFFF;
+    --sk-card-line: #EDECE9;
+    --sk-table-bg: transparent;
+    --sk-th-bg: transparent;
+    --sk-side-bg: #F7F6F3;
+    --sk-side-line: transparent;
+    --sk-side-text: #5F5C55;
+    --sk-side-hover: #EEEDE9;
+    --sk-product: #34322D;
+    --sk-nav-on-bg: #EAE9E5;
+    --sk-nav-on-text: #2A2824;
+    --sk-nav-on-mark: none;
+    --sk-banner-bg: #F7F6F3;
+    --sk-banner-text: #6A675F;
+    --sk-card-num: #2A2824;
+    --sk-accent: #2F6FB0;
+    --sk-accent-tint: #E8F0F8;
+    --sk-accent-text: #24578C;
+    --sk-link: #2B67A6;
+    --sk-button-bg: #2F6FB0;
+    --sk-on-accent: #FFFFFF;
+    --sk-button-shadow: none;
+    --sk-focus: #2F6FB0;
+    --sk-input-bg: #FFFFFF;
+    --sk-input-line: #E2E0DC;
+    --sk-ok-bg: #E5F1E9;
+    --sk-ok-text: #2B6741;
+    --sk-bad-bg: #FBE7E4;
+    --sk-bad-text: #9B3628;
+    --sk-neutral-tint: #F1F0ED;
+    --sk-shadow: none;
+    --sk-shadow-lg: 0 10px 30px rgba(55,53,47,0.10);
+  }
+}
+
+/* Paper: tables read like a document, ruled only between rows; panels are
+   open blocks rather than boxes. */
+table {
+  border-width: 0;
+  border-top: 1px solid var(--sk-line);
+  border-radius: 0;
+}
+
+section.panel {
+  border-width: 0;
+  border-top: 1px solid var(--sk-line);
+  border-radius: 0;
+  padding-left: 2px;
+  padding-right: 2px;
+}
+
+main {
+  padding: 34px 40px;
+}

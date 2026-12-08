@@ -56,6 +56,7 @@ func TestNeutralAndPropertySeedsOverPostgres(t *testing.T) {
 	for name, seed := range map[string]func(context.Context, *pgxpool.Pool, []byte) (string, string, error){
 		"neutral":      Neutral,
 		"construction": Construction,
+		"swimschool":   SwimSchool,
 		"property": func(ctx context.Context, pool *pgxpool.Pool, key []byte) (string, string, error) {
 			return Property(ctx, pool, key, now)
 		},
@@ -94,6 +95,15 @@ func TestNeutralAndPropertySeedsOverPostgres(t *testing.T) {
 				return tx.QueryRow(ctx, `SELECT count(*) FROM forms_templates WHERE tenant_id = $1`, id).Scan(&templates)
 			}); err != nil || templates != len(conforms.Samples()) {
 				t.Errorf("construction sample forms = %d, %v", templates, err)
+			}
+		}
+		if name == "swimschool" {
+			var levels, skills int
+			if err := tenancy.WithTenant(ctx, pool, id, func(ctx context.Context, tx pgx.Tx) error {
+				return tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM swim_levels WHERE tenant_id = $1 AND synthetic AND active),
+					(SELECT count(*) FROM swim_skills WHERE tenant_id = $1 AND synthetic AND active)`, id).Scan(&levels, &skills)
+			}); err != nil || levels != len(swimProgramme) || skills != 16 {
+				t.Errorf("swim school programme: %d levels, %d skills, %v", levels, skills, err)
 			}
 		}
 		if name == "property" {

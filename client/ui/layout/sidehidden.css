@@ -1,0 +1,14 @@
+/* Layout: the sidebar is hidden; the button at the top right, or Ctrl+\,
+   brings it back. */
+aside.side {
+  display: none;
+}
+
+form.side-show {
+  display: block;
+}
+
+main {
+  max-width: 1180px;
+  margin: 0 auto;
+}

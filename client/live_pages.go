@@ -10,25 +10,32 @@ const liveLayout = `{{define "layout"}}<!DOCTYPE html>
 <title>Bedstone - {{.Title}}</title>
 <link rel="stylesheet" href="/ui/workshop.css">
 <script src="/ui/key.js" defer></script>
-{{if .Me.UserID}}<script src="/ui/session.js" defer></script>{{end}}
+{{if .Me.UserID}}<script src="/ui/session.js" defer></script><script src="/ui/layout.js" defer></script>{{end}}
 </head>
 {{if .Me.UserID}}<body>
 <aside class="side">
-  <picture><source media="(prefers-color-scheme: light)" srcset="/brand/lockup.svg"><img class="lockup" src="/brand/lockup-reverse.svg" alt="New Mill"></picture>
+  <img class="lockup on-dark" src="/brand/lockup-reverse.svg" alt="New Mill"><img class="lockup on-light" src="/brand/lockup.svg" alt="New Mill">
   <div class="product">Bedstone</div>
   {{$nav := .Nav}}{{range .Links}}<a class="nav{{if eq $nav .Key}} on{{end}}" href="{{.Href}}">{{.Label}}{{if .Badge}} <span class="badge">{{.Badge}}</span>{{end}}</a>
   {{end}}{{if eq .Me.Role "admin"}}<a class="nav{{if eq .Nav "staff"}} on{{end}}" href="/staff">Staff</a>{{end}}
   <a class="nav{{if or (eq .Nav "settings") (eq .Nav "keys") (eq .Nav "backup")}} on{{end}}" href="/settings">Settings</a>
+  <form class="side-toggle" method="post" action="/settings/layout"><input type="hidden" name="side" value="hide"><input type="hidden" name="back" value="{{.Path}}"><button type="submit" title="Ctrl+\">Hide menu</button></form>
   <span class="side-preview">Signed in as {{.Me.DisplayName}}</span>
   <form class="signout" method="post" action="/signout"><button type="submit">Sign out</button></form>
 </aside>
 <div class="work">
+  <form class="side-show" method="post" action="/settings/layout"><input type="hidden" name="side" value="show"><input type="hidden" name="back" value="{{.Path}}"><button type="submit" title="Ctrl+\">Show menu</button></form>
   <div class="banner">SYNTHETIC DATA - invented, no real person</div>
+  {{with .Beside}}<div class="with-beside">
+  <nav class="beside"><h2><a href="{{.AllHref}}">{{.Title}}</a></h2>
+    {{range .Items}}<a class="beside-item{{if .On}} on{{end}}" href="{{.Href}}"><span>{{.Label}}</span> <span class="pill {{.PillClass}}">{{.Pill}}</span></a>
+    {{end}}</nav>{{end}}
   <main>
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
   {{if .Notice}}<p class="notice">{{.Notice}}</p>{{end}}
   {{template "content" .}}
   </main>
+  {{if .Beside}}</div>{{end}}
 </div>
 </body>{{else}}<body class="signin-page">
 {{template "content" .}}
@@ -69,7 +76,7 @@ var livePageParts = map[string][]string{}
 
 var livePages = map[string]string{
 	"signin": `{{define "content"}}<form class="signin" method="post" action="/signin">
-  <picture><source media="(prefers-color-scheme: light)" srcset="/brand/lockup.svg"><img class="lockup" src="/brand/lockup-reverse.svg" alt="New Mill"></picture>
+  <img class="lockup on-dark" src="/brand/lockup-reverse.svg" alt="New Mill"><img class="lockup on-light" src="/brand/lockup.svg" alt="New Mill">
   <div class="product">Bedstone</div>
   <p class="hint">Sign in to your clinic. Synthetic data only.</p>
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
@@ -84,7 +91,7 @@ var livePages = map[string]string{
 </form>{{end}}`,
 
 	"second": `{{define "content"}}<div class="signin">
-  <picture><source media="(prefers-color-scheme: light)" srcset="/brand/lockup.svg"><img class="lockup" src="/brand/lockup-reverse.svg" alt="New Mill"></picture>
+  <img class="lockup on-dark" src="/brand/lockup-reverse.svg" alt="New Mill"><img class="lockup on-light" src="/brand/lockup.svg" alt="New Mill">
   <div class="product">Bedstone</div>
   <p class="hint">Second step: touch your security key, or enter the code from your authenticator app.</p>
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
