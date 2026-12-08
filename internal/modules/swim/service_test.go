@@ -247,3 +247,27 @@ func TestEveryWriteIsAudited(t *testing.T) {
 		t.Fatalf("events %+v", f.store.Events)
 	}
 }
+
+// The classes module's checks: a guardian acts for their swimmer (and a
+// customer for themself), a stranger does not; a swimmer is eligible only
+// at their own level.
+func TestActsForAndEligible(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	p := f.programme(t)
+	if _, err := f.svc.SaveSwimmer(ctx, f.desk, SwimmerInput{CustomerID: f.child, LevelID: p.Levels[0].ID, Guardians: []string{f.parent}}); err != nil {
+		t.Fatal(err)
+	}
+	if f.svc.ActsFor(ctx, f.tenant, f.parent, f.child) != nil || f.svc.ActsFor(ctx, f.tenant, f.child, f.child) != nil {
+		t.Fatal("a guardian or the swimmer refused")
+	}
+	if f.svc.ActsFor(ctx, f.tenant, newID(t), f.child) == nil || f.svc.ActsFor(ctx, f.tenant, f.parent, f.child2) == nil {
+		t.Fatal("a stranger, or a guardian of nobody there, allowed")
+	}
+	if f.svc.Eligible(ctx, f.tenant, f.child, p.Levels[0].ID) != nil {
+		t.Fatal("swimmer refused at their own level")
+	}
+	if f.svc.Eligible(ctx, f.tenant, f.child, p.Levels[1].ID) == nil || f.svc.Eligible(ctx, f.tenant, f.child2, p.Levels[0].ID) == nil {
+		t.Fatal("eligible at another level, or not a swimmer")
+	}
+}

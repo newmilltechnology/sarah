@@ -37,6 +37,15 @@ const (
 	ServiceTasks      = "tasks"        // *taskssvc.Service
 	ServiceTaskOwners = "tasks.owners" // *tasks.Registry: AddOwner in a Data hook
 
+	// ServiceActsFor answers whether one customer (a guardian) may act for
+	// another: ActsFor(ctx, tenantID, guardianID, attendeeID) error. The swim
+	// module publishes it; the classes module asks.
+	ServiceActsFor = "customers.actsfor"
+	// ServiceLevelCheck answers whether a customer is at a level:
+	// Eligible(ctx, tenantID, attendeeID, levelRef) error. The swim module
+	// publishes it; the classes module asks.
+	ServiceLevelCheck = "levels.eligible"
+
 	// DocumentOwnerItem is the documents owner type for files on a work item.
 	DocumentOwnerItem = "tasks.item"
 )

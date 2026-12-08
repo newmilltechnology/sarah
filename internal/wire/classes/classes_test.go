@@ -8,7 +8,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"newmill-platform/internal/assembly/all"
 	"newmill-platform/internal/assembly/clinic"
 	"newmill-platform/internal/assembly/construction"
 	"newmill-platform/internal/assembly/neutral"
@@ -19,6 +18,7 @@ import (
 	"newmill-platform/internal/module"
 	cls "newmill-platform/internal/modules/classes"
 	"newmill-platform/internal/serverwire"
+	"newmill-platform/internal/wire/wireutil"
 )
 
 func TestModuleShape(t *testing.T) {
@@ -40,7 +40,7 @@ func TestWiresAtStart(t *testing.T) {
 	for _, a := range []struct {
 		mods    []module.Module
 		profile build.Profile
-	}{{all.Modules(), build.Clinic}, {clinic.Modules(), clinic.Profile()}, {property.Modules(), property.Profile()},
+	}{{clinic.Modules(), clinic.Profile()}, {property.Modules(), property.Profile()},
 		{construction.Modules(), construction.Profile()}, {neutral.Modules(), neutral.Profile()}} {
 		mods := append(append([]module.Module{}, a.mods...), Module())
 		if _, err := serverwire.Wire(pool, key, nil, mods, map[string]string{"NEWMILL_BUILD": a.profile.Name()}); err != nil {
@@ -71,5 +71,42 @@ func TestStaffFrom(t *testing.T) {
 		if check(ctx, "t", id) == nil {
 			t.Errorf("%s accepted", id)
 		}
+	}
+}
+
+type fakeChecks struct{ guardian, level string }
+
+func (f fakeChecks) ActsFor(_ context.Context, _, guardianID, _ string) error {
+	if guardianID != f.guardian {
+		return errors.New("SYNTH no")
+	}
+	return nil
+}
+
+func (f fakeChecks) Eligible(_ context.Context, _, _, levelRef string) error {
+	if levelRef != f.level {
+		return errors.New("SYNTH no")
+	}
+	return nil
+}
+
+// The hooks ask the module that publishes the checks; without one, a
+// customer books only for themself and no level is eligible.
+func TestHooksAskThePublishedChecks(t *testing.T) {
+	ctx := context.Background()
+	empty := &module.Context{}
+	if actsFor(empty)(ctx, "t", "c1", "c1") != nil || actsFor(empty)(ctx, "t", "g", "c1") == nil || eligible(empty)(ctx, "t", "c1", "l") == nil {
+		t.Fatal("without a source")
+	}
+	c := &module.Context{}
+	src := fakeChecks{guardian: "g", level: "l"}
+	if c.Provide(wireutil.ServiceActsFor, src) != nil || c.Provide(wireutil.ServiceLevelCheck, src) != nil {
+		t.Fatal("provide")
+	}
+	if actsFor(c)(ctx, "t", "g", "c1") != nil || actsFor(c)(ctx, "t", "x", "c1") == nil {
+		t.Fatal("acts for")
+	}
+	if eligible(c)(ctx, "t", "c1", "l") != nil || eligible(c)(ctx, "t", "c1", "other") == nil {
+		t.Fatal("eligible")
 	}
 }

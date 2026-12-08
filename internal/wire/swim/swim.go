@@ -47,6 +47,9 @@ func Module() module.Module {
 			if err != nil {
 				return errors.New("swim service")
 			}
+			if c.Provide(wireutil.ServiceActsFor, svc) != nil || c.Provide(wireutil.ServiceLevelCheck, svc) != nil {
+				return errors.New("swim checks")
+			}
 			if err := c.Provide(sw.ServiceName, svc); err != nil {
 				return errors.New("swim service")
 			}

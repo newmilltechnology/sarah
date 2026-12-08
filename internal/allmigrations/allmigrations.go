@@ -11,6 +11,7 @@ import (
 	"newmill-platform/internal/migrate"
 	"newmill-platform/internal/modules/ai/aimigrations"
 	claimmigrations "newmill-platform/internal/modules/claims/migrations"
+	clsmigrations "newmill-platform/internal/modules/classes/migrations"
 	clinicalmigrations "newmill-platform/internal/modules/clinical/migrations"
 	conmigrations "newmill-platform/internal/modules/construction/migrations"
 	clientmigrations "newmill-platform/internal/modules/customers/migrations"
@@ -59,5 +60,6 @@ func FS() (fs.FS, error) {
 		conmigrations.FS,
 		milmigrations.FS,
 		swimmigrations.FS,
+		clsmigrations.FS,
 	)
 }

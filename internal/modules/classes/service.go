@@ -91,7 +91,8 @@ func New(d Deps) (*Service, error) {
 
 // DefaultTeachers are the roles that may teach.
 func DefaultTeachers(r authz.Role) bool {
-	return r == authz.RoleAdmin || r == authz.RoleFrontDesk || r == authz.RoleClinician || r == authz.RoleMaintenanceTech
+	return r == authz.RoleAdmin || r == authz.RoleFrontDesk || r == authz.RoleClinician || r == authz.RoleMaintenanceTech ||
+		r == authz.RoleInstructor || r == authz.RoleTrainer
 }
 
 func signedIn(a authz.Actor) bool {

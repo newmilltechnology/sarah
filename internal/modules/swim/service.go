@@ -621,3 +621,41 @@ func (s *Service) GuardianReport(ctx context.Context, tenantID, guardianID strin
 	}
 	return out, nil
 }
+
+// ActsFor reports, as nil, that guardianID may act for attendeeID: they
+// are the same customer, or guardianID is on attendeeID's guardian list.
+// It is the classes module's guardian check (classes.ActsFor), for the
+// customer portal, where the guardian is already signed in; it returns no
+// data, so it records no event. Anything else refuses.
+func (s *Service) ActsFor(ctx context.Context, tenantID, guardianID, attendeeID string) error {
+	if !ids.IsUUID(tenantID) || !ids.IsUUID(guardianID) || !ids.IsUUID(attendeeID) {
+		return ErrInvalid
+	}
+	if guardianID == attendeeID {
+		return nil
+	}
+	sw, err := s.d.Store.Swimmer(ctx, tenantID, attendeeID)
+	if err != nil {
+		return ErrNotFound
+	}
+	for _, g := range sw.Guardians {
+		if g == guardianID {
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
+// Eligible reports, as nil, that attendeeID is a swimmer at the level
+// levelRef: the classes module's level check (classes.Eligible) for a
+// class taught at one level. Anything else refuses.
+func (s *Service) Eligible(ctx context.Context, tenantID, attendeeID, levelRef string) error {
+	if !ids.IsUUID(tenantID) || !ids.IsUUID(attendeeID) || levelRef == "" {
+		return ErrInvalid
+	}
+	sw, err := s.d.Store.Swimmer(ctx, tenantID, attendeeID)
+	if err != nil || sw.LevelID != levelRef {
+		return ErrNotFound
+	}
+	return nil
+}

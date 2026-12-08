@@ -8,6 +8,7 @@ import (
 	"newmill-platform/internal/module"
 	aewire "newmill-platform/internal/wire/ai"
 	claimswire "newmill-platform/internal/wire/claims"
+	classeswire "newmill-platform/internal/wire/classes"
 	clinicalwire "newmill-platform/internal/wire/clinical"
 	constructionwire "newmill-platform/internal/wire/construction"
 	customerswire "newmill-platform/internal/wire/customers"
@@ -58,6 +59,7 @@ func Modules() []module.Module {
 		mileagewire.Module(),
 		constructionwire.Module(),
 		swimwire.Module(),
+		classeswire.Module(),
 		// A new module adds its own line here, in Requires order.
 	}
 }
