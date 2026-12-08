@@ -1,6 +1,7 @@
 package vehicles
 
 import (
+	"context"
 	"testing"
 
 	"newmill-platform/internal/authz"
@@ -10,7 +11,7 @@ import (
 
 const (
 	desk = authz.RoleFrontDesk
-	tech = authz.RoleMaintenanceTech
+	tech = authz.RoleTechnician
 )
 
 func TestSpecValid(t *testing.T) {
@@ -79,5 +80,92 @@ func TestVehiclesReadingsAndDue(t *testing.T) {
 	}
 	if err := k.Try(authz.RoleVendor, "reading", v.ID, map[string]string{"on": "2026-12-06", "reading": "83000", "source": "Check-in"}); !kittest.Is(err, recordkit.ErrForbidden) {
 		t.Fatalf("vendor: %v", err)
+	}
+}
+
+// TestShopRoles: the shop is the office and the auto repair suite's
+// technician; the property maintenance tech is refused.
+func TestShopRoles(t *testing.T) {
+	k := kittest.New(t, Spec())
+	ctx := context.Background()
+	v := k.Create(desk, "vehicle", "", map[string]string{"owner": k.Ref("customer"), "make": "SYNTH Motors", "model": "Coupe", "unit": "km"})
+	reading := map[string]string{"on": "2026-12-01", "reading": "1000", "source": "Check-in"}
+	if err := k.Try(authz.RoleTechnician, "reading", v.ID, reading); err != nil {
+		t.Fatalf("technician reading: %v", err)
+	}
+	if _, err := k.Svc.Get(ctx, k.As(authz.RoleTechnician), v.ID); err != nil {
+		t.Fatalf("technician read a vehicle: %v", err)
+	}
+	if _, err := k.Svc.Report(ctx, k.As(authz.RoleTechnician), "due"); err != nil {
+		t.Fatalf("technician report: %v", err)
+	}
+	if err := k.Try(authz.RoleTechnician, "vehicle", "", map[string]string{"owner": k.Ref("customer"), "make": "SYNTH Motors", "model": "Coupe", "unit": "km"}); !kittest.Is(err, recordkit.ErrForbidden) {
+		t.Fatalf("technician made a vehicle: %v", err)
+	}
+	if err := k.Try(authz.RoleMaintenanceTech, "reading", v.ID, reading); !kittest.Is(err, recordkit.ErrForbidden) {
+		t.Fatalf("maintenance tech reading: %v", err)
+	}
+	if _, err := k.Svc.Get(ctx, k.As(authz.RoleMaintenanceTech), v.ID); err == nil {
+		t.Fatal("maintenance tech read a vehicle")
+	}
+	if _, err := k.Svc.Report(ctx, k.As(authz.RoleMaintenanceTech), "due"); !kittest.Is(err, recordkit.ErrForbidden) {
+		t.Fatalf("maintenance tech report: %v", err)
+	}
+}
+
+// TestReadingCorrection: a correction is a new baseline, so a mistaken
+// reading stops counting once it is corrected; readings go by date, then
+// creation, a new one last on its day; and no reading, a correction
+// included, is dated after today. Each case has its own vehicle.
+func TestReadingCorrection(t *testing.T) {
+	type step struct {
+		on, reading, source string
+		want                error
+	}
+	cases := []struct {
+		name  string
+		steps []step
+	}{
+		{"a correction is a new baseline", []step{
+			{"2026-11-01", "180000", "Check-in", nil}, // a typo for 18000
+			{"2026-11-02", "18000", "Correction", nil},
+			{"2026-12-01", "18500", "Check-in", nil},                   // the typo no longer counts
+			{"2026-12-02", "18400", "Check-in", recordkit.ErrConflict}, // below a reading after the correction
+			{"2026-11-03", "17000", "Check-in", recordkit.ErrConflict}, // below the correction
+			{"2026-11-03", "18000", "Check-in", nil},
+		}},
+		{"a back-dated reading is compared up to the next correction", []step{
+			{"2026-12-01", "18500", "Check-in", nil},
+			{"2026-11-02", "18000", "Correction", nil},
+			{"2026-10-15", "100000", "Customer told us", nil}, // past the correction, 18500 no longer bounds it
+			{"2026-11-01", "180000", "Check-in", nil},
+			{"2026-10-20", "190000", "Check-in", recordkit.ErrConflict}, // above the 2026-11-01 reading
+			{"2026-10-20", "150000", "Check-in", nil},
+		}},
+		{"readings on one day go in the order made", []step{
+			{"2026-12-03", "30000", "Check-in", nil},
+			{"2026-12-03", "20000", "Correction", nil},
+			{"2026-12-03", "25000", "Check-out", nil}, // after the correction, so 30000 no longer counts
+			{"2026-12-03", "24000", "Check-out", recordkit.ErrConflict},
+			{"2026-12-04", "24000", "Check-in", recordkit.ErrConflict},
+		}},
+		{"no reading is dated after today", []step{
+			{"2026-12-01", "1000", "Check-in", nil},
+			{"2026-12-08", "900", "Correction", recordkit.ErrInvalid},
+			{"2026-12-08", "2000", "Check-in", recordkit.ErrInvalid},
+			{"2026-12-07", "900", "Correction", nil},
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			k := kittest.New(t, Spec())
+			v := k.Create(desk, "vehicle", "", map[string]string{"owner": k.Ref("customer"), "make": "SYNTH Motors", "model": "Van", "unit": "km"})
+			for _, s := range tc.steps {
+				err := k.Try(tech, "reading", v.ID, map[string]string{"on": s.on, "reading": s.reading, "source": s.source})
+				if (s.want == nil && err != nil) || (s.want != nil && !kittest.Is(err, s.want)) {
+					t.Fatalf("%s %s %s: %v, want %v", s.on, s.reading, s.source, err, s.want)
+				}
+			}
+		})
 	}
 }

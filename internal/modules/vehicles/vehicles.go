@@ -30,7 +30,7 @@ const OwnerVehicle = ModuleName + ".vehicle"
 var vinRE = regexp.MustCompile(`^[A-HJ-NPR-Z0-9]{17}$`)
 
 var (
-	shop   = recordkit.Roles(authz.RoleAdmin, authz.RoleFrontDesk, authz.RoleMaintenanceTech)
+	shop   = recordkit.Roles(authz.RoleAdmin, authz.RoleFrontDesk, authz.RoleTechnician)
 	office = recordkit.Roles(authz.RoleAdmin, authz.RoleFrontDesk)
 )
 
@@ -102,23 +102,46 @@ func vehicleRule(_ context.Context, c recordkit.Check) error {
 	return nil
 }
 
-// readingRule keeps the odometer going one way: a reading is no lower than
-// any earlier one and no higher than any later one, unless it is a
-// correction.
+// readingRule keeps the odometer going one way. No reading is dated after
+// today, a correction included. A correction is a new baseline: it is
+// taken as it is, and the readings before it no longer count. Readings go
+// in order by date, then creation, a new one last on its day. A reading
+// that is not a correction is no lower than the latest correction dated on
+// or before it, nor than any reading between that correction and it; and
+// no higher than any later reading before the next later correction.
 func readingRule(_ context.Context, c recordkit.Check) error {
-	if c.New.Fields["source"] == "Correction" {
-		return nil
-	}
 	day, v := c.New.Fields["on"], c.New.Int("reading")
 	if day > c.Today {
 		return recordkit.ErrInvalid
 	}
-	for _, s := range c.Siblings {
-		if s.Fields["source"] == "Correction" {
-			continue
+	if c.New.Fields["source"] == "Correction" {
+		return nil
+	}
+	sib := append([]recordkit.Record(nil), c.Siblings...)
+	sort.SliceStable(sib, func(i, j int) bool {
+		a, b := sib[i], sib[j]
+		if a.Fields["on"] != b.Fields["on"] {
+			return a.Fields["on"] < b.Fields["on"]
 		}
-		sd, sv := s.Fields["on"], s.Int("reading")
-		if (sd <= day && sv > v) || (sd > day && sv < v) {
+		if !a.CreatedAt.Equal(b.CreatedAt) {
+			return a.CreatedAt.Before(b.CreatedAt)
+		}
+		return a.ID < b.ID
+	})
+	var floor int64
+	i := 0
+	for ; i < len(sib) && sib[i].Fields["on"] <= day; i++ {
+		if sv := sib[i].Int("reading"); sib[i].Fields["source"] == "Correction" {
+			floor = sv
+		} else if sv > floor {
+			floor = sv
+		}
+	}
+	if v < floor {
+		return recordkit.ErrConflict
+	}
+	for ; i < len(sib) && sib[i].Fields["source"] != "Correction"; i++ {
+		if sib[i].Int("reading") < v {
 			return recordkit.ErrConflict
 		}
 	}
