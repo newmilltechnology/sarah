@@ -36,7 +36,7 @@ const (
 var Areas = []string{"Tires and wheels", "Brakes", "Fluids", "Battery and charging", "Lights", "Steering and suspension",
 	"Belts and hoses", "Wipers and glass", "Exhaust", "Engine", "Underbody", "Interior", "Other"}
 
-var shop = recordkit.Roles(authz.RoleAdmin, authz.RoleFrontDesk, authz.RoleMaintenanceTech)
+var shop = recordkit.Roles(authz.RoleAdmin, authz.RoleFrontDesk, authz.RoleTechnician)
 
 // Spec is the module.
 func Spec() recordkit.Spec {
