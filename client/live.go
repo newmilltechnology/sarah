@@ -88,6 +88,7 @@ type liveHandler struct {
 	api    liveAPI
 	theme  string // colour scheme: system, dark or light
 	skin   string // look (skins.go); "" is the house look
+	layout layoutPrefs
 	prefs  string // the window's preference file; "" keeps nothing
 	clinic string // prefilled on the sign-in page; set by an installed copy
 	tmpl   map[string]*template.Template
@@ -177,12 +178,18 @@ type pageView struct {
 	Error  string
 	Notice string
 	Data   any
-	// Links are the module nav links for Me (filled by render).
+	// Links are the module nav links for Me (filled by render), in the
+	// user's order with hidden ones left out (layout.go).
 	Links []navItem
+	// Path is this page's path, where the hide-menu button returns.
+	Path string
+	// Beside is a record list drawn beside the page (layout.go); nil for none.
+	Beside *besidePane
 }
 
 func (h *liveHandler) render(w http.ResponseWriter, r *http.Request, page string, v pageView) {
-	v.Links = h.navItems(r, v.Me)
+	v.Links = arrangeNav(h.navItems(r, v.Me), h.currentLayout())
+	v.Path = r.URL.Path
 	var buf strings.Builder
 	if err := h.tmpl[page].ExecuteTemplate(&buf, "layout", v); err != nil {
 		writePlain(w, http.StatusInternalServerError, "page error\n")
@@ -235,13 +242,16 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch r.URL.Path {
 	case "/ui/workshop.css":
-		serveBytes(w, r, "text/css; charset=utf-8", themedCSS(h.currentTheme(), h.currentSkin()))
+		serveBytes(w, r, "text/css; charset=utf-8", h.stylesheet())
 		return
 	case "/ui/key.js":
 		serveBytes(w, r, "text/javascript; charset=utf-8", keyJS)
 		return
 	case "/ui/session.js":
 		serveBytes(w, r, "text/javascript; charset=utf-8", sessionJS)
+		return
+	case "/ui/layout.js":
+		serveBytes(w, r, "text/javascript; charset=utf-8", layoutJS)
 		return
 	case "/brand/lockup.svg":
 		serveBytes(w, r, "image/svg+xml", assets.LockupColorSVG)
@@ -666,7 +676,7 @@ func (h *liveHandler) chart(w http.ResponseWriter, r *http.Request, id, errMsg, 
 	} else {
 		v.UpcomingErr = friendly(err)
 	}
-	h.render(w, r, "chart", pageView{Title: displayName(rec), Me: me, Nav: "clients", Error: errMsg, Notice: notice, Data: v})
+	h.render(w, r, "chart", pageView{Title: displayName(rec), Me: me, Nav: "clients", Error: errMsg, Notice: notice, Data: v, Beside: h.clientsBeside(r, id)})
 }
 
 func nameOr(names map[string]string, id string) string {

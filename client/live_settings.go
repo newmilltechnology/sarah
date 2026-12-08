@@ -23,8 +23,9 @@ import (
 var themes = []string{"system", "dark", "light"}
 
 type prefs struct {
-	Theme string `json:"theme"`
-	Skin  string `json:"skin,omitempty"`
+	Theme  string      `json:"theme"`
+	Skin   string      `json:"skin,omitempty"`
+	Layout layoutPrefs `json:"layout"`
 }
 
 // prefsPath is the window's own preference file for this Windows user.
@@ -57,12 +58,15 @@ func loadPrefs(path string) prefs {
 	if validSkin(got.Skin) {
 		p.Skin = got.Skin
 	}
+	p.Layout = got.Layout.clean()
 	return p
 }
 
 func loadTheme(path string) string { return loadPrefs(path).Theme }
 
 func loadSkin(path string) string { return loadPrefs(path).Skin }
+
+func loadLayout(path string) layoutPrefs { return loadPrefs(path).Layout }
 
 func savePrefs(path string, p prefs) {
 	if path == "" {
@@ -144,6 +148,12 @@ type settingsView struct {
 	Theme     string
 	Skins     []skin
 	Skin      string
+	Layout    layoutPrefs
+	Navs      []navRow
+	NavOpts   []choice
+	DensOpts  []choice
+	WidthOpts []choice
+	RecOpts   []choice
 	IsAdmin   bool
 	HIPAA     bool
 	Switches  []switchRow
@@ -154,7 +164,9 @@ type settingsView struct {
 func (h *liveHandler) settingsPage(w http.ResponseWriter, r *http.Request, errMsg, notice string) {
 	ctx := r.Context()
 	_, me := h.state()
-	v := settingsView{Themes: themes, Theme: h.currentTheme(), Skins: skins, Skin: h.currentSkin(), IsAdmin: me.Role == "admin"}
+	v := settingsView{Themes: themes, Theme: h.currentTheme(), Skins: skins, Skin: h.currentSkin(), IsAdmin: me.Role == "admin",
+		Layout: h.currentLayout(), NavOpts: navChoices, DensOpts: densityChoices, WidthOpts: widthChoices, RecOpts: recordChoices}
+	v.Navs = navRows(me, v.Layout)
 	if v.IsAdmin {
 		st, err := h.api.SwitchSettings(ctx)
 		if err != nil {
@@ -199,12 +211,8 @@ func (h *liveHandler) settingsAction(w http.ResponseWriter, r *http.Request, act
 		}
 		h.mu.Lock()
 		h.theme = t
-		path, p := h.prefs, prefs{Theme: t, Skin: h.skin}
 		h.mu.Unlock()
-		if !validSkin(p.Skin) {
-			p.Skin = defaultSkin
-		}
-		savePrefs(path, p)
+		h.savePrefs()
 		redirect(w, "/settings?notice="+url.QueryEscape("Colour scheme saved."))
 	case "skin":
 		k := r.FormValue("skin")
@@ -214,13 +222,12 @@ func (h *liveHandler) settingsAction(w http.ResponseWriter, r *http.Request, act
 		}
 		h.mu.Lock()
 		h.skin = k
-		path, p := h.prefs, prefs{Theme: h.theme, Skin: k}
 		h.mu.Unlock()
-		if !validTheme(p.Theme) {
-			p.Theme = "system"
-		}
-		savePrefs(path, p)
+		h.savePrefs()
 		redirect(w, "/settings?notice="+url.QueryEscape("Skin saved."))
+	case "layout":
+		_, me := h.state()
+		h.layoutAction(w, r, me)
 	case "module":
 		value := r.FormValue("value")
 		if r.FormValue("kind") == "bool" {
