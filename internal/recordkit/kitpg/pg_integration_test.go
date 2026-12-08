@@ -92,11 +92,28 @@ func kitSpec() recordkit.Spec {
 	return recordkit.Spec{Module: module, Label: "SYNTH kit", Read: all, Write: all, Kinds: []recordkit.Kind{
 		{Name: "item", Label: "Item", Plural: "Items", Statuses: []string{"active", "retired"}, Moves: map[string][]string{"active": {"retired"}},
 			Fields: []recordkit.Field{{Key: "name", Label: "Name", Type: recordkit.Text, Required: true},
-				{Key: "customer", Label: "Customer", Type: recordkit.Ref, RefType: "customer"}}},
+				{Key: "customer", Label: "Customer", Type: recordkit.Ref, RefType: "customer"}},
+			// An item retires only when its moves sum to zero.
+			Rule: func(_ context.Context, c recordkit.Check) error {
+				if c.Old == nil || c.New.Status != "retired" {
+					return nil
+				}
+				var sum int64
+				for _, m := range c.Children {
+					sum += m.Int("qty")
+				}
+				if sum != 0 {
+					return recordkit.ErrConflict
+				}
+				return nil
+			}},
 		{Name: "move", Label: "Move", Plural: "Moves", Parent: "item", AppendOnly: true, DayField: "on", EndField: "until", QtyField: "qty",
 			Fields: []recordkit.Field{{Key: "qty", Label: "Qty", Type: recordkit.Int, Required: true, Min: -100, Max: 100},
 				{Key: "on", Label: "On", Type: recordkit.Date, Required: true}, {Key: "until", Label: "Until", Type: recordkit.Date}},
 			Rule: func(_ context.Context, c recordkit.Check) error {
+				if c.Parent == nil || c.Parent.Status != "active" {
+					return recordkit.ErrConflict
+				}
 				sum := c.New.Int("qty")
 				for _, s := range c.Siblings {
 					sum += s.Int("qty")
@@ -191,8 +208,52 @@ func TestStoreOverPostgres(t *testing.T) {
 	if _, err := svc.Update(ctx, a, it.ID, 1, map[string]string{"name": "SYNTH stale"}); !errors.Is(err, recordkit.ErrConflict) {
 		t.Fatalf("stale: %v", err)
 	}
+	if _, err := svc.Create(ctx, a, "move", it.ID, map[string]string{"qty": "1", "on": "2026-12-05"}); err != nil {
+		t.Fatalf("restock: %v", err)
+	}
+	if _, err := svc.Move(ctx, a, it.ID, 2, "retired"); !errors.Is(err, recordkit.ErrConflict) {
+		t.Fatalf("retired with stock left: %v", err)
+	}
+	if _, err := svc.Create(ctx, a, "move", it.ID, map[string]string{"qty": "-1", "on": "2026-12-06"}); err != nil {
+		t.Fatalf("take the last: %v", err)
+	}
 	if _, err := svc.Move(ctx, a, it.ID, 2, "retired"); err != nil {
 		t.Fatalf("move status: %v", err)
+	}
+	if _, err := svc.Create(ctx, a, "move", it.ID, map[string]string{"qty": "1", "on": "2026-12-07"}); !errors.Is(err, recordkit.ErrConflict) {
+		t.Fatalf("move under a retired item: %v", err)
+	}
+	// Edits to an item and moves under it at once: the item's change takes
+	// the moves' lock after its own, a move takes only its own, so every
+	// call ends in a save or a refusal, never a deadlock.
+	it2, err := svc.Create(ctx, a, "item", "", map[string]string{"name": "SYNTH busy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bad []error
+	for i := 0; i < 12; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			var err error
+			if i%3 == 0 {
+				cur, gerr := svc.Get(ctx, a, it2.ID)
+				if gerr == nil {
+					_, err = svc.Update(ctx, a, it2.ID, cur.Record.Version, map[string]string{"name": "SYNTH busy"})
+				}
+			} else {
+				_, err = svc.Create(ctx, a, "move", it2.ID, map[string]string{"qty": "1", "on": "2026-12-04"})
+			}
+			if err != nil && !errors.Is(err, recordkit.ErrConflict) {
+				mu.Lock()
+				bad = append(bad, err)
+				mu.Unlock()
+			}
+		}(i)
+	}
+	wg.Wait()
+	if len(bad) != 0 {
+		t.Fatalf("concurrent item edits and moves: %v", bad)
 	}
 	if _, err := svc.Get(ctx, b, it.ID); !errors.Is(err, recordkit.ErrNotFound) {
 		t.Fatalf("other business: %v", err)

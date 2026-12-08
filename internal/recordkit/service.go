@@ -265,25 +265,35 @@ func (s *Service) recordsOf(rows []Row) ([]Record, error) {
 }
 
 // guard is the store guard that runs a kind's rule on the scope's records.
+//
+// A change to a record whose kind has child kinds takes the children's
+// locks too, even when its own kind has no rule, whenever a child kind
+// has one: a child's rule reads the parent under its lock, so the
+// parent's change and the child's write never pass each other.
 func (s *Service) guard(ctx context.Context, a authz.Actor, k Kind, next Record, old *Record) (*Guard, error) {
-	if k.Rule == nil {
+	var kids []ChildScope
+	ruledKid := false
+	if old != nil {
+		for _, c := range s.d.Spec.Kinds {
+			if c.Parent == k.Name {
+				kids = append(kids, ChildScope{Kind: c.Name, All: c.GuardAll})
+				ruledKid = ruledKid || c.Rule != nil
+			}
+		}
+	}
+	if k.Rule == nil && !ruledKid {
 		return nil, nil
 	}
-	today := s.today(ctx, a.TenantID)
-	var parent *Record
-	if next.ParentID != "" {
-		pr, err := s.d.Store.Get(ctx, a.TenantID, next.ParentID)
-		if err != nil {
-			return nil, ErrInternal
-		}
-		p, err := s.recordOf(pr)
-		if err != nil {
-			return nil, err
-		}
-		parent = &p
+	today := ""
+	if k.Rule != nil {
+		today = s.today(ctx, a.TenantID)
 	}
-	return &Guard{Kind: k.Name, ParentID: next.ParentID, All: k.GuardAll || k.Parent == "", Check: func(rows []Row) error {
-		sib, err := s.recordsOf(rows)
+	g := &Guard{Kind: k.Name, ParentID: next.ParentID, All: k.GuardAll || k.Parent == "", ID: next.ID, Children: kids}
+	g.Check = func(sc Scope) error {
+		if k.Rule == nil {
+			return nil
+		}
+		sib, err := s.recordsOf(sc.Siblings)
 		if err != nil {
 			return err
 		}
@@ -293,8 +303,26 @@ func (s *Service) guard(ctx context.Context, a authz.Actor, k Kind, next Record,
 				out = append(out, r)
 			}
 		}
-		return k.Rule(ctx, Check{Actor: a, New: next, Old: old, Siblings: out, Parent: parent, Today: today})
-	}}, nil
+		var parent *Record
+		if next.ParentID != "" {
+			if sc.Parent == nil {
+				return ErrInternal
+			}
+			p, err := s.recordOf(*sc.Parent)
+			if err != nil {
+				return err
+			}
+			parent = &p
+		}
+		var children []Record
+		if old != nil {
+			if children, err = s.recordsOf(sc.Children); err != nil {
+				return err
+			}
+		}
+		return k.Rule(ctx, Check{Actor: a, New: next, Old: old, Siblings: out, Parent: parent, Children: children, Today: today})
+	}
+	return g, nil
 }
 
 // checkRef checks a Ref field's record for the actor.
@@ -404,12 +432,17 @@ func (s *Service) Update(ctx context.Context, a authz.Actor, id string, version 
 	if !ok {
 		return Record{}, ErrInvalid
 	}
-	if err := s.checkRef(ctx, a, k, norm); err != nil {
-		return Record{}, err
-	}
 	old, err := s.recordOf(r)
 	if err != nil {
 		return Record{}, err
+	}
+	// A reference is checked when it changes: the record was already
+	// allowed, and a role that may edit it but not open the record it
+	// points at (a technician and the customer) can still edit the rest.
+	if f, ok := refField(k); ok && norm[f.Key] != old.Fields[f.Key] {
+		if err := s.checkRef(ctx, a, k, norm); err != nil {
+			return Record{}, err
+		}
 	}
 	r.Version, r.UpdatedAt = r.Version+1, s.now()
 	if r, err = s.rowOf(k, r, norm); err != nil {
@@ -596,7 +629,8 @@ func (s *Service) Report(ctx context.Context, a authz.Actor, key string) (Table,
 		if !ok || !s.mayRead(a, k) {
 			return nil, ErrForbidden
 		}
-		rows, err := s.d.Store.List(ctx, a.TenantID, Query{Kind: kind})
+		// A view sees every record of the kind, never a page of them.
+		rows, err := s.d.Store.List(ctx, a.TenantID, Query{Kind: kind, All: true})
 		if err != nil {
 			return nil, ErrInternal
 		}
