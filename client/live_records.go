@@ -68,11 +68,13 @@ func registerRecordWindow(module, label string, show func(coreclient.Me) bool) {
 	})
 }
 
-// recordStaff is every staff role but outside vendors: the default for a
-// record module's link (the server decides what each role may read).
+// recordStaff is every staff role but outside vendors and swim
+// instructors: the default for a record module's link (the server
+// decides what each role may read). The suites' technician, attendant and
+// trainer are module roles; their modules grant them what they may see.
 func recordStaff(me coreclient.Me) bool {
 	switch me.Role {
-	case "admin", "clinician", "front_desk", "maintenance_tech":
+	case "admin", "clinician", "front_desk", "maintenance_tech", "technician", "attendant", "trainer":
 		return true
 	}
 	return false

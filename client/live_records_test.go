@@ -181,7 +181,8 @@ func TestRecordPagesDetailMoveEdit(t *testing.T) {
 	if !strings.Contains(body, "SYNTH hint") || !strings.Contains(body, "On hand") || !strings.Contains(body, "<td>SYNTH &lt;widget&gt;</td>") || !strings.Contains(body, "SYNTH &lt;Alder&gt;") || !strings.Contains(body, `href="/r/synthkit/rec/`+fakeRecItem+`"`) {
 		t.Fatalf("report = %s", body)
 	}
-	if !recordStaff(coreclient.Me{Role: "front_desk"}) || recordStaff(coreclient.Me{Role: "vendor"}) {
+	if !recordStaff(coreclient.Me{Role: "front_desk"}) || !recordStaff(coreclient.Me{Role: "technician"}) || !recordStaff(coreclient.Me{Role: "trainer"}) ||
+		recordStaff(coreclient.Me{Role: "vendor"}) || recordStaff(coreclient.Me{Role: "instructor"}) {
 		t.Fatal("staff link roles")
 	}
 }
