@@ -110,7 +110,7 @@ func (s *Service) ListSummaries(ctx context.Context, tenantID string, actor auth
 	summaries := make([]custapi.Summary, 0, len(clients))
 	for _, c := range clients {
 		obj := authz.Object{TenantID: tenantID, Type: auditObjectType, ID: c.ID, ClientRef: c.ID}
-		d := policy.Decide(actor, authz.ActionRead, obj, phiguard.P1)
+		d := policy.DecideCustomer(actor, authz.ActionRead, obj, phiguard.P1)
 		if !d.Allowed || !s.reg.Allowed(actor, tenantID, c.ID, custperm.GroupContact, custperm.ActionRead) {
 			continue
 		}

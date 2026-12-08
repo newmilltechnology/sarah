@@ -15,6 +15,7 @@ import (
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/module"
+	"newmill-platform/internal/modules/customers/custperm"
 	"newmill-platform/internal/modules/customers/custsvc"
 	sw "newmill-platform/internal/modules/swim"
 	swimmigrations "newmill-platform/internal/modules/swim/migrations"
@@ -48,6 +49,13 @@ func Module() module.Module {
 			}
 			if err := c.Provide(sw.ServiceName, svc); err != nil {
 				return errors.New("swim service")
+			}
+			// Instructors read a swimmer's and a guardian's name and contact
+			// (the customers contact group), nothing else of the record.
+			if err := cust.Registry().AddPermissions([]custperm.Grant{
+				{Role: authz.RoleInstructor, Group: custperm.GroupContact, Action: custperm.ActionRead},
+			}); err != nil {
+				return errors.New("swim customers grants")
 			}
 			wireutil.AddRoutes(c, swimhttp.Routes(svc))
 			if err := providePortal(c, svc, cust); err != nil {

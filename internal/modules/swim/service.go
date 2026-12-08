@@ -67,11 +67,10 @@ func signedIn(a authz.Actor) bool {
 	return ids.IsUUID(a.TenantID) && ids.IsUUID(a.UserID) && !a.Disabled && a.MFAVerified && authz.KnownRole(a.Role)
 }
 
-// staff: the roles that run the pool deck today. The build has no
-// instructor role yet (a request to core); until it does, the front desk
-// marks skills.
+// staff: the roles that run the pool deck: the instructors, the front desk
+// and the owner.
 func staff(a authz.Actor) bool {
-	return signedIn(a) && (a.Role == authz.RoleAdmin || a.Role == authz.RoleFrontDesk)
+	return signedIn(a) && (a.Role == authz.RoleAdmin || a.Role == authz.RoleFrontDesk || a.Role == authz.RoleInstructor)
 }
 
 func admin(a authz.Actor) bool { return signedIn(a) && a.Role == authz.RoleAdmin }
