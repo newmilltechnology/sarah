@@ -1,0 +1,117 @@
+/* Meadow: friendly and soft, for front desks and patient-facing
+   screens. Inspired by an adaptive mobile design system: one seed colour
+   (sage green) made into tonal surfaces, containers instead of borders,
+   large rounded cards, pill-shaped buttons and navigation. */
+:root {
+  --sk-font: "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif;
+  --sk-heading-font: "Segoe UI Variable Display", "Segoe UI", Roboto, system-ui, sans-serif;
+  --sk-num-font: var(--sk-font);
+  --sk-font-size: 14px;
+  --sk-h1-size: 28px;
+  --sk-h1-weight: 500;
+  --sk-h1-tracking: 0;
+  --sk-radius: 20px;
+  --sk-radius-lg: 28px;
+  --sk-radius-ctl: 999px;
+  --sk-radius-nav: 999px;
+  --sk-radius-pill: 8px;
+  --sk-nav-weight: 600;
+  --sk-nav-pad: 10px 16px;
+  --sk-cell-pad: 12px 16px;
+  --sk-th-size: 12px;
+  --sk-th-case: none;
+  --sk-th-tracking: 0.02em;
+  --sk-page: #11140F;
+  --sk-text: #E1E4DA;
+  --sk-muted: #C0C8B9;
+  --sk-line: #30362C;
+  --sk-surface: #1D211A;
+  --sk-card-line: transparent;
+  --sk-table-bg: #1D211A;
+  --sk-th-bg: #252B22;
+  --sk-side-bg: #191D16;
+  --sk-side-line: transparent;
+  --sk-side-text: #C0C8B9;
+  --sk-side-hover: #232820;
+  --sk-product: #A8D293;
+  --sk-nav-on-bg: #2E5124;
+  --sk-nav-on-text: #C4EFAD;
+  --sk-nav-on-mark: none;
+  --sk-banner-bg: #252B22;
+  --sk-banner-text: #C0C8B9;
+  --sk-card-num: #C4EFAD;
+  --sk-accent: #A8D293;
+  --sk-accent-tint: #2E5124;
+  --sk-accent-text: #C4EFAD;
+  --sk-link: #A8D293;
+  --sk-button-bg: #A8D293;
+  --sk-on-accent: #163808;
+  --sk-button-shadow: none;
+  --sk-focus: #A8D293;
+  --sk-input-bg: #11140F;
+  --sk-input-line: #8C9386;
+  --sk-ok-bg: #2E5124;
+  --sk-ok-text: #C4EFAD;
+  --sk-bad-bg: #7A1B16;
+  --sk-bad-text: #FFDAD6;
+  --sk-neutral-tint: #2A3027;
+  --sk-shadow: none;
+  --sk-shadow-lg: 0 8px 24px rgba(0,0,0,0.35);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --sk-page: #F8FAF3;
+    --sk-text: #191D17;
+    --sk-muted: #43493F;
+    --sk-line: #DCE3D4;
+    --sk-surface: #EEF3E7;
+    --sk-card-line: transparent;
+    --sk-table-bg: #EEF3E7;
+    --sk-th-bg: #E3EBDB;
+    --sk-side-bg: #EEF3E7;
+    --sk-side-line: transparent;
+    --sk-side-text: #43493F;
+    --sk-side-hover: #E3EBDB;
+    --sk-product: #3D6B35;
+    --sk-nav-on-bg: #CDEBC1;
+    --sk-nav-on-text: #0D2108;
+    --sk-nav-on-mark: none;
+    --sk-banner-bg: #E3EBDB;
+    --sk-banner-text: #43493F;
+    --sk-card-num: #2F5A28;
+    --sk-accent: #3D6B35;
+    --sk-accent-tint: #CDEBC1;
+    --sk-accent-text: #0D2108;
+    --sk-link: #2F5A28;
+    --sk-button-bg: #3D6B35;
+    --sk-on-accent: #FFFFFF;
+    --sk-button-shadow: none;
+    --sk-focus: #3D6B35;
+    --sk-input-bg: #FFFFFF;
+    --sk-input-line: #73796E;
+    --sk-ok-bg: #CDEBC1;
+    --sk-ok-text: #0D2108;
+    --sk-bad-bg: #FFDAD6;
+    --sk-bad-text: #8C1A12;
+    --sk-neutral-tint: #E1E6DA;
+    --sk-shadow: none;
+    --sk-shadow-lg: 0 8px 24px rgba(25,29,23,0.10);
+  }
+}
+
+/* Meadow: roomier, softer; buttons are full pills. */
+main button,
+a.button,
+form.signin button,
+div.signin button {
+  padding: 9px 20px;
+}
+
+aside.side {
+  padding: 20px 12px;
+}
+
+table {
+  overflow: hidden;
+}
