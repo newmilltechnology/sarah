@@ -3,11 +3,14 @@
 // filler), each lot received with its lot number, expiry date and units,
 // and every use of a lot, administered to a client in a treatment area,
 // wasted, returned or corrected, so a lot's balance never goes below zero,
-// nothing is given from an expired, quarantined or recalled lot, and a
-// recall can be traced to every client who received that lot. Reports
-// list lots expiring within 60 days, the stock on hand and the recall
-// trace. A record module on internal/recordkit; it orders and reports
-// nothing outside the practice.
+// on any day in date order (a lot's quantity received is fixed once
+// saved; a recount is a count correction), nothing is given from an
+// expired, quarantined or recalled lot, and a recall can be traced to
+// every client who received that lot: recalled is final, so a recalled
+// lot's stock leaves by a use (wasted or returned) and the lot stays on
+// the recall trace. Reports list lots expiring within 60 days, the stock
+// on hand and the recall trace. A record module on internal/recordkit; it
+// orders and reports nothing outside the practice.
 package injectables
 
 import (
@@ -55,10 +58,11 @@ func Spec() recordkit.Spec {
 				}},
 			{Name: "lot", Label: "Lot", Plural: "Lots", Parent: "product", DayField: "received", EndField: "expires", QtyField: "qty",
 				Statuses: []string{"available", "quarantined", "used_up", "recalled", "discarded"},
+				// recalled and discarded are final: a recalled lot never
+				// leaves the recall trace.
 				Moves: map[string][]string{
 					"available":   {"quarantined", "used_up", "discarded"},
 					"quarantined": {"available", "recalled", "discarded"},
-					"recalled":    {"discarded"},
 					"used_up":     {"available"},
 				},
 				Fields: []recordkit.Field{
@@ -91,11 +95,15 @@ func Spec() recordkit.Spec {
 	}
 }
 
-// lotRule: a lot number is used once a product, and a lot expires after it
-// is received.
+// lotRule: a lot number is used once a product, a lot expires after it is
+// received, and its quantity received never changes once saved (its uses
+// are counted against it; a recount is a count correction use).
 func lotRule(_ context.Context, c recordkit.Check) error {
 	if c.New.Fields["expires"] <= c.New.Fields["received"] || c.New.Fields["received"] > c.Today {
 		return recordkit.ErrInvalid
+	}
+	if c.Old != nil && c.Old.Int("qty") != c.New.Int("qty") {
+		return recordkit.ErrConflict
 	}
 	n := strings.ToUpper(c.New.Fields["number"])
 	for _, s := range c.Siblings {
@@ -124,11 +132,43 @@ func Balance(lot recordkit.Record, uses []recordkit.Record) int64 {
 	return n
 }
 
+// sortUses orders a lot's uses by date, then creation, then id: the order
+// the store lists them in and the order the balance runs in.
+func sortUses(us []recordkit.Record) {
+	sort.SliceStable(us, func(i, j int) bool {
+		a, b := us[i], us[j]
+		if a.Fields["on"] != b.Fields["on"] {
+			return a.Fields["on"] < b.Fields["on"]
+		}
+		if !a.CreatedAt.Equal(b.CreatedAt) {
+			return a.CreatedAt.Before(b.CreatedAt)
+		}
+		return a.ID < b.ID
+	})
+}
+
+// balanceHolds reports whether the lot's running balance, its uses and
+// next taken in date order, stays at or above zero from next on. The days
+// before next are not changed by it, so they are not its to refuse.
+func balanceHolds(lot recordkit.Record, uses []recordkit.Record, next recordkit.Record) bool {
+	all := append(append([]recordkit.Record{}, uses...), next)
+	sortUses(all)
+	n, from := lot.Int("qty"), false
+	for _, u := range all {
+		n += Effect(u)
+		from = from || u.ID == next.ID
+		if from && n < 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // useRule: a use is not in the future, its quantity is above zero (a
 // correction's is not zero), a use administered names a client and is
 // given from an available lot on or before its expiry, nothing is wasted
-// or returned from a lot used up or discarded, and the balance never goes
-// below zero.
+// or returned from a lot used up or discarded, and the balance, run in
+// date order, never goes below zero from the use's day on.
 func useRule(_ context.Context, c recordkit.Check) error {
 	f := c.New.Fields
 	q := c.New.Int("qty")
@@ -157,7 +197,7 @@ func useRule(_ context.Context, c recordkit.Check) error {
 	if f["kind"] == Administered && f["on"] > c.Parent.Fields["expires"] {
 		return recordkit.ErrConflict
 	}
-	if Balance(*c.Parent, append(append([]recordkit.Record{}, c.Siblings...), c.New)) < 0 {
+	if !balanceHolds(*c.Parent, c.Siblings, c.New) {
 		return recordkit.ErrConflict
 	}
 	return nil
