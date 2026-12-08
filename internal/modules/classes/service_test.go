@@ -323,3 +323,35 @@ func TestNoGuardianLinkMeansSelfOnly(t *testing.T) {
 		t.Fatalf("no level source: %v", err)
 	}
 }
+
+// A guardian sees, for one child, the open classes and only the levelled
+// classes that child meets; for someone they do not act for, nothing.
+func TestOpeningsFor(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	f.class(t, ClassInput{Title: "SYNTH Open swim", Capacity: 4}, 1)
+	f.class(t, ClassInput{Title: "SYNTH Level 2", Capacity: 4, LevelRef: f.levelOK}, 1)
+	f.class(t, ClassInput{Title: "SYNTH Level 3", Capacity: 4, LevelRef: uid(t)}, 1)
+	cu := Customer{TenantID: f.adm.TenantID, CustomerID: f.parent}
+	titles := func(attendee string) map[string]bool {
+		t.Helper()
+		list, err := f.svc.OpeningsFor(ctx, cu, attendee, "2026-12-07", "2026-12-31")
+		if err != nil {
+			t.Fatalf("OpeningsFor: %v", err)
+		}
+		out := map[string]bool{}
+		for _, o := range list {
+			out[o.Title] = true
+		}
+		return out
+	}
+	if got := titles(f.child); !got["SYNTH Open swim"] || !got["SYNTH Level 2"] || got["SYNTH Level 3"] || len(got) != 2 {
+		t.Fatalf("child's openings = %v", got)
+	}
+	if got := titles(f.kid2); !got["SYNTH Open swim"] || len(got) != 1 {
+		t.Fatalf("second child's openings = %v", got)
+	}
+	if _, err := f.svc.OpeningsFor(ctx, cu, f.alone, "2026-12-07", "2026-12-31"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("someone the parent does not act for: %v", err)
+	}
+}

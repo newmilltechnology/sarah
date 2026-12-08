@@ -72,6 +72,9 @@ func Module() module.Module {
 				return errors.New("classes service")
 			}
 			wireutil.AddRoutes(c, clshttp.Routes(svc))
+			if err := providePortal(c, svc, cust); err != nil {
+				return errors.New("classes portal pages")
+			}
 			return nil
 		}}
 }

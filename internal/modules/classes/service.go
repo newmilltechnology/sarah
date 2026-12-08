@@ -798,6 +798,44 @@ func (s *Service) Openings(ctx context.Context, cu Customer, from, to string) ([
 	return out, nil
 }
 
+// OpeningsFor are the openings one attendee may take, for the customer
+// booking: the customer themself or someone they act for (else
+// ErrNotFound). A class with a level shows only when the attendee meets
+// it (Eligible), so a guardian sees just the classes their child can
+// book.
+func (s *Service) OpeningsFor(ctx context.Context, cu Customer, attendeeID, from, to string) ([]Opening, error) {
+	if !cu.valid() {
+		return nil, ErrForbidden
+	}
+	if !s.actsFor(ctx, cu, attendeeID) {
+		return nil, ErrNotFound
+	}
+	all, err := s.Openings(ctx, cu, from, to)
+	if err != nil {
+		return nil, err
+	}
+	levels := map[string]string{}
+	out := []Opening{}
+	for _, o := range all {
+		if !o.Level {
+			out = append(out, o)
+			continue
+		}
+		ref, ok := levels[o.Session.ClassID]
+		if !ok {
+			c, err := s.d.Store.Class(ctx, cu.TenantID, o.Session.ClassID)
+			if err != nil {
+				return nil, ErrInternal
+			}
+			ref, levels[o.Session.ClassID] = c.LevelRef, c.LevelRef
+		}
+		if s.d.Eligible != nil && s.d.Eligible(ctx, cu.TenantID, attendeeID, ref) == nil {
+			out = append(out, o)
+		}
+	}
+	return out, nil
+}
+
 // customerSeat strips a seat to what a customer sees.
 func customerSeat(st Seat) Seat {
 	st.BookedBy, st.MarkedBy = "", ""

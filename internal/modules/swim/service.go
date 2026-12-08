@@ -659,3 +659,21 @@ func (s *Service) Eligible(ctx context.Context, tenantID, attendeeID, levelRef s
 	}
 	return nil
 }
+
+// Dependents are the swimmers guardianID is a guardian of, by customer
+// id: who a guardian may book a class for, beside themself. No data but
+// the ids, so it records no event.
+func (s *Service) Dependents(ctx context.Context, tenantID, guardianID string) ([]string, error) {
+	if !ids.IsUUID(tenantID) || !ids.IsUUID(guardianID) {
+		return nil, ErrInvalid
+	}
+	list, err := s.d.Store.ByGuardian(ctx, tenantID, guardianID)
+	if err != nil {
+		return nil, ErrInternal
+	}
+	out := make([]string, 0, len(list))
+	for _, sw := range list {
+		out = append(out, sw.CustomerID)
+	}
+	return out, nil
+}

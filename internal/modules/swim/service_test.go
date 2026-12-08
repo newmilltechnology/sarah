@@ -258,6 +258,9 @@ func TestActsForAndEligible(t *testing.T) {
 	if _, err := f.svc.SaveSwimmer(ctx, f.desk, SwimmerInput{CustomerID: f.child, LevelID: p.Levels[0].ID, Guardians: []string{f.parent}}); err != nil {
 		t.Fatal(err)
 	}
+	if deps, err := f.svc.Dependents(ctx, f.tenant, f.parent); err != nil || len(deps) != 1 || deps[0] != f.child {
+		t.Fatalf("dependents = %v, %v", deps, err)
+	}
 	if f.svc.ActsFor(ctx, f.tenant, f.parent, f.child) != nil || f.svc.ActsFor(ctx, f.tenant, f.child, f.child) != nil {
 		t.Fatal("a guardian or the swimmer refused")
 	}

@@ -35,18 +35,20 @@ type PagesOut struct {
 // The names contributions are published under. The portal calls those
 // present in this order: video visits, then property (field pages, then
 // account pages on the customer portal), then swim (a guardian's "My
-// swimmers" page). A new contributor adds its own
-// line here.
+// swimmers" page), then classes (booking a class). A new contributor
+// adds its own line here.
 const (
 	ServicePagesVideoVisits = "portal.pages.videovisits"
 	ServicePagesProperty    = "portal.pages.property"
 	ServicePagesSwim        = "portal.pages.swim"
+	ServicePagesClasses     = "portal.pages.classes"
 )
 
 var pagesOrder = []string{
 	ServicePagesVideoVisits,
 	ServicePagesProperty,
 	ServicePagesSwim,
+	ServicePagesClasses,
 }
 
 // Provide publishes a module's contribution under name.
