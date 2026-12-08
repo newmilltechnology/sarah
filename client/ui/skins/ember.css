@@ -1,0 +1,106 @@
+/* Ember: bold, for a demo that should stand out. Inspired by two
+   keyboard-first desktop tools: deep charcoal, a warm coral-to-amber
+   gradient on the main action, glassy cards with a light top edge, monospaced
+   figures, compact uppercase labels. */
+:root {
+  --sk-font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --sk-heading-font: "Inter Display", "Inter", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --sk-num-font: "JetBrains Mono", Consolas, "Cascadia Mono", ui-monospace, monospace;
+  --sk-font-size: 13.5px;
+  --sk-h1-size: 24px;
+  --sk-h1-weight: 700;
+  --sk-h1-tracking: -0.02em;
+  --sk-radius: 12px;
+  --sk-radius-lg: 16px;
+  --sk-radius-ctl: 8px;
+  --sk-radius-nav: 8px;
+  --sk-radius-pill: 6px;
+  --sk-nav-weight: 500;
+  --sk-nav-pad: 7px 11px;
+  --sk-cell-pad: 9px 12px;
+  --sk-th-size: 11px;
+  --sk-th-case: uppercase;
+  --sk-th-tracking: 0.08em;
+  --sk-page: #101012;
+  --sk-text: #EDEDEF;
+  --sk-muted: #9D9DA5;
+  --sk-line: #26262B;
+  --sk-surface: #18181B;
+  --sk-card-line: #2A2A30;
+  --sk-table-bg: #141416;
+  --sk-th-bg: #141416;
+  --sk-side-bg: #0B0B0D;
+  --sk-side-line: #1E1E22;
+  --sk-side-text: #A8A8B0;
+  --sk-side-hover: #17171A;
+  --sk-product: #FF8E6B;
+  --sk-nav-on-bg: #1E1E22;
+  --sk-nav-on-text: #FFFFFF;
+  --sk-nav-on-mark: inset 2px 0 0 #FF7A59;
+  --sk-banner-bg: #1E1A12;
+  --sk-banner-text: #FFC15C;
+  --sk-card-num: #FFFFFF;
+  --sk-accent: #FF7A59;
+  --sk-accent-tint: #3A1F17;
+  --sk-accent-text: #FFB59F;
+  --sk-link: #FF9A7A;
+  --sk-button-bg: linear-gradient(135deg, #FF6A4D, #FFB224);
+  --sk-on-accent: #1A0D05;
+  --sk-button-shadow: 0 4px 14px rgba(255,106,77,0.25);
+  --sk-focus: #FF9A7A;
+  --sk-input-bg: #0B0B0D;
+  --sk-input-line: #2E2E34;
+  --sk-ok-bg: #12301F;
+  --sk-ok-text: #62E0A2;
+  --sk-bad-bg: #3D1418;
+  --sk-bad-text: #FF9AA3;
+  --sk-neutral-tint: #222226;
+  --sk-shadow: inset 0 1px 0 rgba(255,255,255,0.05);
+  --sk-shadow-lg: 0 24px 60px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.06);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --sk-page: #FAF9F7;
+    --sk-text: #1A1917;
+    --sk-muted: #67635C;
+    --sk-line: #E7E3DC;
+    --sk-surface: #FFFFFF;
+    --sk-card-line: #E7E3DC;
+    --sk-table-bg: #FFFFFF;
+    --sk-th-bg: #F6F4F0;
+    --sk-side-bg: #F2F0EC;
+    --sk-side-line: #E7E3DC;
+    --sk-side-text: #55524C;
+    --sk-side-hover: #E9E6E0;
+    --sk-product: #C23E20;
+    --sk-nav-on-bg: #FDE7DF;
+    --sk-nav-on-text: #7E2610;
+    --sk-nav-on-mark: inset 2px 0 0 #E2492A;
+    --sk-banner-bg: #FFF1DA;
+    --sk-banner-text: #7A4A00;
+    --sk-card-num: #1A1917;
+    --sk-accent: #E2492A;
+    --sk-accent-tint: #FDE7DF;
+    --sk-accent-text: #7E2610;
+    --sk-link: #B83A1D;
+    --sk-button-bg: linear-gradient(135deg, #FF6A4D, #FFB224);
+    --sk-on-accent: #1A0D05;
+    --sk-button-shadow: 0 4px 14px rgba(226,73,42,0.22);
+    --sk-focus: #E2492A;
+    --sk-input-bg: #FFFFFF;
+    --sk-input-line: #DDD8CF;
+    --sk-ok-bg: #E3F5EA;
+    --sk-ok-text: #17703F;
+    --sk-bad-bg: #FCE4E6;
+    --sk-bad-text: #AC1F2E;
+    --sk-neutral-tint: #EFECE6;
+    --sk-shadow: 0 1px 2px rgba(26,25,23,0.05);
+    --sk-shadow-lg: 0 24px 60px rgba(26,25,23,0.14);
+  }
+}
+
+/* Ember: the sidebar wordmark carries the gradient's start colour. */
+div.product {
+  letter-spacing: 0.02em;
+}

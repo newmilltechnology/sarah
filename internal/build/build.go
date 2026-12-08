@@ -21,6 +21,7 @@ const (
 	Property     Profile = "property"
 	Neutral      Profile = "neutral"
 	Construction Profile = "construction"
+	SwimSchool   Profile = "swimschool"
 )
 
 // ErrUnknown is returned by Parse for a value that names no product.
@@ -37,6 +38,8 @@ func Parse(s string) (Profile, error) {
 		return Neutral, nil
 	case Construction:
 		return Construction, nil
+	case SwimSchool:
+		return SwimSchool, nil
 	}
 	return "", ErrUnknown
 }
@@ -58,6 +61,10 @@ func (p Profile) StaffRoles() []authz.Role {
 		// desk for office staff who are not admins. Vendors are outside
 		// firms and are not offered.
 		return []authz.Role{authz.RoleMaintenanceTech, authz.RoleFrontDesk, authz.RoleAdmin}
+	case SwimSchool:
+		// The swim school build (Nicky, 2026-12-08): the owner is the admin,
+		// instructors teach and the desk takes bookings.
+		return []authz.Role{authz.RoleInstructor, authz.RoleFrontDesk, authz.RoleAdmin}
 	}
 	return nil
 }
