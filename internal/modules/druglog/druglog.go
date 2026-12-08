@@ -4,8 +4,10 @@
 // every entry against a container, administered or dispensed for a
 // patient, wasted, returned, disposed of, or a count correction, each by a
 // named person, with a second person witnessing every waste, disposal and
-// correction. A container's balance never goes below zero, nothing is
-// given from a quarantined or expired container, and nothing is edited:
+// correction. A container's balance never goes below zero at any point in
+// its log, a container is emptied or disposed of only when nothing is
+// left in it, nothing is given from a quarantined or expired container,
+// and nothing is edited (a container's notes, supplier and order aside):
 // a mistake is answered by a correction. Reports show each container's
 // balance, the running log with the balance after each entry, and the
 // witnessed entries. A record module on internal/recordkit. It is the
@@ -97,11 +99,31 @@ func Spec() recordkit.Spec {
 
 // containerRule: a container number is used once a drug, is not received
 // in the future, and expires after it is received; it holds more than
-// nothing.
+// nothing. Once saved, its number, lot, amount, received date and expiry
+// are never changed (a wrong amount is answered by a witnessed
+// correction), and it
+// is moved to empty or disposed only when its balance is zero.
 func containerRule(_ context.Context, c recordkit.Check) error {
 	f := c.New.Fields
 	if f["received"] > c.Today || f["expires"] <= f["received"] || c.New.Money("amount") <= 0 {
 		return recordkit.ErrInvalid
+	}
+	if o := c.Old; o != nil {
+		if c.New.Money("amount") != o.Money("amount") || f["received"] != o.Fields["received"] || f["expires"] != o.Fields["expires"] ||
+			f["number"] != o.Fields["number"] || f["lot"] != o.Fields["lot"] {
+			return recordkit.ErrConflict
+		}
+		if st := c.New.Status; st != o.Status && (st == "empty" || st == "disposed") {
+			var es []recordkit.Record
+			for _, ch := range c.Children {
+				if ch.Kind == "entry" {
+					es = append(es, ch)
+				}
+			}
+			if Balance(c.New, es) != 0 {
+				return recordkit.ErrConflict
+			}
+		}
 	}
 	n := strings.ToUpper(f["number"])
 	for _, s := range c.Siblings {
@@ -155,16 +177,35 @@ func entryRule(_ context.Context, c recordkit.Check) error {
 	switch st := c.Parent.Status; {
 	case patientEntry(kind) && (st != "in_use" || f["on"] > c.Parent.Fields["expires"]):
 		return recordkit.ErrConflict
-	case st == "disposed":
+	case st == "disposed" || st == "empty":
+		// An empty container holds nothing (it is emptied only at a zero
+		// balance), so any entry would leave it holding, or owing, drug
+		// that no report shows; it goes back in use first.
 		return recordkit.ErrConflict
 	}
 	if f["on"] < c.Parent.Fields["received"] {
 		return recordkit.ErrInvalid
 	}
-	if Balance(*c.Parent, append(append([]recordkit.Record{}, c.Siblings...), c.New)) < 0 {
+	if dipsBelowZero(*c.Parent, append(append([]recordkit.Record{}, c.Siblings...), c.New)) {
 		return recordkit.ErrConflict
 	}
 	return nil
+}
+
+// dipsBelowZero is whether a container's balance, its entries taken in the
+// order they happened, is below zero after any of them: a back-dated dose
+// the container could not have held that day is refused, even when a later
+// count-over correction makes the total come right.
+func dipsBelowZero(container recordkit.Record, entries []recordkit.Record) bool {
+	es := append([]recordkit.Record{}, entries...)
+	sortEntries(es)
+	n := container.Money("amount")
+	for _, e := range es {
+		if n += Effect(e); n < 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // clock is whether t is HH:MM on a 24-hour clock.
