@@ -6,13 +6,16 @@
 // units due for service within 30 days and the warranties ending within 90.
 // A record module on internal/recordkit; a unit takes files (documents
 // owner "equipment.unit"), such as a photo of its data plate. It checks no
-// manufacturer's warranty: the business enters the dates.
+// manufacturer's warranty: the business enters the dates. The register is
+// the trades technician's (authz.RoleTechnician) with the office's; the
+// customers base grants the technician the customer lookup a unit names.
 package equipment
 
 import (
 	"context"
 	"sort"
 	"strconv"
+	"time"
 
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/recordkit"
@@ -30,13 +33,16 @@ const (
 	WarrantyDays = 90
 )
 
-var crew = recordkit.Roles(authz.RoleAdmin, authz.RoleFrontDesk, authz.RoleMaintenanceTech)
+var crew = recordkit.Roles(authz.RoleAdmin, authz.RoleFrontDesk, authz.RoleTechnician)
 
 // Spec is the module.
 func Spec() recordkit.Spec {
 	return recordkit.Spec{Module: ModuleName, Label: "Customer equipment", Read: crew, Write: crew,
 		Kinds: []recordkit.Kind{
-			{Name: "unit", Label: "Unit", Plural: "Units", Documents: true, DayField: "installed", EndField: "warranty",
+			// The warranty end is a sealed field, not the kind's EndField:
+			// equipment already at a customer's site often has a warranty end
+			// and no known install date, and the kit keeps no end without a day.
+			{Name: "unit", Label: "Unit", Plural: "Units", Documents: true, DayField: "installed",
 				Statuses: []string{"active", "removed"},
 				Moves:    map[string][]string{"active": {"removed"}, "removed": {"active"}},
 				Fields: []recordkit.Field{
@@ -71,8 +77,8 @@ func Spec() recordkit.Spec {
 	}
 }
 
-// unitRule: a warranty ends after the install, and nothing is installed in
-// the future.
+// unitRule: a warranty ends after the install when both are set, and
+// nothing is installed in the future. A warranty end alone is kept.
 func unitRule(_ context.Context, c recordkit.Check) error {
 	f := c.New.Fields
 	if f["installed"] > c.Today || (f["warranty"] != "" && f["installed"] != "" && f["warranty"] <= f["installed"]) {
@@ -94,33 +100,42 @@ func serviceRule(_ context.Context, c recordkit.Check) error {
 	return nil
 }
 
-// AddMonths is day moved n months on, "" for a malformed day.
+// AddMonths is day moved n months on, kept within the target month (a
+// month on from January 31 is February's last day), "" for a malformed
+// day.
 func AddMonths(day string, n int) string {
 	t, ok := recordkit.ParseDate(day)
 	if !ok {
 		return ""
 	}
-	return t.AddDate(0, n, 0).Format("2006-01-02")
+	first := time.Date(t.Year(), t.Month()+time.Month(n), 1, 0, 0, 0, 0, time.UTC)
+	last := first.AddDate(0, 1, -1).Day()
+	return first.AddDate(0, 0, min(t.Day(), last)-1).Format("2006-01-02")
 }
 
-// NextDue is when a unit is next due for service: the latest service's
-// next date when set, or its date (or the install, with no service) plus
-// the unit's interval; "" when neither says.
+// NextDue is when a unit is next due for service: among the services on
+// the latest date, the largest next date any of them sets; when none sets
+// one, that date (or the install, with no service) plus the unit's
+// interval; "" when nothing says. last is the latest service's date.
 func NextDue(unit recordkit.Record, services []recordkit.Record) (due, last string) {
-	var latest *recordkit.Record
-	for i := range services {
-		if latest == nil || services[i].Fields["on"] > latest.Fields["on"] {
-			latest = &services[i]
+	seen, next := false, ""
+	for _, s := range services {
+		on, n := s.Fields["on"], s.Fields["next"]
+		switch {
+		case !seen || on > last:
+			seen, last, next = true, on, n
+		case on == last && n > next:
+			next = n
 		}
 	}
 	every := int(unit.Int("every"))
 	switch {
-	case latest != nil && latest.Fields["next"] != "":
-		return latest.Fields["next"], latest.Fields["on"]
-	case latest != nil && every > 0:
-		return AddMonths(latest.Fields["on"], every), latest.Fields["on"]
-	case latest != nil:
-		return "", latest.Fields["on"]
+	case next != "":
+		return next, last
+	case seen && every > 0:
+		return AddMonths(last, every), last
+	case seen:
+		return "", last
 	case every > 0 && unit.Fields["installed"] != "":
 		return AddMonths(unit.Fields["installed"], every), ""
 	}
