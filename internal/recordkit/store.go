@@ -18,6 +18,9 @@ type Query struct {
 	ParentID string
 	RefType  string
 	RefID    string
+	// All reads every record the query picks, past MaxList: for a view
+	// or a rule, which must see the whole set, never for a page.
+	All bool
 }
 
 // Guard is a check run under the store's lock on a scope: every record of
@@ -28,7 +31,34 @@ type Guard struct {
 	Kind     string
 	ParentID string
 	All      bool
-	Check    func(siblings []Row) error
+	// ID and Children, on a change to a record whose kind has child
+	// kinds: the store also takes each child scope's lock (the lock a
+	// child's own write takes), after the record's own, and reads the
+	// record's children, every one.
+	ID       string
+	Children []ChildScope
+	Check    func(Scope) error
+}
+
+// Scope is what a guard's check sees, every part read inside the write's
+// transaction after the guard's locks are taken.
+type Scope struct {
+	// Siblings is every record of the guarded scope.
+	Siblings []Row
+	// Children is every record of the Guard's child kinds under Guard.ID.
+	Children []Row
+	// Parent is the record's parent as it stands under the lock: a
+	// change to the parent that its children's rules depend on takes the
+	// children's lock first, so a child never passes on a stale parent.
+	// Nil for a top-level kind.
+	Parent *Row
+}
+
+// ChildScope is one child kind of a guarded record: its records are under
+// the record, and All when the child kind guards the whole business.
+type ChildScope struct {
+	Kind string
+	All  bool
 }
 
 // Store keeps one module's records. Every write saves its audit event with
@@ -41,7 +71,7 @@ type Store interface {
 	Update(ctx context.Context, r Row, e audit.Event, g *Guard) error
 	Get(ctx context.Context, tenantID, id string) (Row, error)
 	// List is the query's records, oldest first (by date, then creation),
-	// at most MaxList.
+	// at most MaxList unless the query asks for All.
 	List(ctx context.Context, tenantID string, q Query) ([]Row, error)
 }
 
@@ -88,7 +118,7 @@ func (m *MemoryStore) list(tenantID string, q Query) []Row {
 		out = append(out, cloneRow(r))
 	}
 	SortRows(out)
-	if len(out) > MaxList {
+	if !q.All && len(out) > MaxList {
 		out = out[:MaxList]
 	}
 	return out
@@ -98,11 +128,23 @@ func (m *MemoryStore) guard(tenantID string, g *Guard) error {
 	if g == nil {
 		return nil
 	}
-	q := Query{Kind: g.Kind}
+	q := Query{Kind: g.Kind, All: true}
 	if !g.All {
 		q.ParentID = g.ParentID
 	}
-	return g.Check(m.list(tenantID, q))
+	sc := Scope{Siblings: m.list(tenantID, q)}
+	for _, c := range g.Children {
+		sc.Children = append(sc.Children, m.list(tenantID, Query{Kind: c.Kind, ParentID: g.ID, All: true})...)
+	}
+	if g.ParentID != "" {
+		p, ok := m.rows[g.ParentID]
+		if !ok || p.TenantID != tenantID {
+			return ErrNotFound
+		}
+		p = cloneRow(p)
+		sc.Parent = &p
+	}
+	return g.Check(sc)
 }
 
 func (m *MemoryStore) Insert(_ context.Context, r Row, e audit.Event, g *Guard) error {

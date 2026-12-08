@@ -1,0 +1,92 @@
+/* Layout controls (2026-12-08): served with every look. The "Show sidebar"
+   button appears only while the sidebar is hidden (sidehidden.css). */
+div.work {
+  position: relative;
+}
+
+form.side-show {
+  display: none;
+  position: absolute;
+  top: 2px;
+  right: 12px;
+  margin: 0;
+}
+
+form.side-show button,
+form.side-toggle button {
+  font: inherit;
+  font-size: 11px;
+  padding: 2px 9px;
+  border: 1px solid var(--nm-line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--nm-muted);
+  cursor: pointer;
+}
+
+form.side-toggle {
+  margin: 6px 0 0;
+}
+
+table.navorder td form.inline {
+  margin: 0 4px 0 0;
+}
+
+/* A record beside its list (Settings, Appearance, Layout: "Record beside
+   its list"). Below 900 px wide the list steps aside and the record shows
+   alone. */
+div.with-beside {
+  display: flex;
+  align-items: stretch;
+  min-height: calc(100vh - 26px);
+}
+
+div.with-beside > main {
+  flex: 1;
+  min-width: 0;
+}
+
+nav.beside {
+  width: 300px;
+  flex: none;
+  padding: 16px 10px;
+  border-right: 1px solid var(--nm-line);
+  overflow-y: auto;
+}
+
+nav.beside h2 {
+  margin: 0 6px 10px;
+  font-size: 15px;
+}
+
+nav.beside h2 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+a.beside-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+
+a.beside-item:hover {
+  background: var(--nm-brass-tint);
+}
+
+a.beside-item.on {
+  background: var(--nm-brass-tint);
+  box-shadow: inset 3px 0 0 var(--nm-brass);
+  font-weight: 600;
+}
+
+@media (max-width: 900px) {
+  nav.beside {
+    display: none;
+  }
+}
