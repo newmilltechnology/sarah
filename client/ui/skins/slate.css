@@ -1,0 +1,107 @@
+/* Slate: quiet, dense and fast. Inspired by the 2024 and 2026 redesigns of
+   a well-known issue tracker: warm neutral greys rather than blue-greys, a
+   dimmer sidebar so the work leads, one restrained indigo accent, softer and
+   fewer lines, compact rows. */
+:root {
+  --sk-font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --sk-heading-font: "Inter Display", "Inter", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --sk-num-font: var(--sk-font);
+  --sk-font-size: 13px;
+  --sk-h1-size: 20px;
+  --sk-h1-weight: 600;
+  --sk-h1-tracking: -0.01em;
+  --sk-radius: 8px;
+  --sk-radius-lg: 12px;
+  --sk-radius-ctl: 6px;
+  --sk-radius-nav: 6px;
+  --sk-radius-pill: 6px;
+  --sk-nav-weight: 500;
+  --sk-nav-pad: 6px 10px;
+  --sk-cell-pad: 7px 12px;
+  --sk-th-size: 12px;
+  --sk-th-case: none;
+  --sk-th-tracking: 0;
+  --sk-page: #191A1C;
+  --sk-text: #E4E4E6;
+  --sk-muted: #9C9DA3;
+  --sk-line: #2A2B2E;
+  --sk-surface: #1F2022;
+  --sk-card-line: #2A2B2E;
+  --sk-table-bg: #1C1D1F;
+  --sk-th-bg: #1F2022;
+  --sk-side-bg: #141516;
+  --sk-side-line: #232426;
+  --sk-side-text: #A3A4AA;
+  --sk-side-hover: #1E1F21;
+  --sk-product: #E4E4E6;
+  --sk-nav-on-bg: #26272A;
+  --sk-nav-on-text: #F3F3F4;
+  --sk-nav-on-mark: none;
+  --sk-banner-bg: #232427;
+  --sk-banner-text: #A3A4AA;
+  --sk-card-num: #F3F3F4;
+  --sk-accent: #8288F0;
+  --sk-accent-tint: #2A2C45;
+  --sk-accent-text: #BFC2FA;
+  --sk-link: #A3A8F6;
+  --sk-button-bg: #5E64D6;
+  --sk-on-accent: #FFFFFF;
+  --sk-button-shadow: none;
+  --sk-focus: #8288F0;
+  --sk-input-bg: #141516;
+  --sk-input-line: #323337;
+  --sk-ok-bg: #1C3326;
+  --sk-ok-text: #86D3A0;
+  --sk-bad-bg: #3A2124;
+  --sk-bad-text: #F2A7AD;
+  --sk-neutral-tint: #2A2B2E;
+  --sk-shadow: none;
+  --sk-shadow-lg: 0 12px 32px rgba(0,0,0,0.35);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --sk-page: #FBFBFA;
+    --sk-text: #1E1F22;
+    --sk-muted: #67686E;
+    --sk-line: #E6E6E3;
+    --sk-surface: #FFFFFF;
+    --sk-card-line: #E6E6E3;
+    --sk-table-bg: #FFFFFF;
+    --sk-th-bg: #F7F7F5;
+    --sk-side-bg: #F3F3F1;
+    --sk-side-line: #E6E6E3;
+    --sk-side-text: #5C5D63;
+    --sk-side-hover: #EAEAE7;
+    --sk-product: #1E1F22;
+    --sk-nav-on-bg: #E6E6E3;
+    --sk-nav-on-text: #1E1F22;
+    --sk-nav-on-mark: none;
+    --sk-banner-bg: #EFEFEC;
+    --sk-banner-text: #55565B;
+    --sk-card-num: #1E1F22;
+    --sk-accent: #5E64D6;
+    --sk-accent-tint: #ECEDFD;
+    --sk-accent-text: #3F45B0;
+    --sk-link: #4A50C4;
+    --sk-button-bg: #5E64D6;
+    --sk-on-accent: #FFFFFF;
+    --sk-button-shadow: none;
+    --sk-focus: #5E64D6;
+    --sk-input-bg: #FFFFFF;
+    --sk-input-line: #DADAD6;
+    --sk-ok-bg: #E4F3E9;
+    --sk-ok-text: #1D6A3A;
+    --sk-bad-bg: #FCE8EA;
+    --sk-bad-text: #A4262F;
+    --sk-neutral-tint: #EFEFEC;
+    --sk-shadow: 0 1px 2px rgba(20,20,25,0.04);
+    --sk-shadow-lg: 0 12px 32px rgba(20,20,25,0.10);
+  }
+}
+
+/* Slate: page titles sit on a thin rule, like a view header. */
+main h1 {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--sk-line);
+}

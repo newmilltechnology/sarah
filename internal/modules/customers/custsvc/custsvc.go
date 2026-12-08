@@ -210,7 +210,7 @@ func (s *Service) check(ctx context.Context, tenantID string, actor authz.Actor,
 	}
 	// (b) The core decision for a P1 read of this customer record.
 	obj := authz.Object{TenantID: tenantID, Type: auditObjectType, ID: customerID, ClientRef: customerID}
-	d := policy.Decide(actor, authz.ActionRead, obj, phiguard.P1)
+	d := policy.DecideCustomer(actor, authz.ActionRead, obj, phiguard.P1)
 	// (c) The module's declared permission to read the contact group, which the
 	// core decision alone does not cover: a clinician off the care team is
 	// refused even when min_necessary at Lower would let the core read pass.

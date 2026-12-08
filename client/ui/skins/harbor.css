@@ -1,0 +1,110 @@
+/* Harbor: crisp and trustworthy, for money and records. Inspired by a
+   payments dashboard's published accessible-colour work: every text colour
+   clears 4.5:1 on its surface, cool white pages, deep navy ink, one harbour
+   blue, small caps table headers and soft layered shadows. */
+:root {
+  --sk-font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --sk-heading-font: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --sk-num-font: var(--sk-font);
+  --sk-font-size: 14px;
+  --sk-h1-size: 24px;
+  --sk-h1-weight: 700;
+  --sk-h1-tracking: -0.015em;
+  --sk-radius: 10px;
+  --sk-radius-lg: 12px;
+  --sk-radius-ctl: 6px;
+  --sk-radius-nav: 6px;
+  --sk-radius-pill: 5px;
+  --sk-nav-weight: 600;
+  --sk-nav-pad: 8px 12px;
+  --sk-cell-pad: 11px 14px;
+  --sk-th-size: 11px;
+  --sk-th-case: uppercase;
+  --sk-th-tracking: 0.06em;
+  --sk-page: #0D1726;
+  --sk-text: #E6EDF5;
+  --sk-muted: #9AABC0;
+  --sk-line: #22314A;
+  --sk-surface: #13203A;
+  --sk-card-line: #22314A;
+  --sk-table-bg: #111D33;
+  --sk-th-bg: #0F1A2E;
+  --sk-side-bg: #0A1320;
+  --sk-side-line: #1A2740;
+  --sk-side-text: #A9B8CB;
+  --sk-side-hover: #111D33;
+  --sk-product: #E6EDF5;
+  --sk-nav-on-bg: #16305A;
+  --sk-nav-on-text: #FFFFFF;
+  --sk-nav-on-mark: none;
+  --sk-banner-bg: #3A2E0A;
+  --sk-banner-text: #F5D27A;
+  --sk-card-num: #FFFFFF;
+  --sk-accent: #4C95FF;
+  --sk-accent-tint: #16305A;
+  --sk-accent-text: #A9CCFF;
+  --sk-link: #7DB3FF;
+  --sk-button-bg: #2F6FE4;
+  --sk-on-accent: #FFFFFF;
+  --sk-button-shadow: 0 1px 2px rgba(0,0,0,0.4);
+  --sk-focus: #7DB3FF;
+  --sk-input-bg: #0A1320;
+  --sk-input-line: #2A3B57;
+  --sk-ok-bg: #0F3A27;
+  --sk-ok-text: #7BE2AA;
+  --sk-bad-bg: #4A1820;
+  --sk-bad-text: #FFABB2;
+  --sk-neutral-tint: #1C2A44;
+  --sk-shadow: 0 1px 2px rgba(0,0,0,0.3);
+  --sk-shadow-lg: 0 16px 40px rgba(0,0,0,0.45);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --sk-page: #F6F8FA;
+    --sk-text: #1A2B3C;
+    --sk-muted: #566577;
+    --sk-line: #E3E8EE;
+    --sk-surface: #FFFFFF;
+    --sk-card-line: #E3E8EE;
+    --sk-table-bg: #FFFFFF;
+    --sk-th-bg: #F6F8FA;
+    --sk-side-bg: #FFFFFF;
+    --sk-side-line: #E3E8EE;
+    --sk-side-text: #4A5A6C;
+    --sk-side-hover: #F1F4F8;
+    --sk-product: #1A2B3C;
+    --sk-nav-on-bg: #E6F0FC;
+    --sk-nav-on-text: #0A4E94;
+    --sk-nav-on-mark: none;
+    --sk-banner-bg: #FFF4D6;
+    --sk-banner-text: #6E4A00;
+    --sk-card-num: #1A2B3C;
+    --sk-accent: #0B6BCB;
+    --sk-accent-tint: #E4F0FB;
+    --sk-accent-text: #0A4E94;
+    --sk-link: #0A5DB3;
+    --sk-button-bg: #0B6BCB;
+    --sk-on-accent: #FFFFFF;
+    --sk-button-shadow: 0 1px 1px rgba(16,24,40,0.12), inset 0 1px 0 rgba(255,255,255,0.12);
+    --sk-focus: #0B6BCB;
+    --sk-input-bg: #FFFFFF;
+    --sk-input-line: #D5DCE4;
+    --sk-ok-bg: #D9F5E5;
+    --sk-ok-text: #0E6537;
+    --sk-bad-bg: #FDE4E4;
+    --sk-bad-text: #A81C28;
+    --sk-neutral-tint: #EBEEF2;
+    --sk-shadow: 0 1px 1px rgba(16,24,40,0.04), 0 2px 6px rgba(16,24,40,0.06);
+    --sk-shadow-lg: 0 16px 40px rgba(16,24,40,0.12);
+  }
+}
+
+/* Harbor: figures line up in tables; the big numbers on cards are heavier. */
+td {
+  font-variant-numeric: tabular-nums;
+}
+
+div.card b {
+  font-weight: 700;
+}

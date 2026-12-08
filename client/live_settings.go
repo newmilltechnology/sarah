@@ -24,6 +24,12 @@ var themes = []string{"system", "dark", "light"}
 
 type prefs struct {
 	Theme string `json:"theme"`
+	// Skin is the user's own pick; "" when they have not picked one.
+	Skin string `json:"skin,omitempty"`
+	// BuildSkin is the look the last build signed in to starts in, so the
+	// sign-in page shows it before the server says which build it is.
+	BuildSkin string      `json:"build_skin,omitempty"`
+	Layout    layoutPrefs `json:"layout"`
 }
 
 // prefsPath is the window's own preference file for this Windows user.
@@ -35,27 +41,48 @@ func prefsPath() string {
 	return filepath.Join(base, "Bedstone", "window-prefs.json")
 }
 
-func loadTheme(path string) string {
+// loadPrefs reads the preference file; anything missing or unknown is the
+// default (Follow Windows, no skin picked: the build's look, or New Mill).
+func loadPrefs(path string) prefs {
+	p := prefs{Theme: "system"}
 	if path == "" {
-		return "system"
+		return p
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return "system"
+		return p
 	}
-	var p prefs
-	if json.Unmarshal(b, &p) != nil || !validTheme(p.Theme) {
-		return "system"
+	var got prefs
+	if json.Unmarshal(b, &got) != nil {
+		return p
 	}
-	return p.Theme
+	if validTheme(got.Theme) {
+		p.Theme = got.Theme
+	}
+	if validSkin(got.Skin) {
+		p.Skin = got.Skin
+	}
+	if validSkin(got.BuildSkin) {
+		p.BuildSkin = got.BuildSkin
+	}
+	p.Layout = got.Layout.clean()
+	return p
 }
 
-func saveTheme(path, theme string) {
+func loadTheme(path string) string { return loadPrefs(path).Theme }
+
+func loadSkin(path string) string { return loadPrefs(path).Skin }
+
+func loadBuildSkin(path string) string { return loadPrefs(path).BuildSkin }
+
+func loadLayout(path string) layoutPrefs { return loadPrefs(path).Layout }
+
+func savePrefs(path string, p prefs) {
 	if path == "" {
 		return
 	}
 	_ = os.MkdirAll(filepath.Dir(path), 0o700)
-	b, _ := json.Marshal(prefs{Theme: theme})
+	b, _ := json.Marshal(p)
 	_ = os.WriteFile(path, b, 0o600)
 }
 
@@ -68,10 +95,11 @@ func validTheme(t string) bool {
 	return false
 }
 
-// themedCSS is the stylesheet for the chosen scheme: the light rules follow
-// Windows ("system"), always apply ("light") or never apply ("dark").
-func themedCSS(theme string) []byte {
-	css := string(workshopCSS)
+// themedCSS is the stylesheet for the chosen skin (skins.go) and scheme: the
+// light rules follow Windows ("system"), always apply ("light") or never
+// apply ("dark").
+func themedCSS(theme, skinKey string) []byte {
+	css := skinCSS(skinKey)
 	switch theme {
 	case "light":
 		css = strings.ReplaceAll(css, "@media (prefers-color-scheme: light)", "@media all")
@@ -88,6 +116,12 @@ func (h *liveHandler) currentTheme() string {
 		return "system"
 	}
 	return h.theme
+}
+
+func (h *liveHandler) currentSkin() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return pickSkin(h.skin, h.me.Build, h.buildSkin)
 }
 
 // --- settings page.
@@ -118,6 +152,14 @@ type switchRow struct {
 type settingsView struct {
 	Themes    []string
 	Theme     string
+	Skins     []skin
+	Skin      string
+	Layout    layoutPrefs
+	Navs      []navRow
+	NavOpts   []choice
+	DensOpts  []choice
+	WidthOpts []choice
+	RecOpts   []choice
 	IsAdmin   bool
 	HIPAA     bool
 	Switches  []switchRow
@@ -128,7 +170,9 @@ type settingsView struct {
 func (h *liveHandler) settingsPage(w http.ResponseWriter, r *http.Request, errMsg, notice string) {
 	ctx := r.Context()
 	_, me := h.state()
-	v := settingsView{Themes: themes, Theme: h.currentTheme(), IsAdmin: me.Role == "admin"}
+	v := settingsView{Themes: themes, Theme: h.currentTheme(), Skins: skins, Skin: h.currentSkin(), IsAdmin: me.Role == "admin",
+		Layout: h.currentLayout(), NavOpts: navChoices, DensOpts: densityChoices, WidthOpts: widthChoices, RecOpts: recordChoices}
+	v.Navs = navRows(me, v.Layout)
 	if v.IsAdmin {
 		st, err := h.api.SwitchSettings(ctx)
 		if err != nil {
@@ -173,10 +217,23 @@ func (h *liveHandler) settingsAction(w http.ResponseWriter, r *http.Request, act
 		}
 		h.mu.Lock()
 		h.theme = t
-		path := h.prefs
 		h.mu.Unlock()
-		saveTheme(path, t)
+		h.savePrefs()
 		redirect(w, "/settings?notice="+url.QueryEscape("Colour scheme saved."))
+	case "skin":
+		k := r.FormValue("skin")
+		if !validSkin(k) {
+			writePlain(w, http.StatusBadRequest, "bad request\n")
+			return
+		}
+		h.mu.Lock()
+		h.skin = k
+		h.mu.Unlock()
+		h.savePrefs()
+		redirect(w, "/settings?notice="+url.QueryEscape("Skin saved."))
+	case "layout":
+		_, me := h.state()
+		h.layoutAction(w, r, me)
 	case "module":
 		value := r.FormValue("value")
 		if r.FormValue("kind") == "bool" {

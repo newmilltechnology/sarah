@@ -1,4 +1,4 @@
-//go:build !neutral && !a_neutral && !a_clinic && !a_property && !a_construction
+//go:build !neutral && !a_neutral && !a_clinic && !a_property && !a_construction && !a_swimschool
 
 package main
 

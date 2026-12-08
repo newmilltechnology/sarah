@@ -154,7 +154,9 @@ func (k Kind) Normalize(in map[string]string) (map[string]string, bool) {
 			out[f.Key] = v
 		}
 	}
-	if k.EndField != "" && out[k.EndField] != "" && out[k.EndField] < out[k.DayField] {
+	// An end date needs its start date: the table keeps no end without a
+	// day, so an end alone is refused here, not by the database.
+	if k.EndField != "" && out[k.EndField] != "" && (out[k.DayField] == "" || out[k.EndField] < out[k.DayField]) {
 		return nil, false
 	}
 	return out, true
