@@ -11,6 +11,7 @@ import (
 	"newmill-platform/internal/assembly/construction"
 	"newmill-platform/internal/assembly/neutral"
 	"newmill-platform/internal/assembly/property"
+	"newmill-platform/internal/assembly/swimschool"
 	"newmill-platform/internal/module"
 )
 
@@ -33,7 +34,7 @@ func TestInstallerTagsComeFromTheAssembly(t *testing.T) {
 	if !strings.Contains(string(script), "./internal/assembly/cmd/tags") {
 		t.Error("build-installer.ps1 does not take its tags from ./internal/assembly/cmd/tags")
 	}
-	for name, mods := range map[string][]module.Module{"neutral": neutral.Modules(), "clinic": clinic.Modules(), "property": property.Modules(), "construction": construction.Modules()} {
+	for name, mods := range map[string][]module.Module{"neutral": neutral.Modules(), "clinic": clinic.Modules(), "property": property.Modules(), "construction": construction.Modules(), "swimschool": swimschool.Modules()} {
 		cmd := exec.Command(goTool, "run", "./internal/assembly/cmd/tags", "-build", name)
 		cmd.Dir = root
 		out, err := cmd.Output()
