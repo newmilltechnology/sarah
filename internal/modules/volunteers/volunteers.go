@@ -84,10 +84,15 @@ func teamRule(_ context.Context, c recordkit.Check) error {
 }
 
 // Minutes is an HH:MM clock time as minutes after midnight, -1 for a
-// malformed one.
+// malformed one: two ASCII digits, a colon and two ASCII digits, no sign.
 func Minutes(t string) int {
 	if len(t) != 5 || t[2] != ':' {
 		return -1
+	}
+	for _, i := range []int{0, 1, 3, 4} {
+		if t[i] < '0' || t[i] > '9' {
+			return -1
+		}
 	}
 	h, err1 := strconv.Atoi(t[:2])
 	m, err2 := strconv.Atoi(t[3:])
@@ -98,13 +103,36 @@ func Minutes(t string) int {
 }
 
 // shiftRule: a shift starts and ends on clock times, the end after the
-// start; a new shift goes on an active team.
+// start; a new shift goes on an active team. A change to a shift keeps its
+// signups (the kit's Children, read under their lock) whole: needed is
+// never lowered below the people signed up or attended, and once anyone
+// has attended, the date never moves past today.
 func shiftRule(_ context.Context, c recordkit.Check) error {
 	s, e := Minutes(c.New.Fields["start"]), Minutes(c.New.Fields["end"])
 	if s < 0 || e <= s {
 		return recordkit.ErrInvalid
 	}
-	if c.Old == nil && c.Parent != nil && c.Parent.Status != "active" {
+	if c.Old == nil {
+		if c.Parent != nil && c.Parent.Status != "active" {
+			return recordkit.ErrConflict
+		}
+		return nil
+	}
+	var taken int64
+	attended := false
+	for _, u := range c.Children {
+		if u.Kind != "signup" {
+			continue
+		}
+		if takes(u) {
+			taken++
+		}
+		attended = attended || u.Status == "attended"
+	}
+	if needed := c.New.Int("needed"); needed < c.Old.Int("needed") && needed < taken {
+		return recordkit.ErrConflict
+	}
+	if on := c.New.Fields["on"]; attended && on != c.Old.Fields["on"] && on > c.Today {
 		return recordkit.ErrConflict
 	}
 	return nil
