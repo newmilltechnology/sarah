@@ -1,0 +1,41 @@
+/* Skin picker (Settings, Appearance). Each swatch previews another skin:
+   its dark page, its accent and its light page, so these few colours sit
+   outside the house five on purpose. */
+form.skins {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 10px;
+}
+
+form.skins button {
+  justify-self: start;
+  margin-top: 6px;
+}
+
+label.skin-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+label.skin-option span.hint {
+  margin-left: 2px;
+}
+
+span.swatch {
+  display: inline-block;
+  flex: none;
+  width: 54px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1px solid var(--nm-line);
+}
+
+span.swatch.sw-newmill { background: linear-gradient(90deg, #141414 0 40%, #CDA24E 40% 70%, #F2EEE6 70%); }
+span.swatch.sw-slate { background: linear-gradient(90deg, #191A1C 0 40%, #5E64D6 40% 70%, #FBFBFA 70%); }
+span.swatch.sw-harbor { background: linear-gradient(90deg, #0D1726 0 40%, #0B6BCB 40% 70%, #F6F8FA 70%); }
+span.swatch.sw-paper { background: linear-gradient(90deg, #1F1F1E 0 40%, #2F6FB0 40% 70%, #FFFFFF 70%); }
+span.swatch.sw-meadow { background: linear-gradient(90deg, #11140F 0 40%, #3D6B35 40% 70%, #F8FAF3 70%); }
+span.swatch.sw-clear { background: linear-gradient(90deg, #1C1C1F 0 40%, #0A6FE0 40% 70%, #F4F5F7 70%); }
+span.swatch.sw-ember { background: linear-gradient(90deg, #101012 0 40%, #FF6A4D 40% 55%, #FFB224 55% 70%, #FAF9F7 70%); }

@@ -1,0 +1,5 @@
+/* Layout: centred reading width (Settings, Appearance, Layout). */
+main {
+  max-width: 1040px;
+  margin: 0 auto;
+}

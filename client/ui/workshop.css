@@ -669,3 +669,28 @@ main table td.who {
     color: var(--nm-black);
   }
 }
+
+/* The sign-in page's "First time here?" link: readable in both schemes and
+   clear of the button above it (found by the skin shots, 2026-12-07). */
+form.signin button + p.hint {
+  margin: 14px 0 0;
+}
+
+form.signin p.hint a {
+  color: inherit;
+}
+
+/* The lockup follows the window's colour scheme, not only Windows', so a
+   chosen Dark or Light scheme shows the right one (skins, 2026-12-07). */
+img.lockup.on-light {
+  display: none;
+}
+
+@media (prefers-color-scheme: light) {
+  img.lockup.on-dark {
+    display: none;
+  }
+  img.lockup.on-light {
+    display: block;
+  }
+}
