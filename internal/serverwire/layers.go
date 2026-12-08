@@ -13,7 +13,7 @@ var ErrLayersClash = errors.New("serverwire: a build carries more than one indus
 
 // industryLayers are the modules that each make a build one industry's
 // product (plan v2: one industry layer per build).
-var industryLayers = []string{"clinical", "property", "construction"}
+var industryLayers = []string{"clinical", "property", "construction", "swim"}
 
 // CheckLayers refuses an assembly that carries more than one industry
 // layer. It is not yet called at start-up: the all assembly, the
