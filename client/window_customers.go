@@ -19,7 +19,7 @@ var _ = registerCustomersWindow()
 func registerCustomersWindow() bool {
 	registerWindow(windowModule{
 		Name: "customers", Home: true, Show: notPropertyBuild,
-		Nav:   []navLink{{Key: "clients", Label: "Clients", Href: "/"}},
+		Nav:   []navLink{{Key: "clients", Label: "Clients", LabelFor: customersTitle, Href: "/"}},
 		Match: prefixMatch("/clients"),
 		Serve: func(h *liveHandler, w http.ResponseWriter, r *http.Request) {
 			switch path := r.URL.Path; {

@@ -34,7 +34,7 @@ type finder interface {
 // the build calls its customers.
 type synthRegistry struct{}
 
-func (synthRegistry) Words() map[string]string {
+func (synthRegistry) WordMap() map[string]string {
 	return map[string]string{"one": "SYNTH one", "many": "SYNTH many", "former": "SYNTH former", "inactive": "SYNTH inactive"}
 }
 

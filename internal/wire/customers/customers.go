@@ -111,3 +111,11 @@ func customerOwner(clients *custsvc.Service) documents.Owner {
 			return may(ctx, a, id, custperm.ActionWrite, custperm.ActionUpload)
 		}}
 }
+
+// The registry must keep the shapes serverwire asks of it for /v1/me (the
+// words and customer_write); the core names no module type, so these lines
+// stop the two drifting apart.
+var (
+	_ interface{ WordMap() map[string]string }      = (*custsvc.Registry)(nil)
+	_ interface{ MayWriteContact(authz.Role) bool } = (*custsvc.Registry)(nil)
+)

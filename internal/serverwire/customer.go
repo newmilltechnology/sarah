@@ -15,14 +15,14 @@ import (
 const ServiceCustomersDirectory = "customers.directory"
 
 // ServiceCustomersRegistry is the name the customers module publishes
-// its registry under; its Words are what the build calls its customers
+// its registry under; its WordMap is what the build calls its customers
 // (the words /v1/me carries).
 const ServiceCustomersRegistry = "customers.registry"
 
 // customerWords is the shape the customers registry must have for the
 // /v1/me words: the core names no module type.
 type customerWords interface {
-	Words() map[string]string
+	WordMap() map[string]string
 }
 
 // customerWordFunc returns the server's words reader over the registry
@@ -32,7 +32,7 @@ func customerWordFunc(c *module.Context) (func(ctx context.Context, tenantID str
 	if !ok {
 		return nil, false
 	}
-	return func(context.Context, string) map[string]string { return reg.Words() }, true
+	return func(context.Context, string) map[string]string { return reg.WordMap() }, true
 }
 
 // customerWriter is the shape the customers registry must have for the

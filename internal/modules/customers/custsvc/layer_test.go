@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"newmill-platform/internal/authz"
+	"newmill-platform/internal/modules/customers/custapi"
 	"newmill-platform/internal/modules/customers/custperm"
 )
 
@@ -51,5 +52,20 @@ func TestMayWriteContact(t *testing.T) {
 		if got := reg.MayWriteContact(role); got != want {
 			t.Errorf("%s: %v, want %v", role, got, want)
 		}
+	}
+}
+
+// WordMap carries the words /v1/me sends, the default ones until a layer
+// sets its own.
+func TestWordMap(t *testing.T) {
+	reg := NewRegistry()
+	if m := reg.WordMap(); m["one"] != "customer" || m["many"] != "customers" {
+		t.Fatalf("default WordMap = %v", m)
+	}
+	if err := reg.SetWords(custapi.Words{One: "member", Many: "members", Former: "Former member", InactiveLabel: "Lapsed"}); err != nil {
+		t.Fatal(err)
+	}
+	if m := reg.WordMap(); m["one"] != "member" || m["many"] != "members" || m["former"] != "Former member" || m["inactive"] != "Lapsed" {
+		t.Fatalf("WordMap = %v", m)
 	}
 }

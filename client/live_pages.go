@@ -105,34 +105,34 @@ var livePages = map[string]string{
   <form class="signout" method="post" action="/signout"><button type="submit">Start over</button></form>
 </div>{{end}}`,
 
-	"message": `{{define "content"}}<p><a href="/">Back to clients</a></p>{{end}}`,
+	"message": `{{define "content"}}<p><a href="/">Back to {{custMany .Me | lower}}</a></p>{{end}}`,
 
-	"clients": `{{define "content"}}<h1>Clients</h1>
+	"clients": `{{define "content"}}<h1>{{custMany .Me}}</h1>
 <div class="cards">
   <div class="card"><b>{{.Data.Active}}</b>active</div>
   <div class="card"><b>{{.Data.Discharged}}</b>discharged</div>
   <div class="card"><b>{{.Data.Archived}}</b>archived</div>
 </div>
 {{range .Data.Notices}}<p class="notice">{{.}}</p>{{end}}
-{{if .Data.CanCreate}}<p><a class="button" href="/clients/new">New client</a></p>{{end}}
+{{if .Data.CanCreate}}<p><a class="button" href="/clients/new">New {{custOne .Me}}</a></p>{{end}}
 <table>
   <thead><tr><th>Name</th><th>Date of birth</th><th>Status</th></tr></thead>
   <tbody>
   {{range .Data.Clients}}<tr><td class="name"><a href="/clients/{{.ID}}">{{.FullName}}</a></td><td>{{.DateOfBirth}}</td><td><span class="pill {{.Status}}">{{statusLabel .Status}}</span></td></tr>
-  {{else}}<tr><td colspan="3" class="empty">No clients you may see.</td></tr>{{end}}
+  {{else}}<tr><td colspan="3" class="empty">No {{custMany .Me | lower}} you may see.</td></tr>{{end}}
   </tbody>
 </table>{{end}}`,
 
-	"clientform": `{{define "content"}}<div class="crumbs"><a href="/">Clients</a> / New client</div>
-<h1>New client</h1>
+	"clientform": `{{define "content"}}<div class="crumbs"><a href="/">{{custMany .Me}}</a> / New {{custOne .Me}}</div>
+<h1>New {{custOne .Me}}</h1>
 <form class="record" method="post" action="/clients/new">
 {{template "clientfields" .Data}}
-<button type="submit">Save client</button>
+<button type="submit">Save {{custOne .Me}}</button>
 </form>{{end}}
 `,
 
 	"chart": `{{define "content"}}{{$c := .Data.Client}}{{$d := .Data}}
-<div class="crumbs"><a href="/">Clients</a> / {{$c.LegalName}}</div>
+<div class="crumbs"><a href="/">{{custMany .Me}}</a> / {{$c.LegalName}}</div>
 <header class="client-head">
   <h1>{{$c.LegalName}}<span class="pill {{$c.Status}}">{{statusLabel $c.Status}}</span></h1>
   <p class="facts">{{if $c.PreferredName}}Goes by {{$c.PreferredName}}{{end}}{{if $c.Pronouns}} · {{$c.Pronouns}}{{end}}{{if $c.DateOfBirth}} · born {{$c.DateOfBirth}}{{end}}{{if $c.Phone}} · {{$c.Phone}}{{end}}</p>

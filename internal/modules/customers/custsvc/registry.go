@@ -230,3 +230,9 @@ func (r *Registry) eligibilities() []custapi.Eligibility {
 func (r *Registry) MayWriteContact(role authz.Role) bool {
 	return r.Allowed(authz.Actor{Role: role}, "", "", custperm.GroupContact, custperm.ActionWrite)
 }
+
+// WordMap is Words as the map /v1/me carries: one, many, former, inactive.
+func (r *Registry) WordMap() map[string]string {
+	w := r.Words()
+	return map[string]string{"one": w.One, "many": w.Many, "former": w.Former, "inactive": w.InactiveLabel}
+}

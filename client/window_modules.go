@@ -17,6 +17,9 @@ type navLink struct {
 	Key   string // matched against pageView.Nav to mark the current page
 	Label string
 	Href  string
+	// LabelFor, when set, names the link for me in place of Label (the
+	// build's word for its customers).
+	LabelFor func(me coreclient.Me) string
 	// Count, when set, is a number shown on the link (unread messages); it
 	// is asked on every page, so it must be cheap, and an error shows none.
 	Count func(h *liveHandler, r *http.Request) int
@@ -112,6 +115,9 @@ func (h *liveHandler) navItems(r *http.Request, me coreclient.Me) []navItem {
 	var out []navItem
 	for _, l := range navFor(me) {
 		it := navItem{Key: l.Key, Label: l.Label, Href: l.Href}
+		if l.LabelFor != nil {
+			it.Label = l.LabelFor(me)
+		}
 		if l.Count != nil && me.UserID != "" {
 			if n := l.Count(h, r); n > 0 {
 				it.Badge = n
