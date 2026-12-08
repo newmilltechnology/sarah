@@ -36,7 +36,7 @@ var Categories = []string{"Filters", "Brakes", "Fluids and chemicals", "Electric
 	"Tires", "Exhaust", "Cooling", "Belts and hoses", "Wipers and lighting", "Shop supplies", "Other"}
 
 var (
-	shop   = recordkit.Roles(authz.RoleAdmin, authz.RoleFrontDesk, authz.RoleMaintenanceTech)
+	shop   = recordkit.Roles(authz.RoleAdmin, authz.RoleFrontDesk, authz.RoleTechnician)
 	office = recordkit.Roles(authz.RoleAdmin, authz.RoleFrontDesk)
 )
 
