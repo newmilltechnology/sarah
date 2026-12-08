@@ -11,7 +11,7 @@ import "newmill-platform/client/coreclient"
 func init() {
 	registerRecordWindow("kennels", "Boarding", func(me coreclient.Me) bool {
 		switch me.Role {
-		case "admin", "front_desk", "maintenance_tech", "clinician":
+		case "admin", "front_desk", "attendant", "clinician":
 			return true
 		}
 		return false

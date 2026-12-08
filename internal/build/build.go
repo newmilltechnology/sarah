@@ -70,15 +70,22 @@ var (
 	tech       = authz.RoleMaintenanceTech
 	vendor     = authz.RoleVendor
 	instructor = authz.RoleInstructor
+	technician = authz.RoleTechnician
+	attendant  = authz.RoleAttendant
+	trainer    = authz.RoleTrainer
 )
 
 // roles is each product's roles, in the order the window offers them, and
 // the product's own word for each where it is not the role's usual one.
-// Outside the clinical layer only the admin and the front desk may open a
-// customer's record (the core's policy), so a suite with no clinical layer
-// gives its customer-facing staff the front desk role under its own name,
-// and its field staff (technicians, attendants) the maintenance role, who
-// work on the suite's own records but never open a customer's.
+// Outside the clinical layer the admin and the front desk open a
+// customer's record (the core's policy); a suite with no clinical layer
+// gives its customer-facing staff the front desk role under its own name.
+// Its field and floor staff take core's suite roles (main 0859def): the
+// technician (trades, auto repair), the attendant (pet care, and the
+// veterinary kennel) and the trainer (fitness). They are module roles: the
+// suite's modules grant them their records, and the suite grants them a
+// customer's name and contact details (internal/modules/suitewords),
+// nothing more of the record.
 var roles = map[Profile]struct {
 	order  []authz.Role
 	labels map[authz.Role]string
@@ -100,12 +107,12 @@ var roles = map[Profile]struct {
 	Accounting: {[]authz.Role{desk, admin}, map[authz.Role]string{desk: "Staff"}},
 	Law:        {[]authz.Role{desk, admin}, map[authz.Role]string{desk: "Staff"}},
 	MedSpa:     {[]authz.Role{clin, desk, admin}, map[authz.Role]string{clin: "Provider"}},
-	Trades:     {[]authz.Role{tech, desk, admin}, map[authz.Role]string{tech: "Technician", desk: "Office"}},
-	PetCare:    {[]authz.Role{tech, desk, admin}, map[authz.Role]string{tech: "Attendant"}},
-	Fitness:    {[]authz.Role{desk, admin}, map[authz.Role]string{desk: "Staff and trainers"}},
-	AutoRepair: {[]authz.Role{tech, desk, admin}, map[authz.Role]string{tech: "Technician", desk: "Service advisor"}},
+	Trades:     {[]authz.Role{technician, desk, admin}, map[authz.Role]string{desk: "Office"}},
+	PetCare:    {[]authz.Role{attendant, desk, admin}, nil},
+	Fitness:    {[]authz.Role{trainer, desk, admin}, nil},
+	AutoRepair: {[]authz.Role{technician, desk, admin}, map[authz.Role]string{desk: "Service advisor"}},
 	HomeCare:   {[]authz.Role{clin, desk, admin}, map[authz.Role]string{clin: "Caregiver", desk: "Office"}},
-	Vet:        {[]authz.Role{clin, desk, admin}, map[authz.Role]string{clin: "Veterinary team"}},
+	Vet:        {[]authz.Role{clin, attendant, desk, admin}, map[authz.Role]string{clin: "Veterinary team", attendant: "Kennel attendant"}},
 	Nonprofit:  {[]authz.Role{desk, admin}, map[authz.Role]string{desk: "Staff"}},
 }
 
@@ -154,6 +161,12 @@ func (p Profile) RoleLabel(r authz.Role) string {
 		return "Vendor"
 	case instructor:
 		return "Instructor"
+	case technician:
+		return "Technician"
+	case attendant:
+		return "Attendant"
+	case trainer:
+		return "Trainer"
 	}
 	return string(r)
 }

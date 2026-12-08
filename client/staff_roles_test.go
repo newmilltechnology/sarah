@@ -22,7 +22,11 @@ func TestStaffRoleOptions(t *testing.T) {
 		"property":     "maintenance_tech=Maintenance tech;vendor=Vendor;admin=Admin;",
 		"neutral":      "front_desk=Front desk;admin=Admin;",
 		"construction": "maintenance_tech=Crew;front_desk=Office;admin=Admin;",
-		"autorepair":   "maintenance_tech=Technician;front_desk=Service advisor;admin=Admin;",
+		"autorepair":   "technician=Technician;front_desk=Service advisor;admin=Admin;",
+		"petcare":      "attendant=Attendant;front_desk=Front desk;admin=Admin;",
+		"fitness":      "trainer=Trainer;front_desk=Front desk;admin=Admin;",
+		"vet":          "clinician=Veterinary team;attendant=Kennel attendant;front_desk=Front desk;admin=Admin;",
+		"swimschool":   "instructor=Instructor;front_desk=Front desk;admin=Admin;",
 		"law":          "front_desk=Staff;admin=Admin;",
 		"SYNTH":        "admin=Admin;",
 	} {

@@ -5,11 +5,18 @@
 // spa, home care, veterinary) takes that layer's words, and the clinic,
 // property, construction and neutral builds keep theirs, so For has none
 // for them. It holds no database.
+//
+// It also holds what each suite's field and floor staff may see of a
+// customer (Grants): core's suite roles (main 0859def) reach a customer's
+// record only through the grants a layer registers, and the suites grant
+// the contact group alone.
 package suitewords
 
 import (
+	"newmill-platform/internal/authz"
 	"newmill-platform/internal/build"
 	"newmill-platform/internal/modules/customers/custapi"
+	"newmill-platform/internal/modules/customers/custperm"
 	"newmill-platform/internal/modules/scheduling/schedapi"
 )
 
@@ -51,4 +58,27 @@ var byBuild = map[build.Profile]Words{
 func For(p build.Profile) (Words, bool) {
 	w, ok := byBuild[p]
 	return w, ok
+}
+
+func read(r authz.Role) custperm.Grant {
+	return custperm.Grant{Role: r, Group: custperm.GroupContact, Action: custperm.ActionRead}
+}
+
+// grantsByBuild: a technician sees whose vehicle or equipment it is and how
+// to reach them; an attendant sees whose pet it is; a trainer reads and
+// keeps a member's contact details, as a studio's trainers sign members up.
+// No suite role reads or writes a customer's documents, and none archives.
+var grantsByBuild = map[build.Profile][]custperm.Grant{
+	build.Trades:     {read(authz.RoleTechnician)},
+	build.AutoRepair: {read(authz.RoleTechnician)},
+	build.PetCare:    {read(authz.RoleAttendant)},
+	build.Vet:        {read(authz.RoleAttendant)},
+	build.Fitness: {read(authz.RoleTrainer),
+		{Role: authz.RoleTrainer, Group: custperm.GroupContact, Action: custperm.ActionWrite}},
+}
+
+// Grants is what suite p's own staff roles may do with a customer's record,
+// for the customers registry; none for a build that offers no suite role.
+func Grants(p build.Profile) []custperm.Grant {
+	return append([]custperm.Grant(nil), grantsByBuild[p]...)
 }

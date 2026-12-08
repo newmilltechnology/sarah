@@ -35,7 +35,12 @@ func TestRolesPerProfile(t *testing.T) {
 		{Neutral, authz.RoleClinician, false}, {Neutral, authz.RoleMaintenanceTech, false}, {Neutral, authz.RoleVendor, false},
 		{Construction, authz.RoleMaintenanceTech, true}, {Construction, authz.RoleFrontDesk, true}, {Construction, authz.RoleAdmin, true},
 		{Construction, authz.RoleVendor, false}, {Construction, authz.RoleClinician, false},
-		{SwimSchool, authz.RoleFrontDesk, true}, {SwimSchool, authz.RoleAdmin, true}, {SwimSchool, authz.RoleClinician, false}, {SwimSchool, authz.RoleMaintenanceTech, false},
+		{SwimSchool, authz.RoleInstructor, true}, {SwimSchool, authz.RoleFrontDesk, true}, {SwimSchool, authz.RoleAdmin, true},
+		{SwimSchool, authz.RoleClinician, false}, {SwimSchool, authz.RoleMaintenanceTech, false},
+		{Trades, authz.RoleTechnician, true}, {Trades, authz.RoleMaintenanceTech, false}, {AutoRepair, authz.RoleTechnician, true},
+		{PetCare, authz.RoleAttendant, true}, {PetCare, authz.RoleMaintenanceTech, false}, {Vet, authz.RoleAttendant, true},
+		{Fitness, authz.RoleTrainer, true}, {Fitness, authz.RoleTechnician, false}, {Clinic, authz.RoleTechnician, false},
+		{Neutral, authz.RoleTrainer, false}, {Construction, authz.RoleTechnician, false},
 		{Profile("SYNTH"), authz.RoleAdmin, false},
 	}
 	for _, c := range cases {
@@ -68,8 +73,9 @@ func TestSuites(t *testing.T) {
 	}{
 		{Clinic, authz.RoleClinician, "Clinician"}, {"", authz.RoleFrontDesk, "Front desk"}, {Property, authz.RoleMaintenanceTech, "Maintenance tech"},
 		{Construction, authz.RoleMaintenanceTech, "Crew"}, {Construction, authz.RoleFrontDesk, "Office"},
-		{AutoRepair, authz.RoleMaintenanceTech, "Technician"}, {AutoRepair, authz.RoleFrontDesk, "Service advisor"},
-		{HomeCare, authz.RoleClinician, "Caregiver"}, {Fitness, authz.RoleFrontDesk, "Staff and trainers"},
+		{AutoRepair, authz.RoleTechnician, "Technician"}, {AutoRepair, authz.RoleFrontDesk, "Service advisor"},
+		{HomeCare, authz.RoleClinician, "Caregiver"}, {Fitness, authz.RoleTrainer, "Trainer"}, {Fitness, authz.RoleFrontDesk, "Front desk"},
+		{PetCare, authz.RoleAttendant, "Attendant"}, {Vet, authz.RoleAttendant, "Kennel attendant"}, {SwimSchool, authz.RoleInstructor, "Instructor"},
 	} {
 		if got := c.p.RoleLabel(c.r); got != c.want {
 			t.Errorf("%q.RoleLabel(%q) = %q, want %q", c.p, c.r, got, c.want)
