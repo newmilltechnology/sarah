@@ -341,6 +341,12 @@ func (h *liveHandler) formFor(k coreclient.RecordKind, values map[string]string,
 				opts = append(opts, recordOption{Value: id, Label: n, Selected: id == in.Value})
 			}
 			sort.Slice(opts, func(i, j int) bool { return opts[i].Label < opts[j].Label })
+			// A record this role may not name keeps its reference: it is offered
+			// as it is, so an edit posts it back unchanged and the server does
+			// not check it again (a technician editing a customer's unit).
+			if _, named := names[f.RefType][in.Value]; in.Value != "" && !named {
+				opts = append([]recordOption{{Value: in.Value, Label: "(not shown)", Selected: true}}, opts...)
+			}
 			in.Options = opts
 		}
 		out = append(out, in)

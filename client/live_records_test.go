@@ -209,3 +209,26 @@ func TestDisplayUnnamedRef(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// An edit form keeps a reference the role cannot name (an empty customer
+// list, as a technician gets): the value is offered as not shown and
+// selected, so the form posts it back unchanged.
+func TestFormKeepsUnnamedRef(t *testing.T) {
+	id := "5f0c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f"
+	k := coreclient.RecordKind{Fields: []coreclient.RecordField{{Key: "owner", Label: "Customer", Type: "ref", RefType: "customer", Required: true}}}
+	h := &liveHandler{}
+	in := h.formFor(k, map[string]string{"owner": id}, refNames{"customer": {}})
+	if len(in) != 1 || in[0].Kind != "select" || len(in[0].Options) != 1 {
+		t.Fatalf("inputs = %+v", in)
+	}
+	if o := in[0].Options[0]; o.Value != id || o.Label != "(not shown)" || !o.Selected {
+		t.Fatalf("option = %+v", o)
+	}
+	named := h.formFor(k, map[string]string{"owner": id}, refNames{"customer": {id: "SYNTH Owner"}})
+	if len(named[0].Options) != 1 || named[0].Options[0].Label != "SYNTH Owner" || !named[0].Options[0].Selected {
+		t.Fatalf("named = %+v", named[0].Options)
+	}
+	if empty := h.formFor(k, nil, refNames{"customer": {}}); len(empty[0].Options) != 0 {
+		t.Fatalf("a new record offers %+v", empty[0].Options)
+	}
+}
