@@ -55,6 +55,9 @@ func main() {
 	h := newLiveHandler(cc, time.Local)
 	h.prefs = prefsPath()
 	h.theme = loadTheme(h.prefs)
+	h.skin = loadSkin(h.prefs)
+	h.buildSkin = loadBuildSkin(h.prefs)
+	h.layout = loadLayout(h.prefs)
 	h.clinic = clinic
 
 	app := application.New(application.Options{

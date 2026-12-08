@@ -24,7 +24,27 @@ const (
 
 	RoleMaintenanceTech Role = "maintenance_tech"
 	RoleVendor          Role = "vendor"
+
+	// The suites' field and service roles (2026-12-08): an instructor (swim
+	// school), a technician (trades, auto repair), an attendant (pet care) and
+	// a trainer (fitness). Like the property roles, Decide gives them no core
+	// object; each module grants its own, and the customers base grants what
+	// a layer registers for them.
+	RoleInstructor Role = "instructor"
+	RoleTechnician Role = "technician"
+	RoleAttendant  Role = "attendant"
+	RoleTrainer    Role = "trainer"
 )
+
+// ModuleRole reports whether r is a role the core gives no object of its
+// own: the property roles and the suites' roles. Their modules decide.
+func ModuleRole(r Role) bool {
+	switch r {
+	case RoleMaintenanceTech, RoleVendor, RoleInstructor, RoleTechnician, RoleAttendant, RoleTrainer:
+		return true
+	}
+	return false
+}
 
 // PropertyRole reports whether r is one of the two property roles.
 func PropertyRole(r Role) bool { return r == RoleMaintenanceTech || r == RoleVendor }
@@ -32,7 +52,8 @@ func PropertyRole(r Role) bool { return r == RoleMaintenanceTech || r == RoleVen
 // KnownRole reports whether r is any role this core knows.
 func KnownRole(r Role) bool {
 	switch r {
-	case RoleAdmin, RoleClinician, RoleFrontDesk, RoleMaintenanceTech, RoleVendor:
+	case RoleAdmin, RoleClinician, RoleFrontDesk, RoleMaintenanceTech, RoleVendor,
+		RoleInstructor, RoleTechnician, RoleAttendant, RoleTrainer:
 		return true
 	}
 	return false
@@ -141,7 +162,7 @@ func (p Policy) Decide(a Actor, act Action, o Object, c phiguard.Class) Decision
 	// c. Role, action and class must all be known.
 	switch a.Role {
 	case RoleAdmin, RoleClinician, RoleFrontDesk:
-	case RoleMaintenanceTech, RoleVendor:
+	case RoleMaintenanceTech, RoleVendor, RoleInstructor, RoleTechnician, RoleAttendant, RoleTrainer:
 		// Known, but no core object of any class is theirs.
 		return deny(ReasonDenied)
 	default:
@@ -232,3 +253,27 @@ func (p Policy) clinicianMay(act Action, onTeam bool) bool {
 // insurance claim (P2). It carries the one narrow P2 write allowance: an
 // admin may write it (billing, for now); every other role may not.
 const ObjectClaimDiagnosis = "claim_diagnosis"
+
+// DecideCustomer is Decide for the customers base's own records, the one
+// place a module role (ModuleRole) may reach a core object: a module role
+// passes every check Decide makes (tenants, actor, known action and class,
+// MFA) and then reads or writes P0 and P1 only, with the customers
+// module's own permission table (the grants a layer registers) as the
+// real gate; P2 and P3 stay denied. Every other role gets Decide. Only the
+// customers module calls it; every other module keeps Decide, which
+// denies module roles everything.
+func (p Policy) DecideCustomer(a Actor, act Action, o Object, c phiguard.Class) Decision {
+	if !ModuleRole(a.Role) {
+		return p.Decide(a, act, o, c)
+	}
+	asDesk := a
+	asDesk.Role = RoleFrontDesk
+	d := p.Decide(asDesk, act, o, c)
+	if !d.Allowed {
+		return d
+	}
+	if c != phiguard.P0 && c != phiguard.P1 {
+		return Decision{Allowed: false, Reason: ReasonDenied, AuditAction: AuditDeny, Audit: true}
+	}
+	return d
+}

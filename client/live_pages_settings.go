@@ -8,6 +8,34 @@ func init() {
     {{range $d.Themes}}<label class="check"><input type="radio" name="theme" value="{{.}}"{{if eq . $d.Theme}} checked{{end}}> {{if eq . "system"}}Follow Windows{{else if eq . "dark"}}Dark{{else}}Light{{end}}</label>{{end}}
     <button type="submit">Save</button>
   </form>
+  <h3>Skin</h3>
+  <form class="skins" method="post" action="/settings/skin">
+    {{range $d.Skins}}<label class="skin-option"><input type="radio" name="skin" value="{{.Key}}"{{if eq .Key $d.Skin}} checked{{end}}> <span class="swatch sw-{{.Key}}"></span> <b>{{.Name}}</b> <span class="hint">{{.Note}}</span></label>
+    {{end}}<button type="submit">Save skin</button>
+  </form>
+  <h3>Layout</h3>
+  <form class="inline" method="post" action="/settings/layout">
+    {{range $d.NavOpts}}<label class="check"><input type="radio" name="nav" value="{{.Value}}"{{if eq .Value $d.Layout.Nav}} checked{{end}}> {{.Label}}</label>{{end}}
+    <span class="hint">|</span>
+    {{range $d.DensOpts}}<label class="check"><input type="radio" name="density" value="{{.Value}}"{{if eq .Value $d.Layout.Density}} checked{{end}}> {{.Label}}</label>{{end}}
+    <span class="hint">|</span>
+    {{range $d.WidthOpts}}<label class="check"><input type="radio" name="width" value="{{.Value}}"{{if eq .Value $d.Layout.Width}} checked{{end}}> {{.Label}}</label>{{end}}
+    <span class="hint">|</span>
+    {{range $d.RecOpts}}<label class="check"><input type="radio" name="records" value="{{.Value}}"{{if eq .Value $d.Layout.Records}} checked{{end}}> {{.Label}}</label>{{end}}
+    <button type="submit">Save layout</button>
+  </form>
+  <p class="hint">Hide or show the menu at any time with Ctrl+\ or the Hide menu button.</p>
+  {{if $d.Navs}}<h3>Menu items</h3>
+  <table class="switches navorder">
+    <tbody>
+    {{range $d.Navs}}<tr>
+      <td><b>{{.Label}}</b></td>
+      <td>{{if .Hidden}}<span class="pill archived">hidden</span>{{else}}<span class="pill active">shown</span>{{end}}</td>
+      <td>{{if not .First}}<form class="inline" method="post" action="/settings/layout"><input type="hidden" name="key" value="{{.Key}}"><button type="submit" name="move" value="up" class="quiet">Up</button></form>{{end}}{{if not .Last}}<form class="inline" method="post" action="/settings/layout"><input type="hidden" name="key" value="{{.Key}}"><button type="submit" name="move" value="down" class="quiet">Down</button></form>{{end}}<form class="inline" method="post" action="/settings/layout"><input type="hidden" name="key" value="{{.Key}}">{{if .Hidden}}<button type="submit" name="show" value="yes" class="quiet">Show</button>{{else}}<button type="submit" name="show" value="no" class="quiet">Hide</button>{{end}}</form></td>
+    </tr>{{end}}
+    </tbody>
+  </table>
+  <p class="hint">Settings and Staff always stay in the menu.</p>{{end}}
   <p class="hint">Applies to this computer only.</p>
 </section>
 <section class="panel settings-block">
@@ -84,12 +112,12 @@ func init() {
 <form class="record narrow" method="post" action="/staff/add">
   <label>Name <input name="display_name" required></label>
   <label>Email <input name="email" type="email" required></label>
-  <label>Role <select name="role">{{if eq .Me.Build "property"}}<option value="maintenance_tech">Maintenance tech</option><option value="vendor">Vendor</option>{{else if eq .Me.Build "neutral"}}<option value="front_desk">Front desk</option>{{else if eq .Me.Build "construction"}}<option value="maintenance_tech">Crew</option><option value="front_desk">Office</option>{{else}}<option value="clinician">Clinician</option><option value="front_desk">Front desk</option>{{end}}<option value="admin">Admin</option></select></label>
+  <label>Role <select name="role">{{if eq .Me.Build "property"}}<option value="maintenance_tech">Maintenance tech</option><option value="vendor">Vendor</option>{{else if eq .Me.Build "neutral"}}<option value="front_desk">Front desk</option>{{else if eq .Me.Build "construction"}}<option value="maintenance_tech">Crew</option><option value="front_desk">Office</option>{{else if eq .Me.Build "swimschool"}}<option value="instructor">Instructor</option><option value="front_desk">Front desk</option>{{else}}<option value="clinician">Clinician</option><option value="front_desk">Front desk</option>{{end}}<option value="admin">Admin</option></select></label>
   <button type="submit">Add and make a setup code</button>
 </form>{{end}}`
 
 	livePages["enroll"] = `{{define "content"}}{{$d := .Data}}<div class="signin enroll">
-  <picture><source media="(prefers-color-scheme: light)" srcset="/brand/lockup.svg"><img class="lockup" src="/brand/lockup-reverse.svg" alt="New Mill"></picture>
+  <img class="lockup on-dark" src="/brand/lockup-reverse.svg" alt="New Mill"><img class="lockup on-light" src="/brand/lockup.svg" alt="New Mill">
   <div class="product">Bedstone</div>
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
   {{if $d.Done}}
