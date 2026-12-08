@@ -24,7 +24,8 @@ func init() {
 // timeRole is whether me's role clocks in: everyone on staff but vendors.
 func timeRole(me coreclient.Me) bool {
 	switch me.Role {
-	case "admin", "clinician", "front_desk", "maintenance_tech":
+	case "admin", "clinician", "front_desk", "maintenance_tech",
+		"instructor", "technician", "attendant", "trainer":
 		return true
 	}
 	return false

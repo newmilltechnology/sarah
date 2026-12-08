@@ -321,7 +321,7 @@ func (s *Service) decideAndAccess(ctx context.Context, actor authz.Actor, action
 		ID:        appt.ID,
 		ClientRef: customerRef,
 	}
-	d := policy.Decide(actor, authz.ActionWrite, obj, phiguard.P1)
+	d := decide(policy, actor, authz.ActionWrite, obj, phiguard.P1)
 	return d.Allowed && access.Can(actor, action, appt)
 }
 
@@ -348,13 +348,15 @@ func (s *Service) loadAuthorized(ctx context.Context, actor authz.Actor, action 
 		Synthetic: true,
 	}
 	shellObj := authz.Object{TenantID: actor.TenantID, Type: auditObjectType, ID: apptID}
-	shellDecision := policy.Decide(actor, authz.ActionWrite, shellObj, phiguard.P1)
+	shellDecision := decide(policy, actor, authz.ActionWrite, shellObj, phiguard.P1)
 	shellAccess := access.Can(actor, action, shell)
 
 	if !shellDecision.Allowed || !shellAccess {
-		deferredClinician := actor.Role == authz.RoleClinician &&
-			!actor.Disabled && actor.UserID != "" &&
-			shellDecision.Reason == authz.ReasonDenied
+		// A suite role passes the core as front desk (decide) but, like a
+		// clinician, needs the loaded appointment's StaffID for access.Can.
+		deferredClinician := !actor.Disabled && actor.UserID != "" &&
+			((actor.Role == authz.RoleClinician && shellDecision.Reason == authz.ReasonDenied) ||
+				(access.SuiteRole(actor.Role) && shellDecision.Allowed))
 		if !deferredClinician {
 			return scheduling.Appointment{}, policy, s.refused(ctx, actor, apptID, auditAction, outcomeDenied, ErrNotFound)
 		}
@@ -437,7 +439,7 @@ func (s *Service) Book(ctx context.Context, actor authz.Actor, appt scheduling.A
 	}
 
 	obj := authz.Object{TenantID: actor.TenantID, Type: auditObjectType, ID: appt.ID, ClientRef: appt.CustomerRef}
-	d := policy.Decide(actor, authz.ActionWrite, obj, phiguard.P1)
+	d := decide(policy, actor, authz.ActionWrite, obj, phiguard.P1)
 	if !d.Allowed {
 		return scheduling.Appointment{}, s.refused(ctx, actor, appt.ID, auditActionBook, outcomeDenied, ErrNotFound)
 	}
@@ -577,4 +579,20 @@ func (s *Service) MarkAttendance(ctx context.Context, actor authz.Actor, apptID 
 		return scheduling.Appointment{}, &phiguard.ClientError{Code: phiguard.ErrInternal}
 	}
 	return appt, nil
+}
+
+// decide is the core decision for scheduling. A suite role (an instructor,
+// technician, attendant or trainer: a module role that is not a property
+// role) is refused every core object by Decide, yet it works its own
+// appointments, so it is decided as front desk at P1 only, the way
+// DecideCustomer does; access.Can then limits it to the appointments whose
+// StaffID is its own, and it gets no busy blocks. Every other role gets
+// Decide unchanged.
+func decide(policy authz.Policy, actor authz.Actor, act authz.Action, obj authz.Object, c phiguard.Class) authz.Decision {
+	if !access.SuiteRole(actor.Role) || c != phiguard.P1 {
+		return policy.Decide(actor, act, obj, c)
+	}
+	asDesk := actor
+	asDesk.Role = authz.RoleFrontDesk
+	return policy.Decide(asDesk, act, obj, c)
 }

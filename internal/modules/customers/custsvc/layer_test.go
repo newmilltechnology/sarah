@@ -35,3 +35,21 @@ func withTestLayer(t *testing.T, svc *Service, policies Policies) *Service {
 	}
 	return svc
 }
+
+// MayWriteContact answers from the grants: the base's front desk, a
+// layer's trainer once granted, and never a grant that needs assignment.
+func TestMayWriteContact(t *testing.T) {
+	reg := NewRegistry()
+	if err := reg.AddPermissions([]custperm.Grant{
+		{Role: authz.RoleTrainer, Group: custperm.GroupContact, Action: custperm.ActionWrite},
+		{Role: authz.RoleClinician, Group: custperm.GroupContact, Action: custperm.ActionWrite, NeedsAssignment: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for role, want := range map[authz.Role]bool{authz.RoleFrontDesk: true, authz.RoleTrainer: true,
+		authz.RoleClinician: false, authz.RoleAttendant: false, authz.RoleVendor: false} {
+		if got := reg.MayWriteContact(role); got != want {
+			t.Errorf("%s: %v, want %v", role, got, want)
+		}
+	}
+}

@@ -25,7 +25,8 @@ func init() {
 // vendors.
 func mileageRole(me coreclient.Me) bool {
 	switch me.Role {
-	case "admin", "clinician", "front_desk", "maintenance_tech":
+	case "admin", "clinician", "front_desk", "maintenance_tech",
+		"instructor", "technician", "attendant", "trainer":
 		return true
 	}
 	return false

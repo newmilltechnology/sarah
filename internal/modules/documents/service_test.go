@@ -253,6 +253,8 @@ func TestOwnerChecksAndRoles(t *testing.T) {
 		{"owner refuses write", actor(admin, authz.RoleAdmin), "locked", phiguard.ErrForbidden},
 		{"maintenance tech", actor(tech, authz.RoleMaintenanceTech), "rec-1", phiguard.ErrForbidden},
 		{"vendor", actor(tech, authz.RoleVendor), "rec-1", phiguard.ErrForbidden},
+		{"trainer the owner lets write", actor(tech, authz.RoleTrainer), "rec-1", ""},
+		{"trainer the owner refuses", actor(tech, authz.RoleTrainer), "locked", phiguard.ErrForbidden},
 		{"unknown role", actor(tech, "owner"), "rec-1", phiguard.ErrForbidden},
 		{"no mfa", authz.Actor{TenantID: tID, UserID: admin, Role: authz.RoleAdmin}, "rec-1", phiguard.ErrForbidden},
 		{"disabled", authz.Actor{TenantID: tID, UserID: admin, Role: authz.RoleAdmin, MFAVerified: true, Disabled: true}, "rec-1", phiguard.ErrForbidden},

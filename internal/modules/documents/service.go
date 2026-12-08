@@ -120,9 +120,17 @@ func active(a authz.Actor) bool {
 }
 
 // staffWriter reports whether r is a staff role that may add documents:
-// the core's three staff roles. The property roles may not.
+// the core's three staff roles, and the suite roles (instructor,
+// technician, attendant, trainer), for whom the owner's MayWrite, already
+// run, is the gate. The property roles may not.
 func staffWriter(r authz.Role) bool {
-	return r == authz.RoleAdmin || r == authz.RoleClinician || r == authz.RoleFrontDesk
+	switch {
+	case r == authz.RoleAdmin || r == authz.RoleClinician || r == authz.RoleFrontDesk:
+		return true
+	case authz.ModuleRole(r) && !authz.PropertyRole(r):
+		return true
+	}
+	return false
 }
 
 // ownerFor finds the registered owner of a record and runs its checks for

@@ -74,7 +74,8 @@ func New(d Deps) (*Service, error) {
 // DefaultDriver is every staff role but an outside vendor.
 func DefaultDriver(r authz.Role) bool {
 	switch r {
-	case authz.RoleAdmin, authz.RoleFrontDesk, authz.RoleClinician, authz.RoleMaintenanceTech:
+	case authz.RoleAdmin, authz.RoleFrontDesk, authz.RoleClinician, authz.RoleMaintenanceTech,
+		authz.RoleInstructor, authz.RoleTechnician, authz.RoleAttendant, authz.RoleTrainer:
 		return true
 	}
 	return false

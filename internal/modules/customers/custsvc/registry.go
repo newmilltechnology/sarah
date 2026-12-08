@@ -223,3 +223,10 @@ func (r *Registry) eligibilities() []custapi.Eligibility {
 	}
 	return out
 }
+
+// MayWriteContact reports whether role may create customers and change
+// their contact details on any record: a contact write grant that needs no
+// assignment. The window offers New and Save on it (/v1/me).
+func (r *Registry) MayWriteContact(role authz.Role) bool {
+	return r.Allowed(authz.Actor{Role: role}, "", "", custperm.GroupContact, custperm.ActionWrite)
+}

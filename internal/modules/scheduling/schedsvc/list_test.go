@@ -79,3 +79,31 @@ func TestListLayerRuleShowsMoreInFull(t *testing.T) {
 		t.Fatalf("disabled clinician with a layer rule = %v; want ErrNotFound", err)
 	}
 }
+
+// A suite role (here a trainer) sees and works only the appointments whose
+// StaffID is its own: no busy blocks, and someone else's is not found.
+func TestSuiteRoleWorksOnlyItsOwn(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t, base)
+	own := newAppt(apptOwnID, clinOwnUser, activeClient, base, scheduling.Booked, "")
+	other := newAppt(apptColleagueID, clinOtherUser, activeClient, base.Add(time.Hour), scheduling.Booked, "")
+	for _, a := range []scheduling.Appointment{own, other} {
+		if err := f.store.Put(a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	trainer := actor(authz.RoleTrainer, clinOwnUser)
+	full, busy, err := f.svc.List(ctx, trainer, ListAll, base.Add(-time.Hour), base.Add(5*time.Hour))
+	if err != nil || len(full) != 1 || full[0].ID != apptOwnID || len(busy) != 0 {
+		t.Fatalf("trainer List = %v, %v, %v; want only their own, no busy blocks", full, busy, err)
+	}
+	if _, err := f.svc.MarkAttendance(ctx, trainer, apptOwnID, true); err != nil {
+		t.Fatalf("trainer marks their own: %v", err)
+	}
+	if _, err := f.svc.Cancel(ctx, trainer, apptColleagueID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("trainer cancels another's = %v; want ErrNotFound", err)
+	}
+	if _, _, err := f.svc.List(ctx, actor(authz.RoleMaintenanceTech, clinOwnUser), ListAll, base, base.Add(time.Hour)); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("maintenance tech List = %v; want ErrNotFound", err)
+	}
+}

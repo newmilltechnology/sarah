@@ -3,6 +3,7 @@ package serverwire
 import (
 	"context"
 
+	"newmill-platform/internal/authz"
 	"newmill-platform/internal/module"
 )
 
@@ -32,4 +33,21 @@ func customerWordFunc(c *module.Context) (func(ctx context.Context, tenantID str
 		return nil, false
 	}
 	return func(context.Context, string) map[string]string { return reg.Words() }, true
+}
+
+// customerWriter is the shape the customers registry must have for the
+// /v1/me customer_write answer.
+type customerWriter interface {
+	MayWriteContact(role authz.Role) bool
+}
+
+// customerWriteFunc returns whether a role may create and edit customers,
+// over the registry the customers module published, and reports whether
+// there is one.
+func customerWriteFunc(c *module.Context) (func(authz.Role) bool, bool) {
+	reg, ok := module.Get[customerWriter](c, ServiceCustomersRegistry)
+	if !ok {
+		return nil, false
+	}
+	return reg.MayWriteContact, true
 }

@@ -73,6 +73,10 @@ type Deps struct {
 	// serverwire when the customers module is in the build, so this
 	// package keeps no module import. nil leaves "words" an empty object.
 	CustomerWords func(ctx context.Context, tenantID string) map[string]string
+	// CustomerWrite reports whether a role may create customers and edit
+	// their contact details (the customers registry's grants), for the
+	// customer_write of /v1/me; nil answers false.
+	CustomerWrite func(role authz.Role) bool
 	// DataDir is the server's data folder (NEWMILL_DATA_DIR); empty when unset.
 	// Modules keep local files under it, such as the dev outbox.
 	DataDir string
@@ -144,6 +148,9 @@ type meResponse struct {
 	// inactive) from the customers module's registry; an empty object
 	// when the build has no customers module.
 	Words map[string]string `json:"words"`
+	// CustomerWrite is whether the role may create customers and edit
+	// their contact details; the window offers New and Save on it.
+	CustomerWrite bool `json:"customer_write"`
 }
 
 type switchesResponse struct {
@@ -371,12 +378,13 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, meResponse{
-		UserID:      u.ID,
-		TenantID:    u.TenantID,
-		Role:        string(u.Role),
-		DisplayName: u.DisplayName,
-		Build:       s.deps.Build.Name(),
-		Words:       s.customerWords(r.Context(), u.TenantID),
+		UserID:        u.ID,
+		TenantID:      u.TenantID,
+		Role:          string(u.Role),
+		DisplayName:   u.DisplayName,
+		Build:         s.deps.Build.Name(),
+		Words:         s.customerWords(r.Context(), u.TenantID),
+		CustomerWrite: s.deps.CustomerWrite != nil && s.deps.CustomerWrite(u.Role),
 	})
 }
 

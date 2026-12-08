@@ -45,7 +45,7 @@ func (s *Service) List(ctx context.Context, actor authz.Actor, staffID string, f
 	// it as it refuses a shell in loadAuthorized; that one refusal is left to
 	// access.ViewFor, which shows a clinician only their own appointments in
 	// full and the rest as busy blocks.
-	d := policy.Decide(actor, authz.ActionRead, obj, phiguard.P1)
+	d := decide(policy, actor, authz.ActionRead, obj, phiguard.P1)
 	deferredClinician := actor.Role == authz.RoleClinician && d.Reason == authz.ReasonDenied
 	if !d.Allowed && !deferredClinician {
 		return nil, nil, s.refused(ctx, actor, object, auditActionList, outcomeDenied, ErrNotFound)

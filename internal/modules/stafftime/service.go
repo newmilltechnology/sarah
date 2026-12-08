@@ -91,7 +91,8 @@ func (e *NotReady) Unwrap() error { return ErrNotReady }
 // is an outside party, not staff.
 func ClockRole(r authz.Role) bool {
 	switch r {
-	case authz.RoleAdmin, authz.RoleClinician, authz.RoleFrontDesk, authz.RoleMaintenanceTech:
+	case authz.RoleAdmin, authz.RoleClinician, authz.RoleFrontDesk, authz.RoleMaintenanceTech,
+		authz.RoleInstructor, authz.RoleTechnician, authz.RoleAttendant, authz.RoleTrainer:
 		return true
 	}
 	return false

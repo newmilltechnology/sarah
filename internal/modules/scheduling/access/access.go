@@ -47,10 +47,11 @@ const (
 //   - actor is disabled;
 //   - actor.TenantID or appt.TenantID is empty, or they differ;
 //   - action is not one of View, Book, Move, Cancel or MarkAttendance;
-//   - actor.Role is not admin, clinician or front_desk.
+//   - actor.Role is not admin, front_desk, clinician or a suite role.
 //
 // admin and front_desk may take any action on any appointment of their own
-// tenant. A clinician may take any action on an appointment whose StaffID
+// tenant. A clinician or a suite role (SuiteRole) may take any action on an
+// appointment whose StaffID
 // equals actor.UserID with both non-empty, and no action on anyone else's
 // appointment, even within their own tenant. It applies the scheduling rules
 // only; the caller runs authz.Policy.Decide first.
@@ -69,7 +70,7 @@ func Can(actor authz.Actor, action Action, appt scheduling.Appointment) bool {
 	switch actor.Role {
 	case authz.RoleAdmin, authz.RoleFrontDesk:
 		return true
-	case authz.RoleClinician:
+	case authz.RoleClinician, authz.RoleInstructor, authz.RoleTechnician, authz.RoleAttendant, authz.RoleTrainer:
 		return appt.StaffID != "" && appt.StaffID == actor.UserID
 	default:
 		return false
@@ -129,4 +130,12 @@ func ViewForWith(actor authz.Actor, appts []scheduling.Appointment, also func(sc
 		})
 	}
 	return full, busy
+}
+
+// SuiteRole reports whether r is one of the suites' staff roles (an
+// instructor, technician, attendant or trainer): a module role that is not a
+// property role. Like a clinician, it may act only on the appointments
+// whose StaffID is its own; unlike one, it sees no busy blocks.
+func SuiteRole(r authz.Role) bool {
+	return authz.ModuleRole(r) && !authz.PropertyRole(r)
 }

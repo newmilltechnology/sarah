@@ -526,7 +526,7 @@ func (h *liveHandler) clientsPage(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	v := clientsView{Clients: list, CanCreate: me.Role == "admin" || me.Role == "front_desk"}
+	v := clientsView{Clients: list, CanCreate: me.Role == "admin" || me.Role == "front_desk" || me.CustomerWrite}
 	for _, c := range list {
 		switch c.Status {
 		case "active":
@@ -673,7 +673,7 @@ func (h *liveHandler) chart(w http.ResponseWriter, r *http.Request, id, errMsg, 
 		h.fail(w, r, err)
 		return
 	}
-	v := chartView{Client: rec, IsAdmin: me.Role == "admin", CanEdit: me.Role == "admin" || me.Role == "front_desk" || me.Role == "clinician",
+	v := chartView{Client: rec, IsAdmin: me.Role == "admin", CanEdit: me.Role == "admin" || me.Role == "front_desk" || me.Role == "clinician" || me.CustomerWrite,
 		CanWrite: me.Role == "clinician", Today: h.clock().In(h.loc).Format("2006-01-02")}
 	staff, _ := h.api.Staff(ctx)
 	v.Parts = chartPartsData(h, r, chartIn{ID: id, Me: me, Staff: staff})

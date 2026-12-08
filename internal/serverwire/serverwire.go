@@ -122,6 +122,9 @@ func Wire(pool *pgxpool.Pool, fieldKey []byte, logger *slog.Logger, mods []modul
 	if words, ok := customerWordFunc(c); ok {
 		deps.CustomerWords = words
 	}
+	if write, ok := customerWriteFunc(c); ok {
+		deps.CustomerWrite = write
+	}
 	return &Wired{Deps: deps, ctx: c, mods: mods}, nil
 }
 

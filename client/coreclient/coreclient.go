@@ -27,12 +27,13 @@ type Client struct {
 
 // Me is the signed-in user as reported by GET /v1/me.
 type Me struct {
-	UserID      string            `json:"user_id"`
-	TenantID    string            `json:"tenant_id"`
-	Role        string            `json:"role"`
-	DisplayName string            `json:"display_name"`
-	Build       string            `json:"build"` // "clinic" or "property"
-	Words       map[string]string `json:"words"` // what the build calls its customers: one, many, former, inactive; empty without the customers module
+	UserID        string            `json:"user_id"`
+	TenantID      string            `json:"tenant_id"`
+	Role          string            `json:"role"`
+	DisplayName   string            `json:"display_name"`
+	Build         string            `json:"build"`          // "clinic" or "property"
+	Words         map[string]string `json:"words"`          // what the build calls its customers: one, many, former, inactive; empty without the customers module
+	CustomerWrite bool              `json:"customer_write"` // whether the role may create customers and edit their contact details
 }
 
 // APIError is a non-2xx answer from the server. Code is the server's "error"
