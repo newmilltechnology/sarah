@@ -35,11 +35,15 @@ var (
 	admin  = recordkit.Roles(authz.RoleAdmin)
 )
 
-// Spec is the module.
+// Spec is the module. "expires" is not the kit's EndField: the kit keeps
+// no end date without its day, and a credential may carry an expiry with
+// no issue date (a TB test result, a licence whose issue date the office
+// does not have). It is sealed with the other fields; credentialRule
+// keeps it after "issued" when both are set.
 func Spec() recordkit.Spec {
 	return recordkit.Spec{Module: ModuleName, Label: "Staff credentials", Read: office, Write: admin,
 		Kinds: []recordkit.Kind{
-			{Name: "credential", Label: "Credential", Plural: "Credentials", Documents: true, DayField: "issued", EndField: "expires",
+			{Name: "credential", Label: "Credential", Plural: "Credentials", Documents: true, DayField: "issued",
 				Statuses: []string{"active", "archived"},
 				Moves:    map[string][]string{"active": {"archived"}, "archived": {"active"}},
 				Fields: []recordkit.Field{
@@ -60,8 +64,8 @@ func Spec() recordkit.Spec {
 	}
 }
 
-// credentialRule: a credential is not issued in the future, and expires
-// after it is issued.
+// credentialRule: a credential is not issued in the future, and, when it
+// has both dates, expires after it is issued. Either date may be blank.
 func credentialRule(_ context.Context, c recordkit.Check) error {
 	f := c.New.Fields
 	if f["issued"] > c.Today || (f["expires"] != "" && f["issued"] != "" && f["expires"] <= f["issued"]) {
