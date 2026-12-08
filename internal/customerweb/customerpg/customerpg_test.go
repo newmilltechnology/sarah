@@ -218,9 +218,13 @@ func TestMigration0022UpDownUp(t *testing.T) {
 	}
 	rlsAndGrants()
 
-	ok, err := migrate.Down(ctx, pool, migrations.FS)
-	if err != nil || !ok {
-		t.Fatalf("down = %v, %v (0022 must be the last migration)", ok, err)
+	// Down past the migrations after 0022 (0023, the suite roles), then
+	// 0022 itself.
+	for i := 0; i < 2; i++ {
+		ok, err := migrate.Down(ctx, pool, migrations.FS)
+		if err != nil || !ok {
+			t.Fatalf("down %d = %v, %v", i, ok, err)
+		}
 	}
 	tbl, cols, _ = tables()
 	if tbl["customer_codes"] || tbl["customer_sessions"] || !tbl["resident_codes"] || !tbl["resident_sessions"] {

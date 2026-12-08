@@ -68,11 +68,13 @@ func registerRecordWindow(module, label string, show func(coreclient.Me) bool) {
 	})
 }
 
-// recordStaff is every staff role but outside vendors: the default for a
-// record module's link (the server decides what each role may read).
+// recordStaff is every staff role but outside vendors and swim
+// instructors: the default for a record module's link (the server
+// decides what each role may read). The suites' technician, attendant and
+// trainer are module roles; their modules grant them what they may see.
 func recordStaff(me coreclient.Me) bool {
 	switch me.Role {
-	case "admin", "clinician", "front_desk", "maintenance_tech":
+	case "admin", "clinician", "front_desk", "maintenance_tech", "technician", "attendant", "trainer":
 		return true
 	}
 	return false
@@ -341,6 +343,12 @@ func (h *liveHandler) formFor(k coreclient.RecordKind, values map[string]string,
 				opts = append(opts, recordOption{Value: id, Label: n, Selected: id == in.Value})
 			}
 			sort.Slice(opts, func(i, j int) bool { return opts[i].Label < opts[j].Label })
+			// A record this role may not name keeps its reference: it is offered
+			// as it is, so an edit posts it back unchanged and the server does
+			// not check it again (a technician editing a customer's unit).
+			if _, named := names[f.RefType][in.Value]; in.Value != "" && !named {
+				opts = append([]recordOption{{Value: in.Value, Label: "(not shown)", Selected: true}}, opts...)
+			}
 			in.Options = opts
 		}
 		out = append(out, in)
@@ -359,6 +367,11 @@ func display(f coreclient.RecordField, v string, names refNames) string {
 	case "ref":
 		if n, ok := names[f.RefType][v]; ok {
 			return n
+		}
+		// A record this role may not open (a customer, to a technician) is
+		// never named by its id.
+		if v != "" {
+			return "(not shown)"
 		}
 	}
 	return v

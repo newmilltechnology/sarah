@@ -13,6 +13,7 @@ import (
 	"newmill-platform/internal/assembly/construction"
 	"newmill-platform/internal/assembly/neutral"
 	"newmill-platform/internal/assembly/property"
+	"newmill-platform/internal/assembly/swimschool"
 	"newmill-platform/internal/build"
 	"newmill-platform/internal/migrate"
 	"newmill-platform/internal/module"
@@ -50,6 +51,12 @@ var (
 			"newmill-platform/internal/wire/construction",
 		},
 		versions: [][2]int64{{21001, 21999}}}
+	swimLayer = layer{name: "swim",
+		packages: []string{
+			"newmill-platform/internal/modules/swim",
+			"newmill-platform/internal/wire/swim",
+		},
+		versions: [][2]int64{{62001, 62999}}}
 	propertyLayer = layer{name: "property",
 		packages: []string{
 			"newmill-platform/internal/modules/property",
@@ -71,10 +78,11 @@ type assemblyCase struct {
 
 func cases() []assemblyCase {
 	return []assemblyCase{
-		{"neutral", neutral.Modules(), neutral.Profile(), neutral.Full(), neutral.Tags(), []layer{clinicalLayer, propertyLayer, constructionLayer}},
-		{"clinic", clinic.Modules(), clinic.Profile(), clinic.Full(), clinic.Tags(), []layer{propertyLayer, constructionLayer}},
-		{"property", property.Modules(), property.Profile(), property.Full(), property.Tags(), []layer{clinicalLayer, constructionLayer}},
-		{"construction", construction.Modules(), construction.Profile(), construction.Full(), construction.Tags(), []layer{clinicalLayer, propertyLayer}},
+		{"neutral", neutral.Modules(), neutral.Profile(), neutral.Full(), neutral.Tags(), []layer{clinicalLayer, propertyLayer, constructionLayer, swimLayer}},
+		{"clinic", clinic.Modules(), clinic.Profile(), clinic.Full(), clinic.Tags(), []layer{propertyLayer, constructionLayer, swimLayer}},
+		{"property", property.Modules(), property.Profile(), property.Full(), property.Tags(), []layer{clinicalLayer, constructionLayer, swimLayer}},
+		{"construction", construction.Modules(), construction.Profile(), construction.Full(), construction.Tags(), []layer{clinicalLayer, propertyLayer, swimLayer}},
+		{"swimschool", swimschool.Modules(), swimschool.Profile(), swimschool.Full(), swimschool.Tags(), []layer{clinicalLayer, propertyLayer, constructionLayer}},
 	}
 }
 
@@ -98,7 +106,7 @@ func TestAssemblies(t *testing.T) {
 	want := map[string]struct {
 		p    build.Profile
 		full bool
-	}{"neutral": {build.Neutral, false}, "clinic": {build.Clinic, true}, "property": {build.Property, false}, "construction": {build.Construction, false}}
+	}{"neutral": {build.Neutral, false}, "clinic": {build.Clinic, true}, "property": {build.Property, false}, "construction": {build.Construction, false}, "swimschool": {build.SwimSchool, false}}
 	for _, a := range cases() {
 		if err := module.Check(coremigrations.FS, a.mods); err != nil {
 			t.Errorf("%s: %v", a.name, err)

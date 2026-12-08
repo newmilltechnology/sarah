@@ -26,6 +26,7 @@ import (
 	reportingwire "newmill-platform/internal/wire/reporting"
 	schedulingwire "newmill-platform/internal/wire/scheduling"
 	stafftimewire "newmill-platform/internal/wire/stafftime"
+	swimwire "newmill-platform/internal/wire/swim"
 	taskswire "newmill-platform/internal/wire/tasks"
 	videovisitswire "newmill-platform/internal/wire/videovisits"
 )
@@ -56,6 +57,7 @@ func Modules() []module.Module {
 		formswire.Module(),
 		mileagewire.Module(),
 		constructionwire.Module(),
+		swimwire.Module(),
 		// A new module adds its own line here, in Requires order.
 	}
 }

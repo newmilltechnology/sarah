@@ -1,0 +1,132 @@
+/* Clear: native and light, ready for the Mac build. Inspired by a
+   desktop operating system's design language since 2020: a frosted,
+   translucent sidebar over a soft backdrop, rounded selections, white cards
+   with hairlines and gentle shadows, and a system-blue accent. */
+:root {
+  --sk-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --sk-heading-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --sk-num-font: var(--sk-font);
+  --sk-font-size: 13.5px;
+  --sk-h1-size: 26px;
+  --sk-h1-weight: 700;
+  --sk-h1-tracking: -0.02em;
+  --sk-radius: 12px;
+  --sk-radius-lg: 16px;
+  --sk-radius-ctl: 8px;
+  --sk-radius-nav: 7px;
+  --sk-radius-pill: 999px;
+  --sk-nav-weight: 500;
+  --sk-nav-pad: 6px 10px;
+  --sk-cell-pad: 9px 14px;
+  --sk-th-size: 12px;
+  --sk-th-case: none;
+  --sk-th-tracking: 0;
+  --sk-page: #1C1C1F;
+  --sk-text: #F2F2F4;
+  --sk-muted: #A3A3AA;
+  --sk-line: #38383D;
+  --sk-surface: #28282C;
+  --sk-card-line: #38383D;
+  --sk-table-bg: #28282C;
+  --sk-th-bg: #242428;
+  --sk-side-bg: rgba(44,44,50,0.62);
+  --sk-side-line: rgba(255,255,255,0.08);
+  --sk-side-text: #C4C4CB;
+  --sk-side-hover: rgba(255,255,255,0.06);
+  --sk-product: #F2F2F4;
+  --sk-nav-on-bg: rgba(70,150,255,0.24);
+  --sk-nav-on-text: #E2EEFF;
+  --sk-nav-on-mark: none;
+  --sk-banner-bg: #3A3214;
+  --sk-banner-text: #F1D46B;
+  --sk-card-num: #F2F2F4;
+  --sk-accent: #3B93F7;
+  --sk-accent-tint: #1C3350;
+  --sk-accent-text: #A6CCFF;
+  --sk-link: #6AAEFF;
+  --sk-button-bg: #1F6FD6;
+  --sk-on-accent: #FFFFFF;
+  --sk-button-shadow: 0 1px 2px rgba(0,0,0,0.35);
+  --sk-focus: #6AAEFF;
+  --sk-input-bg: #1F1F22;
+  --sk-input-line: #424248;
+  --sk-ok-bg: #173A24;
+  --sk-ok-text: #72D892;
+  --sk-bad-bg: #4A1C1A;
+  --sk-bad-text: #FFA39B;
+  --sk-neutral-tint: #333338;
+  --sk-shadow: 0 1px 3px rgba(0,0,0,0.3);
+  --sk-shadow-lg: 0 20px 50px rgba(0,0,0,0.5);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --sk-page: #F4F5F7;
+    --sk-text: #1D1D20;
+    --sk-muted: #66666E;
+    --sk-line: #E3E4E8;
+    --sk-surface: #FFFFFF;
+    --sk-card-line: rgba(0,0,0,0.07);
+    --sk-table-bg: #FFFFFF;
+    --sk-th-bg: #F8F8FA;
+    --sk-side-bg: rgba(232,233,238,0.66);
+    --sk-side-line: rgba(0,0,0,0.07);
+    --sk-side-text: #3F3F45;
+    --sk-side-hover: rgba(0,0,0,0.05);
+    --sk-product: #1D1D20;
+    --sk-nav-on-bg: rgba(10,111,224,0.14);
+    --sk-nav-on-text: #0A4F9E;
+    --sk-nav-on-mark: none;
+    --sk-banner-bg: #FFF3C4;
+    --sk-banner-text: #634C00;
+    --sk-card-num: #1D1D20;
+    --sk-accent: #0A6FE0;
+    --sk-accent-tint: #E1EDFC;
+    --sk-accent-text: #0A4F9E;
+    --sk-link: #0A62C7;
+    --sk-button-bg: #0A6FE0;
+    --sk-on-accent: #FFFFFF;
+    --sk-button-shadow: 0 1px 2px rgba(10,60,140,0.25);
+    --sk-focus: #0A6FE0;
+    --sk-input-bg: #FFFFFF;
+    --sk-input-line: #D6D7DC;
+    --sk-ok-bg: #DDF3E4;
+    --sk-ok-text: #16703A;
+    --sk-bad-bg: #FDE2E1;
+    --sk-bad-text: #B42318;
+    --sk-neutral-tint: #ECEDF0;
+    --sk-shadow: 0 1px 2px rgba(0,0,0,0.05), 0 4px 12px rgba(0,0,0,0.04);
+    --sk-shadow-lg: 0 20px 50px rgba(0,0,0,0.14);
+  }
+}
+
+/* Clear: a soft backdrop behind a frosted sidebar. */
+body {
+  background:
+    radial-gradient(1200px 600px at 0% 0%, var(--sk-glow-a), transparent 60%),
+    radial-gradient(900px 500px at 100% 100%, var(--sk-glow-b), transparent 60%),
+    var(--sk-page);
+}
+
+div.work {
+  background: transparent;
+}
+
+aside.side {
+  backdrop-filter: saturate(180%) blur(24px);
+  margin: 8px 0 8px 8px;
+  border: 1px solid var(--sk-side-line);
+  border-radius: 14px;
+}
+
+:root {
+  --sk-glow-a: rgba(80, 120, 255, 0.16);
+  --sk-glow-b: rgba(255, 120, 180, 0.10);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --sk-glow-a: rgba(90, 140, 255, 0.20);
+    --sk-glow-b: rgba(255, 150, 200, 0.16);
+  }
+}

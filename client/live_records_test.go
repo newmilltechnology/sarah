@@ -181,7 +181,8 @@ func TestRecordPagesDetailMoveEdit(t *testing.T) {
 	if !strings.Contains(body, "SYNTH hint") || !strings.Contains(body, "On hand") || !strings.Contains(body, "<td>SYNTH &lt;widget&gt;</td>") || !strings.Contains(body, "SYNTH &lt;Alder&gt;") || !strings.Contains(body, `href="/r/synthkit/rec/`+fakeRecItem+`"`) {
 		t.Fatalf("report = %s", body)
 	}
-	if !recordStaff(coreclient.Me{Role: "front_desk"}) || recordStaff(coreclient.Me{Role: "vendor"}) {
+	if !recordStaff(coreclient.Me{Role: "front_desk"}) || !recordStaff(coreclient.Me{Role: "technician"}) || !recordStaff(coreclient.Me{Role: "trainer"}) ||
+		recordStaff(coreclient.Me{Role: "vendor"}) || recordStaff(coreclient.Me{Role: "instructor"}) {
 		t.Fatal("staff link roles")
 	}
 }
@@ -193,4 +194,42 @@ func TestRecordWindowRegisters(t *testing.T) {
 		}
 	}()
 	registerRecordWindow("Bad Name", "x", nil)
+}
+
+// A reference the role cannot name shows as not shown, never as its id.
+func TestDisplayUnnamedRef(t *testing.T) {
+	f := coreclient.RecordField{Key: "owner", Type: "ref", RefType: "customer"}
+	id := "5f0c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f"
+	if got := display(f, id, refNames{"customer": {id: "SYNTH Owner"}}); got != "SYNTH Owner" {
+		t.Fatal(got)
+	}
+	if got := display(f, id, refNames{}); got != "(not shown)" {
+		t.Fatal(got)
+	}
+	if got := display(f, "", refNames{}); got != "" {
+		t.Fatal(got)
+	}
+}
+
+// An edit form keeps a reference the role cannot name (an empty customer
+// list, as a technician gets): the value is offered as not shown and
+// selected, so the form posts it back unchanged.
+func TestFormKeepsUnnamedRef(t *testing.T) {
+	id := "5f0c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f"
+	k := coreclient.RecordKind{Fields: []coreclient.RecordField{{Key: "owner", Label: "Customer", Type: "ref", RefType: "customer", Required: true}}}
+	h := &liveHandler{}
+	in := h.formFor(k, map[string]string{"owner": id}, refNames{"customer": {}})
+	if len(in) != 1 || in[0].Kind != "select" || len(in[0].Options) != 1 {
+		t.Fatalf("inputs = %+v", in)
+	}
+	if o := in[0].Options[0]; o.Value != id || o.Label != "(not shown)" || !o.Selected {
+		t.Fatalf("option = %+v", o)
+	}
+	named := h.formFor(k, map[string]string{"owner": id}, refNames{"customer": {id: "SYNTH Owner"}})
+	if len(named[0].Options) != 1 || named[0].Options[0].Label != "SYNTH Owner" || !named[0].Options[0].Selected {
+		t.Fatalf("named = %+v", named[0].Options)
+	}
+	if empty := h.formFor(k, nil, refNames{"customer": {}}); len(empty[0].Options) != 0 {
+		t.Fatalf("a new record offers %+v", empty[0].Options)
+	}
 }

@@ -1,0 +1,52 @@
+/* Layout: compact density (Settings, Appearance, Layout). */
+
+:root {
+  --sk-cell-pad: 5px 9px;
+  --sk-font-size: 12.5px;
+  --sk-nav-pad: 5px 10px;
+}
+
+body {
+  font-size: 12.5px;
+}
+
+main {
+  padding: 14px 18px;
+}
+
+h1 {
+  font-size: 18px;
+  margin-bottom: 10px;
+}
+
+th,
+td {
+  padding: 5px 9px;
+}
+
+div.cards {
+  margin-bottom: 10px;
+  gap: 8px;
+}
+
+div.card {
+  padding: 7px 10px;
+}
+
+div.card b {
+  font-size: 18px;
+}
+
+span.nav,
+a.nav {
+  padding: 5px 10px;
+  margin-bottom: 2px;
+}
+
+aside.side {
+  width: 180px;
+}
+
+p.notice {
+  padding: 5px 10px;
+}
