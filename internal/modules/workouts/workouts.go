@@ -5,9 +5,9 @@
 // each session done, partly done or missed with how hard it felt. Reports
 // list the members due for reassessment and each active plan's sessions
 // in the last 28 days against its target. A record module on
-// internal/recordkit; the staff and the admin only, since an assessment
-// holds health answers. It gives no medical advice and clears no one to
-// train.
+// internal/recordkit; the admin, the staff and the trainers only, since an
+// assessment holds health answers. It gives no medical advice and clears no
+// one to train.
 package workouts
 
 import (
@@ -36,10 +36,11 @@ const (
 	WindowDays   = 28
 )
 
-// trainers are the admin and the staff (the front desk role), who are the
-// trainers: outside the clinical layer only these two roles may open a
-// member's record, and a plan or an assessment names its member.
-var trainers = recordkit.Roles(authz.RoleAdmin, authz.RoleFrontDesk)
+// trainers are the admin, the staff (the front desk role) and the fitness
+// suite's trainer role: a plan or an assessment names its member, and only
+// these roles work with the members' training. Every other role, the other
+// suites' roles and the clinician included, is refused.
+var trainers = recordkit.Roles(authz.RoleAdmin, authz.RoleFrontDesk, authz.RoleTrainer)
 
 // Spec is the module.
 func Spec() recordkit.Spec {
@@ -171,16 +172,9 @@ func attendance(_ context.Context, in recordkit.ViewInput) (recordkit.Table, err
 		return recordkit.Table{}, err
 	}
 	from := recordkit.AddDays(in.Today, -(WindowDays - 1))
-	done, missed := map[string]int{}, map[string]int{}
+	byPlan := map[string][]recordkit.Record{}
 	for _, l := range logs {
-		if l.Fields["on"] < from || l.Fields["on"] > in.Today {
-			continue
-		}
-		if l.Fields["done"] == "Missed" {
-			missed[l.ParentID]++
-		} else {
-			done[l.ParentID]++
-		}
+		byPlan[l.ParentID] = append(byPlan[l.ParentID], l)
 	}
 	var rows []recordkit.Record
 	for _, p := range plans {
@@ -191,24 +185,42 @@ func attendance(_ context.Context, in recordkit.ViewInput) (recordkit.Table, err
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Fields["trainer"] < rows[j].Fields["trainer"] })
 	t := recordkit.Table{Title: "Attendance, last 28 days", Columns: []string{"Member", "Plan", "Trainer", "Done", "Missed", "Target", "Of target"}}
 	for _, p := range rows {
-		// The target counts only the plan's days in the window.
-		start := p.Fields["start"]
+		// The target counts only the plan's days in the window: from the
+		// later of its start and the window's first day to the earlier of
+		// its end and today, both days counted.
+		start, end := p.Fields["start"], in.Today
 		if start < from {
 			start = from
 		}
+		if e := p.Fields["end"]; e != "" && e < end {
+			end = e
+		}
+		// Sessions count over the same days as the target, so a session
+		// logged after the plan ended does not lift it past its target.
+		done, missed := 0, 0
+		for _, l := range byPlan[p.ID] {
+			if on := l.Fields["on"]; on < start || on > end {
+				continue
+			}
+			if l.Fields["done"] == "Missed" {
+				missed++
+			} else {
+				done++
+			}
+		}
 		days := 0
 		if a, ok1 := recordkit.ParseDate(start); ok1 {
-			if b, ok2 := recordkit.ParseDate(in.Today); ok2 && !b.Before(a) {
+			if b, ok2 := recordkit.ParseDate(end); ok2 && !b.Before(a) {
 				days = int(b.Sub(a).Hours()/24) + 1
 			}
 		}
 		target := int(p.Int("per_week")) * days / 7
 		pct := ""
 		if target > 0 {
-			pct = strconv.Itoa(done[p.ID]*100/target) + "%"
+			pct = strconv.Itoa(done*100/target) + "%"
 		}
 		t.Rows = append(t.Rows, []string{recordkit.RefCell("customer", p.Fields["member"]), p.Fields["title"], p.Fields["trainer"],
-			strconv.Itoa(done[p.ID]), strconv.Itoa(missed[p.ID]), strconv.Itoa(target), pct})
+			strconv.Itoa(done), strconv.Itoa(missed), strconv.Itoa(target), pct})
 		t.IDs = append(t.IDs, p.ID)
 	}
 	return t, nil
