@@ -50,6 +50,9 @@ func Module() module.Module {
 				return errors.New("swim service")
 			}
 			wireutil.AddRoutes(c, swimhttp.Routes(svc))
+			if err := providePortal(c, svc, cust); err != nil {
+				return errors.New("swim portal pages")
+			}
 			return nil
 		}}
 }
