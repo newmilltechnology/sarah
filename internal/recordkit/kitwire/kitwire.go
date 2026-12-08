@@ -8,12 +8,15 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"slices"
+	"strings"
 	"time"
 
 	"newmill-platform/internal/audit"
 	"newmill-platform/internal/audit/pgstore"
 	"newmill-platform/internal/authz"
 	"newmill-platform/internal/module"
+	"newmill-platform/internal/modules/customers/custsvc"
 	"newmill-platform/internal/modules/documents"
 	"newmill-platform/internal/phiguard"
 	"newmill-platform/internal/recordkit"
@@ -31,10 +34,18 @@ func OwnerType(mod, kind string) string { return mod + "." + kind }
 
 // Module is a record module: spec's kinds over migrations, after the
 // modules it requires. The spec is checked when the module is built, so a
-// malformed one fails the assembly's tests, not a running server.
+// malformed one fails the assembly's tests, not a running server: so is a
+// reference to another module's record (a customer, "<module>.<kind>")
+// whose module requires does not name, so a build never carries a field
+// pointing at a module it lacks.
 func Module(spec recordkit.Spec, migrations fs.FS, requires ...string) module.Module {
 	if err := spec.Validate(); err != nil {
 		panic("kitwire: " + spec.Module + ": malformed spec")
+	}
+	for _, mod := range RefModules(spec) {
+		if !slices.Contains(requires, mod) {
+			panic("kitwire: " + spec.Module + " refers to " + mod + " without requiring it")
+		}
 	}
 	return module.Module{Name: spec.Module, Requires: requires, Migrations: migrations,
 		Data: func(c *module.Context) error {
@@ -48,16 +59,23 @@ func Module(spec recordkit.Spec, migrations fs.FS, requires ...string) module.Mo
 			relay := c.Deps.Relay
 			set := c.Settings
 			docs, haveDocs := module.Get[*documents.Service](c, documents.ServiceName)
-			var refOK func(context.Context, authz.Actor, string, string) error
-			if haveDocs {
-				reg := docs.Owners()
-				refOK = func(ctx context.Context, a authz.Actor, typ, id string) error {
-					o, ok := reg.Owner(typ)
-					if !ok || o.MayRead == nil {
-						return errors.New(spec.Module + ": unknown reference")
-					}
-					return o.MayRead(ctx, a, id)
+			clients, haveClients := module.Get[*custsvc.Service](c, wireutil.ServiceCustomers)
+			// A reference is allowed when the actor may open the record it
+			// points at: a customer by the customers module's own read check
+			// (its policy and the build's grants), any other record by its
+			// documents owner's read check.
+			refOK := func(ctx context.Context, a authz.Actor, typ, id string) error {
+				if typ == custsvc.OwnerType && haveClients {
+					return clients.Exists(ctx, a.TenantID, a, id)
 				}
+				if !haveDocs {
+					return errors.New(spec.Module + ": unknown reference")
+				}
+				o, ok := docs.Owners().Owner(typ)
+				if !ok || o.MayRead == nil {
+					return errors.New(spec.Module + ": unknown reference")
+				}
+				return o.MayRead(ctx, a, id)
 			}
 			svc, err := recordkit.New(recordkit.Deps{Spec: spec, Store: store, Writer: audit.NewWriter(pgstore.New(c.Pool)),
 				FieldKey: c.FieldKey, RefOK: refOK, Now: time.Now,
@@ -94,4 +112,25 @@ func Module(spec recordkit.Spec, migrations fs.FS, requires ...string) module.Mo
 			wireutil.AddRoutes(c, kithttp.Routes(svc))
 			return nil
 		}}
+}
+
+// RefModules is the modules spec's Ref fields point into, other than its
+// own: "customers" for a customer, "<module>" for "<module>.<kind>".
+func RefModules(spec recordkit.Spec) []string {
+	var out []string
+	for _, k := range spec.Kinds {
+		for _, f := range k.Fields {
+			if f.Type != recordkit.Ref {
+				continue
+			}
+			mod := "customers"
+			if f.RefType != custsvc.OwnerType {
+				mod, _, _ = strings.Cut(f.RefType, ".")
+			}
+			if mod != spec.Module && !slices.Contains(out, mod) {
+				out = append(out, mod)
+			}
+		}
+	}
+	return out
 }

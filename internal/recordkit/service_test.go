@@ -310,3 +310,25 @@ func TestMigrationTemplate(t *testing.T) {
 		}
 	}
 }
+
+// An edit re-checks a reference only when it changes: once the record it
+// points at can no longer be opened, the rest of the record still edits,
+// but the reference cannot be moved to another unknown record.
+func TestRefCheckedWhenChanged(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	cust := newID(t)
+	f.refs[cust] = true
+	it, err := f.svc.Create(ctx, f.desk, "item", "", map[string]string{"name": "SYNTH widget", "customer": cust})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.refs[cust] = false
+	it, err = f.svc.Update(ctx, f.desk, it.ID, it.Version, map[string]string{"name": "SYNTH widget two", "customer": cust})
+	if err != nil || it.Fields["name"] != "SYNTH widget two" {
+		t.Fatalf("edit with the same reference: %v", err)
+	}
+	if _, err := f.svc.Update(ctx, f.desk, it.ID, it.Version, map[string]string{"name": "SYNTH widget", "customer": newID(t)}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("moved to an unknown reference: %v", err)
+	}
+}
