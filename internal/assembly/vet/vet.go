@@ -27,6 +27,7 @@ import (
 	reportingwire "newmill-platform/internal/wire/reporting"
 	schedulingwire "newmill-platform/internal/wire/scheduling"
 	stafftimewire "newmill-platform/internal/wire/stafftime"
+	suitewordswire "newmill-platform/internal/wire/suitewords"
 	taskswire "newmill-platform/internal/wire/tasks"
 )
 
@@ -38,6 +39,9 @@ func Modules() []module.Module {
 		documentswire.Module(), // before customers, which registers its owner type
 		customerswire.Module(),
 		schedulingwire.Module(),
+		// The kennel attendant's customer grant; the clinical layer keeps
+		// its own words, so suitewords sets none here.
+		suitewordswire.Module(),
 		clinicalwire.Module(),
 		progressnoteswire.Module(),
 		paymentswire.Module(),
