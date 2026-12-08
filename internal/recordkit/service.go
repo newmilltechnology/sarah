@@ -404,12 +404,17 @@ func (s *Service) Update(ctx context.Context, a authz.Actor, id string, version 
 	if !ok {
 		return Record{}, ErrInvalid
 	}
-	if err := s.checkRef(ctx, a, k, norm); err != nil {
-		return Record{}, err
-	}
 	old, err := s.recordOf(r)
 	if err != nil {
 		return Record{}, err
+	}
+	// A reference is checked when it changes: the record was already
+	// allowed, and a role that may edit it but not open the record it
+	// points at (a technician and the customer) can still edit the rest.
+	if f, ok := refField(k); ok && norm[f.Key] != old.Fields[f.Key] {
+		if err := s.checkRef(ctx, a, k, norm); err != nil {
+			return Record{}, err
+		}
 	}
 	r.Version, r.UpdatedAt = r.Version+1, s.now()
 	if r, err = s.rowOf(k, r, norm); err != nil {

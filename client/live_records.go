@@ -360,6 +360,11 @@ func display(f coreclient.RecordField, v string, names refNames) string {
 		if n, ok := names[f.RefType][v]; ok {
 			return n
 		}
+		// A record this role may not open (a customer, to a technician) is
+		// never named by its id.
+		if v != "" {
+			return "(not shown)"
+		}
 	}
 	return v
 }

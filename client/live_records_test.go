@@ -194,3 +194,18 @@ func TestRecordWindowRegisters(t *testing.T) {
 	}()
 	registerRecordWindow("Bad Name", "x", nil)
 }
+
+// A reference the role cannot name shows as not shown, never as its id.
+func TestDisplayUnnamedRef(t *testing.T) {
+	f := coreclient.RecordField{Key: "owner", Type: "ref", RefType: "customer"}
+	id := "5f0c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f"
+	if got := display(f, id, refNames{"customer": {id: "SYNTH Owner"}}); got != "SYNTH Owner" {
+		t.Fatal(got)
+	}
+	if got := display(f, id, refNames{}); got != "(not shown)" {
+		t.Fatal(got)
+	}
+	if got := display(f, "", refNames{}); got != "" {
+		t.Fatal(got)
+	}
+}
