@@ -32,6 +32,56 @@ func TestMatch(t *testing.T) {
 	}
 }
 
+// TestMatchInitials: single letters are dropped before the partial
+// comparison, so an initial in either name, in either order, does not hide
+// a match, and unrelated names still do not match.
+func TestMatchInitials(t *testing.T) {
+	for _, c := range []struct{ a, b, want string }{
+		{"SYNTH John Smith", "SYNTH J Smith", Partial},
+		{"SYNTH J Smith", "SYNTH John Smith", Partial},
+		{"J R Smith", "John Smith", Partial},
+		{"John Smith", "J R Smith", Partial},
+		{"SYNTH J. R. Smith", "SYNTH John Smith", Partial},
+		{"SYNTH John Smith", "SYNTH J. R. Smith", Partial},
+		{"SYNTH J Smith", "SYNTH J Smith", Exact},
+		{"SYNTH J Smith", "SYNTH Jane Jones", ""},
+		{"SYNTH John Smith", "SYNTH J Jones", ""},
+		{"SYNTH J Jones", "SYNTH John Smith", ""},
+		{"J R", "SYNTH John Smith", ""},
+		{"SYNTH John Smith", "J R", ""},
+		// A repeated word counts once, so the order of the names never
+		// decides the result.
+		{"SYNTH Mohamed Ali", "SYNTH Mohamed Mohamed", Partial},
+		{"SYNTH Mohamed Mohamed", "SYNTH Mohamed Ali", Partial},
+		{"SYNTH Lee Lee", "SYNTH Kim Park", ""},
+	} {
+		if got := Match(c.a, c.b); got != c.want {
+			t.Errorf("Match(%q, %q) = %q, want %q", c.a, c.b, got, c.want)
+		}
+	}
+}
+
+// TestChecksInitials: a party recorded with an initial is reported when an
+// open check searches the full name, and the other way round.
+func TestChecksInitials(t *testing.T) {
+	k := kittest.New(t, Spec())
+	k.Create(authz.RoleFrontDesk, "party", "", map[string]string{"name": "SYNTH J. Smith", "role": "Opposing party"})
+	k.Create(authz.RoleFrontDesk, "party", "", map[string]string{"name": "SYNTH Robin Avery", "role": "Former client"})
+	k.Create(authz.RoleFrontDesk, "check", "", map[string]string{"on": "2026-12-07", "matter": "SYNTH lease dispute",
+		"names": "SYNTH John Smith\nSYNTH R. T. Avery\nSYNTH Dana Rowe"})
+	r := k.Report(lawyer, "matches")
+	if len(r.Rows) != 2 {
+		t.Fatalf("matches %+v", r)
+	}
+	got := map[string]string{}
+	for _, row := range r.Rows {
+		got[row[2]] = row[3] + "|" + row[5]
+	}
+	if got["SYNTH John Smith"] != "SYNTH J. Smith|"+Partial || got["SYNTH R. T. Avery"] != "SYNTH Robin Avery|"+Partial {
+		t.Fatalf("matches %+v", r)
+	}
+}
+
 func TestChecks(t *testing.T) {
 	ctx := context.Background()
 	k := kittest.New(t, Spec())

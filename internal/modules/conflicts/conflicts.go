@@ -123,7 +123,11 @@ func lines(v string) []string {
 
 // Match says how a searched name matches one of a party's names: the same
 // words in the same order, or every word of the shorter found in the
-// longer; "" for no match. Single letters count only in an exact match.
+// longer; "" for no match. Single letters count only in an exact match:
+// they are dropped, and a repeated word counts once, before the words are
+// counted and compared, so an initial in either name neither blocks a
+// match nor decides which name is the shorter, and the result does not
+// depend on the order of the names.
 func Match(searched, party string) string {
 	a, b := words(searched), words(party)
 	if len(a) == 0 || len(b) == 0 {
@@ -132,27 +136,38 @@ func Match(searched, party string) string {
 	if strings.Join(a, " ") == strings.Join(b, " ") {
 		return Exact
 	}
-	if len(a) > len(b) {
-		a, b = b, a
+	aa, bb := longWords(a), longWords(b)
+	if len(aa) == 0 || len(bb) == 0 {
+		return ""
+	}
+	if len(aa) > len(bb) {
+		aa, bb = bb, aa
 	}
 	have := map[string]bool{}
-	for _, w := range b {
+	for _, w := range bb {
 		have[w] = true
 	}
-	long := 0
-	for _, w := range a {
-		if len([]rune(w)) < 2 {
-			continue
-		}
+	for _, w := range aa {
 		if !have[w] {
 			return ""
 		}
-		long++
-	}
-	if long == 0 {
-		return ""
 	}
 	return Partial
+}
+
+// longWords is ws without its single letters, each word once: a name that
+// repeats a word ("SYNTH Mohamed Mohamed") is the set of its words, so the
+// shorter of two names is the one with fewer different words.
+func longWords(ws []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, w := range ws {
+		if len([]rune(w)) >= 2 && !seen[w] {
+			seen[w] = true
+			out = append(out, w)
+		}
+	}
+	return out
 }
 
 // Hit is one possible match.
