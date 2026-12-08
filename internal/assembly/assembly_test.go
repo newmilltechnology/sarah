@@ -9,10 +9,7 @@ import (
 	"testing"
 
 	"newmill-platform/internal/assembly"
-	"newmill-platform/internal/assembly/clinic"
-	"newmill-platform/internal/assembly/construction"
-	"newmill-platform/internal/assembly/neutral"
-	"newmill-platform/internal/assembly/property"
+	"newmill-platform/internal/assembly/builds"
 	"newmill-platform/internal/build"
 	"newmill-platform/internal/migrate"
 	"newmill-platform/internal/module"
@@ -70,12 +67,19 @@ type assemblyCase struct {
 }
 
 func cases() []assemblyCase {
-	return []assemblyCase{
-		{"neutral", neutral.Modules(), neutral.Profile(), neutral.Full(), neutral.Tags(), []layer{clinicalLayer, propertyLayer, constructionLayer}},
-		{"clinic", clinic.Modules(), clinic.Profile(), clinic.Full(), clinic.Tags(), []layer{propertyLayer, constructionLayer}},
-		{"property", property.Modules(), property.Profile(), property.Full(), property.Tags(), []layer{clinicalLayer, constructionLayer}},
-		{"construction", construction.Modules(), construction.Profile(), construction.Full(), construction.Tags(), []layer{clinicalLayer, propertyLayer}},
+	var out []assemblyCase
+	for _, b := range builds.All() {
+		mods := b.Modules()
+		// An assembly may not link a layer it does not carry.
+		var banned []layer
+		for _, l := range []layer{clinicalLayer, propertyLayer, constructionLayer} {
+			if !module.Has(mods, l.name) {
+				banned = append(banned, l)
+			}
+		}
+		out = append(out, assemblyCase{b.Name, mods, b.Profile(), b.Full(), b.Tags(), banned})
 	}
+	return out
 }
 
 func versions(t *testing.T, f fs.FS) []int64 {
@@ -98,7 +102,16 @@ func TestAssemblies(t *testing.T) {
 	want := map[string]struct {
 		p    build.Profile
 		full bool
-	}{"neutral": {build.Neutral, false}, "clinic": {build.Clinic, true}, "property": {build.Property, false}, "construction": {build.Construction, false}}
+	}{"neutral": {build.Neutral, false}, "clinic": {build.Clinic, true}, "property": {build.Property, false}, "construction": {build.Construction, false},
+		// The suites (suites build, 2026-12-07): the Full core where the work is
+		// health information, Lite elsewhere.
+		"allied": {build.Allied, true}, "medspa": {build.MedSpa, true}, "homecare": {build.HomeCare, true}, "vet": {build.Vet, false},
+		"accounting": {build.Accounting, false}, "law": {build.Law, false}, "trades": {build.Trades, false},
+		"petcare": {build.PetCare, false}, "fitness": {build.Fitness, false}, "autorepair": {build.AutoRepair, false},
+		"nonprofit": {build.Nonprofit, false}}
+	if len(want) != len(cases()) {
+		t.Fatalf("%d assemblies, %d expected", len(cases()), len(want))
+	}
 	for _, a := range cases() {
 		if err := module.Check(coremigrations.FS, a.mods); err != nil {
 			t.Errorf("%s: %v", a.name, err)
@@ -143,17 +156,19 @@ func TestTags(t *testing.T) {
 		t.Fatalf("Tags = %v, want %v", got, want)
 	}
 	for _, a := range cases() {
-		if len(a.tags) != 2+len(a.mods)+windowOnly(a.name) {
+		if len(a.tags) != 2+len(a.mods)+windowOnly(a.full) {
 			t.Errorf("%s tags %v", a.name, a.tags)
 		}
 	}
 }
 
-func windowOnly(name string) int {
-	if name == "clinic" {
+// windowOnly is the window-only modules an assembly carries: the scanner's
+// window on the Lite core; none on the Full core, as in the clinic.
+func windowOnly(full bool) int {
+	if full {
 		return 0
 	}
-	return 1 // the scanner's window
+	return 1
 }
 
 // repoRoot finds the module root, or skips.

@@ -7,11 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"newmill-platform/internal/assembly/clinic"
-	"newmill-platform/internal/assembly/construction"
-	"newmill-platform/internal/assembly/neutral"
-	"newmill-platform/internal/assembly/property"
-	"newmill-platform/internal/module"
+	"newmill-platform/internal/assembly/builds"
 )
 
 // The installer script's tags come from the Go assembly: the helper it
@@ -33,7 +29,13 @@ func TestInstallerTagsComeFromTheAssembly(t *testing.T) {
 	if !strings.Contains(string(script), "./internal/assembly/cmd/tags") {
 		t.Error("build-installer.ps1 does not take its tags from ./internal/assembly/cmd/tags")
 	}
-	for name, mods := range map[string][]module.Module{"neutral": neutral.Modules(), "clinic": clinic.Modules(), "property": property.Modules(), "construction": construction.Modules()} {
+	for _, b := range builds.All() {
+		if !strings.Contains(string(script), `"`+b.Name+`"`) {
+			t.Errorf("build-installer.ps1 does not offer -Build %s", b.Name)
+		}
+	}
+	for _, b := range builds.All() {
+		name, mods := b.Name, b.Modules()
 		cmd := exec.Command(goTool, "run", "./internal/assembly/cmd/tags", "-build", name)
 		cmd.Dir = root
 		out, err := cmd.Output()

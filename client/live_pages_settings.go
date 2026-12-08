@@ -89,7 +89,7 @@ func init() {
 <form class="record narrow" method="post" action="/staff/add">
   <label>Name <input name="display_name" required></label>
   <label>Email <input name="email" type="email" required></label>
-  <label>Role <select name="role">{{if eq .Me.Build "property"}}<option value="maintenance_tech">Maintenance tech</option><option value="vendor">Vendor</option>{{else if eq .Me.Build "neutral"}}<option value="front_desk">Front desk</option>{{else if eq .Me.Build "construction"}}<option value="maintenance_tech">Crew</option><option value="front_desk">Office</option>{{else}}<option value="clinician">Clinician</option><option value="front_desk">Front desk</option>{{end}}<option value="admin">Admin</option></select></label>
+  <label>Role <select name="role">{{range staffRoles .Me.Build}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
   <button type="submit">Add and make a setup code</button>
 </form>{{end}}`
 

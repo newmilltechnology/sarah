@@ -5,12 +5,8 @@ import (
 	"sort"
 	"testing"
 
-	"newmill-platform/internal/assembly/clinic"
-	"newmill-platform/internal/assembly/construction"
-	"newmill-platform/internal/assembly/neutral"
-	"newmill-platform/internal/assembly/property"
+	"newmill-platform/internal/assembly/builds"
 	"newmill-platform/internal/migrate"
-	"newmill-platform/internal/module"
 	coremigrations "newmill-platform/server/migrations"
 )
 
@@ -30,7 +26,8 @@ func migrationVersions(t *testing.T, f fs.FS) []int64 {
 // For each assembly, the migrations a setup built with its tags applies
 // are exactly the core's and those of the assembly's modules.
 func TestSetupMigratesItsAssemblyOnly(t *testing.T) {
-	for name, mods := range map[string][]module.Module{"neutral": neutral.Modules(), "clinic": clinic.Modules(), "property": property.Modules(), "construction": construction.Modules()} {
+	for _, b := range builds.All() {
+		name, mods := b.Name, b.Modules()
 		got, err := assemblyMigrations(mods)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)

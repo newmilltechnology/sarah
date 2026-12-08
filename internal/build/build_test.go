@@ -43,3 +43,38 @@ func TestRolesPerProfile(t *testing.T) {
 		}
 	}
 }
+
+// Every suite parses, offers the admin, and names its roles in its own
+// words; a suite with no clinical layer never offers the clinician, whose
+// customer access comes only from that layer.
+func TestSuites(t *testing.T) {
+	clinical := map[Profile]bool{Clinic: true, Allied: true, MedSpa: true, HomeCare: true, Vet: true}
+	for _, p := range All() {
+		if got, err := Parse(string(p)); err != nil || got != p {
+			t.Errorf("Parse(%q) = %q, %v", p, got, err)
+		}
+		if !p.Allows(authz.RoleAdmin) || p.RoleLabel(authz.RoleAdmin) != "Admin" {
+			t.Errorf("%s: admin", p)
+		}
+		if p.Allows(authz.RoleClinician) != clinical[p] {
+			t.Errorf("%s: clinician offered %v", p, p.Allows(authz.RoleClinician))
+		}
+	}
+	for _, c := range []struct {
+		p    Profile
+		r    authz.Role
+		want string
+	}{
+		{Clinic, authz.RoleClinician, "Clinician"}, {"", authz.RoleFrontDesk, "Front desk"}, {Property, authz.RoleMaintenanceTech, "Maintenance tech"},
+		{Construction, authz.RoleMaintenanceTech, "Crew"}, {Construction, authz.RoleFrontDesk, "Office"},
+		{AutoRepair, authz.RoleMaintenanceTech, "Technician"}, {AutoRepair, authz.RoleFrontDesk, "Service advisor"},
+		{HomeCare, authz.RoleClinician, "Caregiver"}, {Fitness, authz.RoleFrontDesk, "Staff and trainers"},
+	} {
+		if got := c.p.RoleLabel(c.r); got != c.want {
+			t.Errorf("%q.RoleLabel(%q) = %q, want %q", c.p, c.r, got, c.want)
+		}
+	}
+	if len(Profile("SYNTH").StaffRoles()) != 0 {
+		t.Error("an unknown profile offers roles")
+	}
+}

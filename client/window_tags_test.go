@@ -8,10 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"newmill-platform/internal/assembly/clinic"
-	"newmill-platform/internal/assembly/construction"
-	"newmill-platform/internal/assembly/neutral"
-	"newmill-platform/internal/assembly/property"
+	"newmill-platform/internal/assembly/builds"
 )
 
 // fileTag reads a Go file's build line, "//go:build !assembly || m_<x>",
@@ -66,6 +63,11 @@ var moduleWords = map[string]string{
 	"stafftime": "m_stafftime", "tasks": "m_tasks", "visit": "m_videovisits", "videovisits": "m_videovisits",
 	"telehealth": "m_videovisits", "scheduling": "m_scheduling", "customers": "m_customers",
 	"clinical": "m_clinical", "construction": "m_construction", "mileage": "m_mileage",
+	// The suites' record modules (suites build, 2026-12-07).
+	"vehicles": "m_vehicles", "inspections": "m_inspections", "parts": "m_parts", "exercises": "m_exercises",
+	"deadlines": "m_deadlines", "conflicts": "m_conflicts", "injectables": "m_injectables", "equipment": "m_equipment",
+	"kennels": "m_kennels", "workouts": "m_workouts", "credentials": "m_credentials", "druglog": "m_druglog",
+	"volunteers": "m_volunteers",
 }
 
 // TestWindowFilesTagged: a file named for a module carries that module's
@@ -73,8 +75,8 @@ var moduleWords = map[string]string{
 // names a module some assembly carries.
 func TestWindowFilesTagged(t *testing.T) {
 	carried := map[string]bool{}
-	for _, tags := range [][]string{neutral.Tags(), clinic.Tags(), property.Tags(), construction.Tags()} {
-		for _, tg := range tags {
+	for _, b := range builds.All() {
+		for _, tg := range b.Tags() {
 			carried[tg] = true
 		}
 	}
@@ -96,7 +98,8 @@ func TestWindowFilesTagged(t *testing.T) {
 // whose module it lacks: those are left out of its build.
 func TestWindowFilesPerAssembly(t *testing.T) {
 	files := windowFiles(t)
-	for name, tags := range map[string][]string{"neutral": neutral.Tags(), "clinic": clinic.Tags(), "property": property.Tags(), "construction": construction.Tags()} {
+	for _, b := range builds.All() {
+		name, tags := b.Name, b.Tags()
 		var out []string
 		for path, tag := range files {
 			if tag != "" && !slices.Contains(tags, tag) {
@@ -108,7 +111,7 @@ func TestWindowFilesPerAssembly(t *testing.T) {
 		if name == "clinic" && !slices.Contains(out, "window_property.go") {
 			t.Error("the clinic build carries the property window")
 		}
-		if name != "clinic" && !slices.Contains(out, "live_visit.go") {
+		if !slices.Contains(tags, "m_videovisits") && !slices.Contains(out, "live_visit.go") {
 			t.Errorf("the %s build carries the video visit window", name)
 		}
 	}

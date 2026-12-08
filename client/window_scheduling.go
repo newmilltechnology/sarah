@@ -69,10 +69,11 @@ func (h *liveHandler) scheduleWords(ctx context.Context) map[string]string {
 }
 
 // bookable reports whether staff member s can hold appointments on the
-// schedule: in a clinic build the clinicians; in any other build every
-// staff member, since its roles name no one in particular.
+// schedule: in a build that offers the clinician role (the clinic and the
+// clinical suites) the clinicians; in any other build every staff member,
+// since its roles name no one in particular.
 func bookable(me coreclient.Me, s coreclient.Staff) bool {
-	if me.Build == "clinic" || me.Build == "" {
+	if clinicalBuild(me) {
 		return s.Role == "clinician"
 	}
 	return true

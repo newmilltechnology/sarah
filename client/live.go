@@ -141,6 +141,7 @@ func newLiveHandler(api liveAPI, loc *time.Location) *liveHandler {
 		// today's clinic label until the window reads the layer's words.
 		"statuses":    func() []string { return []string{"active", "inactive", "archived"} },
 		"statusLabel": statusLabel,
+		"staffRoles":  staffRoleOptions,
 		"stampp": func(t *time.Time) string {
 			if t == nil {
 				return ""

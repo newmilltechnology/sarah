@@ -11,33 +11,24 @@ import (
 	"os"
 	"strings"
 
-	"newmill-platform/internal/assembly/clinic"
-	"newmill-platform/internal/assembly/construction"
-	"newmill-platform/internal/assembly/neutral"
-	"newmill-platform/internal/assembly/property"
+	"newmill-platform/internal/assembly/builds"
 )
 
 // tagsFor is the tags of the assembly name; false for no such assembly.
 func tagsFor(name string) ([]string, bool) {
-	switch name {
-	case "neutral":
-		return neutral.Tags(), true
-	case "clinic":
-		return clinic.Tags(), true
-	case "construction":
-		return construction.Tags(), true
-	case "property":
-		return property.Tags(), true
+	b, ok := builds.Find(name)
+	if !ok {
+		return nil, false
 	}
-	return nil, false
+	return b.Tags(), true
 }
 
 func main() {
-	build := flag.String("build", "", "the assembly: neutral, clinic, property or construction")
+	build := flag.String("build", "", "the assembly: "+builds.Names(", "))
 	flag.Parse()
 	tags, ok := tagsFor(*build)
 	if !ok {
-		fmt.Fprintln(os.Stderr, "usage: tags -build neutral|clinic|property|construction")
+		fmt.Fprintln(os.Stderr, "usage: tags -build "+builds.Names("|"))
 		os.Exit(2)
 	}
 	fmt.Print(strings.Join(tags, ","))

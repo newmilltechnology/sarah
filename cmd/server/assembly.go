@@ -1,4 +1,4 @@
-//go:build !neutral && !a_neutral && !a_clinic && !a_property && !a_construction
+//go:build !neutral && !a_neutral && !a_clinic && !a_property && !a_construction && !a_allied && !a_accounting && !a_law && !a_medspa && !a_trades && !a_petcare && !a_fitness && !a_autorepair && !a_homecare && !a_vet && !a_nonprofit
 
 package main
 

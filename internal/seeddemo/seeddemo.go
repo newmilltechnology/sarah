@@ -1,9 +1,11 @@
 // Package seeddemo makes one synthetic business to try Bedstone with,
 // through the server's own services, so every change is in its audit
-// chain: the synthetic clinic (clinic.go), a synthetic property company
-// (property.go) or a synthetic neutral business (neutral.go). Each seed
-// sits behind its assembly's tags and calls only the modules that build
-// carries; with no assembly tag (development) all three are here. Used by
+// chain: the synthetic clinic (clinic.go, on the care seed in care.go), a
+// synthetic property company (property.go), construction company
+// (construction.go) or neutral business (neutral.go), or one business of
+// each suite (suites.go: allied.go to vet.go). Each seed sits behind its
+// assembly's tags and calls only the modules that build carries; with no
+// assembly tag (development) all of them are here. Used by
 // cmd/seedclinic and by the installer's setup.
 package seeddemo
 
