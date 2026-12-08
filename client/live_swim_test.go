@@ -228,10 +228,23 @@ func TestSwimLinkByBuildAndRole(t *testing.T) {
 	for _, c := range []struct {
 		build, role string
 		want        bool
-	}{{"swimschool", "admin", true}, {"swimschool", "front_desk", true}, {"swimschool", "clinician", false},
+	}{{"swimschool", "admin", true}, {"swimschool", "instructor", true}, {"swimschool", "front_desk", true}, {"swimschool", "clinician", false},
 		{"property", "admin", false}, {"construction", "front_desk", false}, {"neutral", "admin", false}} {
 		if swimRole(coreclient.Me{Build: c.build, Role: c.role}) != c.want {
 			t.Errorf("%s %s: link %v", c.build, c.role, !c.want)
 		}
+	}
+}
+
+// An instructor sees the Swimmers link and marks skills.
+func TestSwimInstructorMarks(t *testing.T) {
+	h, s := signedInSwim(t, "instructor")
+	body := send(h, http.MethodGet, "/swim/swimmers/"+swimChild, nil).Body.String()
+	if !strings.Contains(body, `href="/swim">Swimmers</a>`) || strings.Contains(body, "Change level") {
+		t.Fatalf("instructor card = %s", body)
+	}
+	rec := send(h, http.MethodPost, "/swim/swimmers/"+swimChild+"/mark", url.Values{"skill": {swimSkill1}, "mark": {"working"}})
+	if rec.Header().Get("Location") != "/swim/swimmers/"+swimChild+"?notice=marked" || !s.called("mark:"+swimChild+":"+swimSkill1+":working") {
+		t.Fatalf("instructor mark = %q", rec.Header().Get("Location"))
 	}
 }

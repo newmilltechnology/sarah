@@ -22,12 +22,12 @@ func init() {
 	})
 }
 
-// swimRole is whether me works with swimmers: the owner and the front
-// desk (instructors, until the build has a role of their own), in the
+// swimRole is whether me works with swimmers: the owner, instructors and
+// the front desk (the swim service's staff roles), in the
 // swim school build or the development build that carries every module.
 func swimRole(me coreclient.Me) bool {
 	if me.Build != "swimschool" && me.Build != "clinic" && me.Build != "" {
 		return false
 	}
-	return me.Role == "admin" || me.Role == "front_desk"
+	return me.Role == "admin" || me.Role == "instructor" || me.Role == "front_desk"
 }
