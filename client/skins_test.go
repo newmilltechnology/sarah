@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"newmill-platform/client/coreclient"
 )
 
 const lightMedia = "@media (prefers-color-scheme: light)"
@@ -144,12 +146,12 @@ func TestSkinSettingSavesAndServes(t *testing.T) {
 }
 
 func TestLoadPrefsDefaults(t *testing.T) {
-	if p := loadPrefs(""); p.Theme != "system" || p.Skin != defaultSkin {
+	if p := loadPrefs(""); p.Theme != "system" || p.Skin != "" || pickSkin(p.Skin, "", p.BuildSkin) != defaultSkin {
 		t.Fatalf("no file: %+v", p)
 	}
 	path := filepath.Join(t.TempDir(), "p.json")
 	savePrefs(path, prefs{Theme: "dark"})
-	if p := loadPrefs(path); p.Theme != "dark" || p.Skin != defaultSkin {
+	if p := loadPrefs(path); p.Theme != "dark" || p.Skin != "" || pickSkin(p.Skin, "clinic", p.BuildSkin) != defaultSkin {
 		t.Fatalf("an older file without a skin: %+v", p)
 	}
 }
@@ -160,5 +162,50 @@ func TestLockupFollowsScheme(t *testing.T) {
 	body := send(h, http.MethodGet, "/settings", nil).Body.String()
 	if strings.Contains(body, "<picture>") || !strings.Contains(body, `class="lockup on-dark"`) || !strings.Contains(body, `class="lockup on-light"`) {
 		t.Fatal("the lockup pair is missing")
+	}
+}
+
+// The swim school build starts in Meadow; a user's own pick wins; the
+// sign-in page shows the look of the last build signed in to; any other
+// build starts in the house look.
+func TestBuildDefaultSkin(t *testing.T) {
+	for _, c := range []struct{ own, build, last, want string }{
+		{"", "swimschool", "", "meadow"},
+		{"harbor", "swimschool", "meadow", "harbor"},
+		{"newmill", "swimschool", "meadow", "newmill"},
+		{"", "", "meadow", "meadow"},
+		{"", "clinic", "meadow", defaultSkin},
+		{"", "", "", defaultSkin},
+		{"../base", "swimschool", "", "meadow"},
+		{"", "", "../base", defaultSkin},
+	} {
+		if got := pickSkin(c.own, c.build, c.last); got != c.want {
+			t.Errorf("pickSkin(%q, %q, %q) = %q, want %q", c.own, c.build, c.last, got, c.want)
+		}
+	}
+	for b, s := range buildSkins {
+		if !validSkin(s) {
+			t.Errorf("build %s starts in unknown skin %q", b, s)
+		}
+	}
+}
+
+// Signing in to the swim school build remembers Meadow for the next
+// sign-in page, and leaves the user's own pick unset.
+func TestSignInRemembersTheBuildsSkin(t *testing.T) {
+	h, _ := signedIn(t, "front_desk")
+	h.prefs = filepath.Join(t.TempDir(), "prefs.json")
+	_, me := h.state()
+	me.Build = "swimschool"
+	h.setPhase(liveSignedIn, me)
+	if h.currentSkin() != "meadow" {
+		t.Fatalf("swim school build shows %q", h.currentSkin())
+	}
+	if p := loadPrefs(h.prefs); p.BuildSkin != "meadow" || p.Skin != "" {
+		t.Fatalf("prefs after sign-in: %+v", p)
+	}
+	h.setPhase(liveSignedOut, coreclient.Me{})
+	if h.currentSkin() != "meadow" {
+		t.Fatalf("the sign-in page shows %q", h.currentSkin())
 	}
 }

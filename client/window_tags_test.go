@@ -68,6 +68,7 @@ var moduleWords = map[string]string{
 	"deadlines": "m_deadlines", "conflicts": "m_conflicts", "injectables": "m_injectables", "equipment": "m_equipment",
 	"kennels": "m_kennels", "workouts": "m_workouts", "credentials": "m_credentials", "druglog": "m_druglog",
 	"volunteers": "m_volunteers",
+	"swim":       "m_swim",
 }
 
 // TestWindowFilesTagged: a file named for a module carries that module's
@@ -110,6 +111,12 @@ func TestWindowFilesPerAssembly(t *testing.T) {
 		t.Logf("%s build leaves out %d files: %s", name, len(out), strings.Join(out, " "))
 		if name == "clinic" && !slices.Contains(out, "window_property.go") {
 			t.Error("the clinic build carries the property window")
+		}
+		if !slices.Contains(tags, "m_swim") && !slices.Contains(out, "window_swim.go") {
+			t.Errorf("the %s build carries the swim window", name)
+		}
+		if name == "swimschool" && (slices.Contains(out, "window_swim.go") || !slices.Contains(out, "window_property.go")) {
+			t.Error("the swim school build lacks the swim window or carries the property window")
 		}
 		if !slices.Contains(tags, "m_videovisits") && !slices.Contains(out, "live_visit.go") {
 			t.Errorf("the %s build carries the video visit window", name)

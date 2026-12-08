@@ -1,0 +1,56 @@
+/* Layout: navigation across the top (Settings, Appearance, Layout). */
+
+body {
+  flex-direction: column;
+}
+
+aside.side {
+  width: auto;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 8px 18px;
+  border-right: 0;
+  border-bottom: 1px solid var(--nm-line);
+}
+
+img.lockup {
+  width: 118px;
+  margin: 0 6px 0 0;
+}
+
+div.product {
+  margin: 0 18px 0 4px;
+  font-size: 16px;
+  padding: 0;
+}
+
+span.nav,
+a.nav {
+  margin: 0;
+  padding: 7px 11px;
+}
+
+span.nav.on,
+a.nav.on {
+  box-shadow: inset 0 -2px 0 var(--nm-brass);
+}
+
+span.side-preview {
+  margin: 0 10px 0 auto;
+  padding: 0;
+  border: 0;
+}
+
+form.signout {
+  margin: 0;
+}
+
+div.work {
+  flex: 1;
+}
+
+form.side-toggle {
+  margin: 0 0 0 6px;
+}

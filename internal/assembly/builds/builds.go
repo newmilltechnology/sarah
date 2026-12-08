@@ -18,6 +18,7 @@ import (
 	"newmill-platform/internal/assembly/nonprofit"
 	"newmill-platform/internal/assembly/petcare"
 	"newmill-platform/internal/assembly/property"
+	"newmill-platform/internal/assembly/swimschool"
 	"newmill-platform/internal/assembly/trades"
 	"newmill-platform/internal/assembly/vet"
 	"newmill-platform/internal/build"
@@ -40,6 +41,7 @@ func All() []Build {
 		{"clinic", clinic.Modules, clinic.Profile, clinic.Full, clinic.Tags},
 		{"property", property.Modules, property.Profile, property.Full, property.Tags},
 		{"construction", construction.Modules, construction.Profile, construction.Full, construction.Tags},
+		{"swimschool", swimschool.Modules, swimschool.Profile, swimschool.Full, swimschool.Tags},
 		{"allied", allied.Modules, allied.Profile, allied.Full, allied.Tags},
 		{"accounting", accounting.Modules, accounting.Profile, accounting.Full, accounting.Tags},
 		{"law", law.Modules, law.Profile, law.Full, law.Tags},

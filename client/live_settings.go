@@ -24,7 +24,12 @@ var themes = []string{"system", "dark", "light"}
 
 type prefs struct {
 	Theme string `json:"theme"`
-	Skin  string `json:"skin,omitempty"`
+	// Skin is the user's own pick; "" when they have not picked one.
+	Skin string `json:"skin,omitempty"`
+	// BuildSkin is the look the last build signed in to starts in, so the
+	// sign-in page shows it before the server says which build it is.
+	BuildSkin string      `json:"build_skin,omitempty"`
+	Layout    layoutPrefs `json:"layout"`
 }
 
 // prefsPath is the window's own preference file for this Windows user.
@@ -37,9 +42,9 @@ func prefsPath() string {
 }
 
 // loadPrefs reads the preference file; anything missing or unknown is the
-// default (Follow Windows, the New Mill skin).
+// default (Follow Windows, no skin picked: the build's look, or New Mill).
 func loadPrefs(path string) prefs {
-	p := prefs{Theme: "system", Skin: defaultSkin}
+	p := prefs{Theme: "system"}
 	if path == "" {
 		return p
 	}
@@ -57,12 +62,20 @@ func loadPrefs(path string) prefs {
 	if validSkin(got.Skin) {
 		p.Skin = got.Skin
 	}
+	if validSkin(got.BuildSkin) {
+		p.BuildSkin = got.BuildSkin
+	}
+	p.Layout = got.Layout.clean()
 	return p
 }
 
 func loadTheme(path string) string { return loadPrefs(path).Theme }
 
 func loadSkin(path string) string { return loadPrefs(path).Skin }
+
+func loadBuildSkin(path string) string { return loadPrefs(path).BuildSkin }
+
+func loadLayout(path string) layoutPrefs { return loadPrefs(path).Layout }
 
 func savePrefs(path string, p prefs) {
 	if path == "" {
@@ -108,10 +121,7 @@ func (h *liveHandler) currentTheme() string {
 func (h *liveHandler) currentSkin() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if !validSkin(h.skin) {
-		return defaultSkin
-	}
-	return h.skin
+	return pickSkin(h.skin, h.me.Build, h.buildSkin)
 }
 
 // --- settings page.
@@ -144,6 +154,12 @@ type settingsView struct {
 	Theme     string
 	Skins     []skin
 	Skin      string
+	Layout    layoutPrefs
+	Navs      []navRow
+	NavOpts   []choice
+	DensOpts  []choice
+	WidthOpts []choice
+	RecOpts   []choice
 	IsAdmin   bool
 	HIPAA     bool
 	Switches  []switchRow
@@ -154,7 +170,9 @@ type settingsView struct {
 func (h *liveHandler) settingsPage(w http.ResponseWriter, r *http.Request, errMsg, notice string) {
 	ctx := r.Context()
 	_, me := h.state()
-	v := settingsView{Themes: themes, Theme: h.currentTheme(), Skins: skins, Skin: h.currentSkin(), IsAdmin: me.Role == "admin"}
+	v := settingsView{Themes: themes, Theme: h.currentTheme(), Skins: skins, Skin: h.currentSkin(), IsAdmin: me.Role == "admin",
+		Layout: h.currentLayout(), NavOpts: navChoices, DensOpts: densityChoices, WidthOpts: widthChoices, RecOpts: recordChoices}
+	v.Navs = navRows(me, v.Layout)
 	if v.IsAdmin {
 		st, err := h.api.SwitchSettings(ctx)
 		if err != nil {
@@ -199,12 +217,8 @@ func (h *liveHandler) settingsAction(w http.ResponseWriter, r *http.Request, act
 		}
 		h.mu.Lock()
 		h.theme = t
-		path, p := h.prefs, prefs{Theme: t, Skin: h.skin}
 		h.mu.Unlock()
-		if !validSkin(p.Skin) {
-			p.Skin = defaultSkin
-		}
-		savePrefs(path, p)
+		h.savePrefs()
 		redirect(w, "/settings?notice="+url.QueryEscape("Colour scheme saved."))
 	case "skin":
 		k := r.FormValue("skin")
@@ -214,13 +228,12 @@ func (h *liveHandler) settingsAction(w http.ResponseWriter, r *http.Request, act
 		}
 		h.mu.Lock()
 		h.skin = k
-		path, p := h.prefs, prefs{Theme: h.theme, Skin: k}
 		h.mu.Unlock()
-		if !validTheme(p.Theme) {
-			p.Theme = "system"
-		}
-		savePrefs(path, p)
+		h.savePrefs()
 		redirect(w, "/settings?notice="+url.QueryEscape("Skin saved."))
+	case "layout":
+		_, me := h.state()
+		h.layoutAction(w, r, me)
 	case "module":
 		value := r.FormValue("value")
 		if r.FormValue("kind") == "bool" {

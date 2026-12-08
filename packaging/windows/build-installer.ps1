@@ -31,7 +31,7 @@
 # -Product is the working name the installer shows (branding comes later).
 
 param(
-    [Parameter(Mandatory = $true)][ValidateSet("neutral", "clinic", "property", "construction", "allied", "accounting", "law", "medspa", "trades", "petcare", "fitness", "autorepair", "homecare", "vet", "nonprofit")][string]$Build,
+    [Parameter(Mandatory = $true)][ValidateSet("neutral", "clinic", "property", "construction", "swimschool", "allied", "accounting", "law", "medspa", "trades", "petcare", "fitness", "autorepair", "homecare", "vet", "nonprofit")][string]$Build,
     [string]$Product = "Bedstone",
     [string]$Version = "0.1.0",
     [string]$PgDir = "C:\Program Files\PostgreSQL\18",

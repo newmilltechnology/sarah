@@ -76,8 +76,14 @@ type Check struct {
 	New      Record
 	Old      *Record
 	Siblings []Record
-	// Parent is the record's parent, nil for a top-level kind.
+	// Parent is the record's parent as it stands under the guard's lock,
+	// nil for a top-level kind.
 	Parent *Record
+	// Children, on a change to a record (Old set), is every record of each
+	// child kind under it, read under the same locks the children's own
+	// writes take: a rule can refuse a change its children forbid (a
+	// container emptied while it still holds stock).
+	Children []Record
 	// Today is the business's date, YYYY-MM-DD.
 	Today string
 }

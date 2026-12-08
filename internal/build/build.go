@@ -1,6 +1,7 @@
 // Package build names the product a server is built as: the clinic product
 // or the property product (Nicky, 2026-11-20), the construction product,
-// the neutral base that carries no industry layer (plan v2), or one of the
+// the swim school (Nicky, 2026-12-08), the neutral base that carries no
+// industry layer (plan v2), or one of the
 // suites (suites build, 2026-12-07: allied health, accounting, law, med
 // spa, trades, pet care, fitness, auto repair, home care, veterinary and
 // nonprofit). One code base serves them all; the assembly a server is
@@ -24,6 +25,7 @@ const (
 	Property     Profile = "property"
 	Neutral      Profile = "neutral"
 	Construction Profile = "construction"
+	SwimSchool   Profile = "swimschool"
 
 	// The suites (suites build, 2026-12-07).
 	Allied     Profile = "allied"     // cash-pay allied health: chiro, physio, massage, OT, speech
@@ -44,7 +46,7 @@ var ErrUnknown = errors.New("build: unknown profile")
 
 // All is every product, in the order the installer lists them.
 func All() []Profile {
-	return []Profile{Neutral, Clinic, Property, Construction, Allied, Accounting, Law, MedSpa, Trades, PetCare, Fitness,
+	return []Profile{Neutral, Clinic, Property, Construction, SwimSchool, Allied, Accounting, Law, MedSpa, Trades, PetCare, Fitness,
 		AutoRepair, HomeCare, Vet, Nonprofit}
 }
 
@@ -62,11 +64,12 @@ func Parse(s string) (Profile, error) {
 }
 
 var (
-	admin  = authz.RoleAdmin
-	clin   = authz.RoleClinician
-	desk   = authz.RoleFrontDesk
-	tech   = authz.RoleMaintenanceTech
-	vendor = authz.RoleVendor
+	admin      = authz.RoleAdmin
+	clin       = authz.RoleClinician
+	desk       = authz.RoleFrontDesk
+	tech       = authz.RoleMaintenanceTech
+	vendor     = authz.RoleVendor
+	instructor = authz.RoleInstructor
 )
 
 // roles is each product's roles, in the order the window offers them, and
@@ -89,6 +92,9 @@ var roles = map[Profile]struct {
 	// desk for office staff who are not admins. Vendors are outside firms
 	// and are not offered.
 	Construction: {[]authz.Role{tech, desk, admin}, map[authz.Role]string{tech: "Crew", desk: "Office"}},
+	// The owner is the admin, instructors teach and the desk takes
+	// bookings (Nicky, 2026-12-08).
+	SwimSchool: {[]authz.Role{instructor, desk, admin}, nil},
 
 	Allied:     {[]authz.Role{clin, desk, admin}, map[authz.Role]string{clin: "Practitioner"}},
 	Accounting: {[]authz.Role{desk, admin}, map[authz.Role]string{desk: "Staff"}},
@@ -146,6 +152,8 @@ func (p Profile) RoleLabel(r authz.Role) string {
 		return "Maintenance tech"
 	case vendor:
 		return "Vendor"
+	case instructor:
+		return "Instructor"
 	}
 	return string(r)
 }

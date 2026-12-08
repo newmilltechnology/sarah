@@ -47,6 +47,12 @@ var (
 			"newmill-platform/internal/wire/construction",
 		},
 		versions: [][2]int64{{21001, 21999}}}
+	swimLayer = layer{name: "swim",
+		packages: []string{
+			"newmill-platform/internal/modules/swim",
+			"newmill-platform/internal/wire/swim",
+		},
+		versions: [][2]int64{{62001, 62999}}}
 	propertyLayer = layer{name: "property",
 		packages: []string{
 			"newmill-platform/internal/modules/property",
@@ -72,7 +78,7 @@ func cases() []assemblyCase {
 		mods := b.Modules()
 		// An assembly may not link a layer it does not carry.
 		var banned []layer
-		for _, l := range []layer{clinicalLayer, propertyLayer, constructionLayer} {
+		for _, l := range []layer{clinicalLayer, propertyLayer, constructionLayer, swimLayer} {
 			if !module.Has(mods, l.name) {
 				banned = append(banned, l)
 			}
@@ -108,7 +114,7 @@ func TestAssemblies(t *testing.T) {
 		"allied": {build.Allied, true}, "medspa": {build.MedSpa, true}, "homecare": {build.HomeCare, true}, "vet": {build.Vet, false},
 		"accounting": {build.Accounting, false}, "law": {build.Law, false}, "trades": {build.Trades, false},
 		"petcare": {build.PetCare, false}, "fitness": {build.Fitness, false}, "autorepair": {build.AutoRepair, false},
-		"nonprofit": {build.Nonprofit, false}}
+		"nonprofit": {build.Nonprofit, false}, "swimschool": {build.SwimSchool, false}}
 	if len(want) != len(cases()) {
 		t.Fatalf("%d assemblies, %d expected", len(cases()), len(want))
 	}

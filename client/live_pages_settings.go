@@ -13,6 +13,29 @@ func init() {
     {{range $d.Skins}}<label class="skin-option"><input type="radio" name="skin" value="{{.Key}}"{{if eq .Key $d.Skin}} checked{{end}}> <span class="swatch sw-{{.Key}}"></span> <b>{{.Name}}</b> <span class="hint">{{.Note}}</span></label>
     {{end}}<button type="submit">Save skin</button>
   </form>
+  <h3>Layout</h3>
+  <form class="inline" method="post" action="/settings/layout">
+    {{range $d.NavOpts}}<label class="check"><input type="radio" name="nav" value="{{.Value}}"{{if eq .Value $d.Layout.Nav}} checked{{end}}> {{.Label}}</label>{{end}}
+    <span class="hint">|</span>
+    {{range $d.DensOpts}}<label class="check"><input type="radio" name="density" value="{{.Value}}"{{if eq .Value $d.Layout.Density}} checked{{end}}> {{.Label}}</label>{{end}}
+    <span class="hint">|</span>
+    {{range $d.WidthOpts}}<label class="check"><input type="radio" name="width" value="{{.Value}}"{{if eq .Value $d.Layout.Width}} checked{{end}}> {{.Label}}</label>{{end}}
+    <span class="hint">|</span>
+    {{range $d.RecOpts}}<label class="check"><input type="radio" name="records" value="{{.Value}}"{{if eq .Value $d.Layout.Records}} checked{{end}}> {{.Label}}</label>{{end}}
+    <button type="submit">Save layout</button>
+  </form>
+  <p class="hint">Hide or show the menu at any time with Ctrl+\ or the Hide menu button.</p>
+  {{if $d.Navs}}<h3>Menu items</h3>
+  <table class="switches navorder">
+    <tbody>
+    {{range $d.Navs}}<tr>
+      <td><b>{{.Label}}</b></td>
+      <td>{{if .Hidden}}<span class="pill archived">hidden</span>{{else}}<span class="pill active">shown</span>{{end}}</td>
+      <td>{{if not .First}}<form class="inline" method="post" action="/settings/layout"><input type="hidden" name="key" value="{{.Key}}"><button type="submit" name="move" value="up" class="quiet">Up</button></form>{{end}}{{if not .Last}}<form class="inline" method="post" action="/settings/layout"><input type="hidden" name="key" value="{{.Key}}"><button type="submit" name="move" value="down" class="quiet">Down</button></form>{{end}}<form class="inline" method="post" action="/settings/layout"><input type="hidden" name="key" value="{{.Key}}">{{if .Hidden}}<button type="submit" name="show" value="yes" class="quiet">Show</button>{{else}}<button type="submit" name="show" value="no" class="quiet">Hide</button>{{end}}</form></td>
+    </tr>{{end}}
+    </tbody>
+  </table>
+  <p class="hint">Settings and Staff always stay in the menu.</p>{{end}}
   <p class="hint">Applies to this computer only.</p>
 </section>
 <section class="panel settings-block">

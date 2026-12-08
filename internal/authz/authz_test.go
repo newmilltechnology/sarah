@@ -489,3 +489,31 @@ const propTenant = "SYNTH-tenant"
 type allOnTeam struct{}
 
 func (allOnTeam) OnCareTeam(string, string, string) bool { return true }
+
+// A module role reaches a customer record only through DecideCustomer, and
+// only at P0 and P1; Decide still gives it nothing.
+func TestDecideCustomerForModuleRoles(t *testing.T) {
+	p := Policy{Tenant: switches.Tenant{ID: "t1"}}
+	o := Object{TenantID: "t1", Type: "customers", ID: "c1", ClientRef: "c1"}
+	for _, r := range []Role{RoleInstructor, RoleTechnician, RoleAttendant, RoleTrainer, RoleMaintenanceTech} {
+		a := Actor{TenantID: "t1", UserID: "u1", Role: r, MFAVerified: true}
+		if p.Decide(a, ActionRead, o, phiguard.P1).Allowed {
+			t.Errorf("%s: Decide allowed a core read", r)
+		}
+		if !p.DecideCustomer(a, ActionRead, o, phiguard.P1).Allowed {
+			t.Errorf("%s: DecideCustomer refused a P1 read", r)
+		}
+		for _, c := range []phiguard.Class{phiguard.P2, phiguard.P3} {
+			if p.DecideCustomer(a, ActionRead, o, c).Allowed {
+				t.Errorf("%s: DecideCustomer allowed %v", r, c)
+			}
+		}
+		if p.DecideCustomer(Actor{TenantID: "t2", UserID: "u1", Role: r}, ActionRead, o, phiguard.P1).Allowed {
+			t.Errorf("%s: another tenant's actor allowed", r)
+		}
+	}
+	admin := Actor{TenantID: "t1", UserID: "u1", Role: RoleAdmin, MFAVerified: true}
+	if p.DecideCustomer(admin, ActionRead, o, phiguard.P2) != p.Decide(admin, ActionRead, o, phiguard.P2) {
+		t.Error("a core role's decision changed")
+	}
+}
