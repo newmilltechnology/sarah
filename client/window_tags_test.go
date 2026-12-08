@@ -12,6 +12,7 @@ import (
 	"newmill-platform/internal/assembly/construction"
 	"newmill-platform/internal/assembly/neutral"
 	"newmill-platform/internal/assembly/property"
+	"newmill-platform/internal/assembly/swimschool"
 )
 
 // fileTag reads a Go file's build line, "//go:build !assembly || m_<x>",
@@ -65,7 +66,7 @@ var moduleWords = map[string]string{
 	"portal": "m_portal", "property": "m_property", "scanning": "m_scanning", "scanpdf": "m_property",
 	"stafftime": "m_stafftime", "tasks": "m_tasks", "visit": "m_videovisits", "videovisits": "m_videovisits",
 	"telehealth": "m_videovisits", "scheduling": "m_scheduling", "customers": "m_customers",
-	"clinical": "m_clinical", "construction": "m_construction", "mileage": "m_mileage",
+	"clinical": "m_clinical", "construction": "m_construction", "mileage": "m_mileage", "swim": "m_swim",
 }
 
 // TestWindowFilesTagged: a file named for a module carries that module's
@@ -73,7 +74,7 @@ var moduleWords = map[string]string{
 // names a module some assembly carries.
 func TestWindowFilesTagged(t *testing.T) {
 	carried := map[string]bool{}
-	for _, tags := range [][]string{neutral.Tags(), clinic.Tags(), property.Tags(), construction.Tags()} {
+	for _, tags := range [][]string{neutral.Tags(), clinic.Tags(), property.Tags(), construction.Tags(), swimschool.Tags()} {
 		for _, tg := range tags {
 			carried[tg] = true
 		}
@@ -96,7 +97,7 @@ func TestWindowFilesTagged(t *testing.T) {
 // whose module it lacks: those are left out of its build.
 func TestWindowFilesPerAssembly(t *testing.T) {
 	files := windowFiles(t)
-	for name, tags := range map[string][]string{"neutral": neutral.Tags(), "clinic": clinic.Tags(), "property": property.Tags(), "construction": construction.Tags()} {
+	for name, tags := range map[string][]string{"neutral": neutral.Tags(), "clinic": clinic.Tags(), "property": property.Tags(), "construction": construction.Tags(), "swimschool": swimschool.Tags()} {
 		var out []string
 		for path, tag := range files {
 			if tag != "" && !slices.Contains(tags, tag) {
@@ -107,6 +108,12 @@ func TestWindowFilesPerAssembly(t *testing.T) {
 		t.Logf("%s build leaves out %d files: %s", name, len(out), strings.Join(out, " "))
 		if name == "clinic" && !slices.Contains(out, "window_property.go") {
 			t.Error("the clinic build carries the property window")
+		}
+		if name != "swimschool" && !slices.Contains(out, "window_swim.go") {
+			t.Errorf("the %s build carries the swim window", name)
+		}
+		if name == "swimschool" && (slices.Contains(out, "window_swim.go") || !slices.Contains(out, "window_property.go")) {
+			t.Error("the swim school build lacks the swim window or carries the property window")
 		}
 		if name != "clinic" && !slices.Contains(out, "live_visit.go") {
 			t.Errorf("the %s build carries the video visit window", name)
